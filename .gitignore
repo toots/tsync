@@ -13,8 +13,8 @@ _opam
 # Dolphin plugin, built by cmake rather than dune
 linux/dolphin/build/
 
-# Dolphin plugin, built by cmake rather than dune
-linux/dolphin/build/
+# The tray's popup, built by cmake rather than dune
+linux/panel/build/
 
 # Debian packages from linux/Dockerfile
 dist/

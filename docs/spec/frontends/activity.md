@@ -1,9 +1,10 @@
 # The Activity screen
 
-Scope: the Activity destination of the Android and iOS apps, and the panel of the macOS status
-item: what the app is doing and what went wrong, per domain, as a screen of its own and not as
-text. [android-app §10.5](android-app.md#105-activity), [ios-app §2.1](ios-app.md#21-activity)
-and [file-provider §10](file-provider.md#10-menu-bar) say what differs on each platform.
+Scope: the Activity destination of the Android and iOS apps, the panel of the macOS status
+item, and the popup of the Linux tray: what the app is doing and what went wrong, per domain, as a
+screen of its own and not as text. [android-app §10.5](android-app.md#105-activity),
+[ios-app §2.1](ios-app.md#21-activity), [file-provider §10](file-provider.md#10-menu-bar) and
+[linux-panel §4](linux-panel.md#4-pages) say what differs on each platform.
 
 ## 1. Sources
 

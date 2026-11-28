@@ -106,12 +106,18 @@ for state in idle sync paused error; do
   install -Dm644 "assets/tray/tsync-$state-symbolic.svg" \
     "$root/usr/share/icons/hicolor/symbolic/apps/tsync-$state-symbolic.svg"
 done
-deps=$(shlibs "$root/usr/bin/tsync-tray")
+DESTDIR="$root" cmake --install linux/panel/build --strip
+test -x "$root/usr/bin/tsync-panel"
+deps=$(shlibs "$root/usr/bin/tsync-tray" "$root/usr/bin/tsync-panel")
 test -n "$deps"
-pack tsync-tray "$deps, tsync (= $version)" "Tray icon for tsync" \
+# linux-panel: the QML modules the popup imports at run time, which no ELF
+# names.
+qml=qml6-module-org-kde-kirigami,qml6-module-org-kde-desktop,qml6-module-qtcore
+qml=$qml,qml6-module-qtquick-controls,qml6-module-qtquick-layouts,qml6-module-qtquick-window
+pack tsync-tray "$deps, $qml, tsync (= $version)" "Tray icon for tsync" \
 " Shows the state of every tsync domain as an icon in the desktop's
- notification area, with a menu to open folders, hold changes and copy
- one-time codes." "wl-clipboard, kdialog"
+ notification area. A click opens a window with each domain's activity, its
+ passwords and its one-time codes." "wl-clipboard, kdialog"
 
 root="$work/tsync-dolphin"
 DESTDIR="$root" cmake --install linux/dolphin/build --strip

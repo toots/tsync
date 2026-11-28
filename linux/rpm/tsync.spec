@@ -32,11 +32,14 @@ Summary:        Tray icon for tsync
 Requires:       tsync = %{version}-%{release}
 # linux-tray §6.5: copying codes and unlocking, which the tray does without.
 Recommends:     wl-clipboard kdialog
+# linux-panel: QML modules the popup imports at run time, which rpm does not
+# see in the ELF.
+Requires:       kf6-kirigami kf6-qqc2-desktop-style qt6-qtdeclarative
 
 %description tray
 Shows the state of every tsync domain as an icon in the desktop's
-notification area, with a menu to open folders, hold changes and copy
-one-time codes.
+notification area. A click opens a window with each domain's activity, its
+passwords and its one-time codes.
 
 # The media helper: the only binary that links FFmpeg, so that a host without
 # it carries none of FFmpeg's libraries.
@@ -87,6 +90,7 @@ for state in idle sync paused error; do
     %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/tsync-$state-symbolic.svg
 done
 DESTDIR=%{buildroot} cmake --install %{srcdir}/linux/dolphin/build --strip
+DESTDIR=%{buildroot} cmake --install %{srcdir}/linux/panel/build --strip
 
 %files -f %{_builddir}/manifests.files
 %{_bindir}/tsync
@@ -100,6 +104,7 @@ DESTDIR=%{buildroot} cmake --install %{srcdir}/linux/dolphin/build --strip
 
 %files tray
 %{_bindir}/tsync-tray
+%{_bindir}/tsync-panel
 %{_sysconfdir}/xdg/autostart/tsync-tray.desktop
 %{_datadir}/icons/hicolor/symbolic/apps/tsync-*-symbolic.svg
 

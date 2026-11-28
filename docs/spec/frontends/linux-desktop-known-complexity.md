@@ -227,7 +227,7 @@ Answered by: [dolphin.md §2](dolphin.md#2-building-the-menu) step 4.
   within a stated bound. Binding: no root-level layout change while open; an upper bound on
   staleness.
 
-Answered by: [linux-tray.md §4.3](linux-tray.md#43-installing-a-layout) and [§4.4](linux-tray.md#44-open-and-closed).
+Answered by: the tray draws no menu ([linux-tray.md §3.3](linux-tray.md#33-properties)); what a click opens is the popup's own window ([linux-panel.md](linux-panel.md)).
 
 ### K13. A click names a row by a number the host remembered
 
@@ -244,7 +244,7 @@ Answered by: [linux-tray.md §4.3](linux-tray.md#43-installing-a-layout) and [§
   happens. Click the old id of an unchanged row: its action runs. Refresh with unchanged content:
   no id changes and no layout change is announced. Binding: an id is never reused for another row.
 
-Answered by: [linux-tray.md §4.1](linux-tray.md#41-state), [§4.3](linux-tray.md#43-installing-a-layout), [§4.6](linux-tray.md#46-click).
+Answered by: the tray draws no menu ([linux-tray.md §3.3](linux-tray.md#33-properties)); what a click opens is the popup's own window ([linux-panel.md](linux-panel.md)).
 
 ### K14. A submenu filled on demand must survive the next redraw, and must never be empty
 
@@ -264,7 +264,7 @@ Answered by: [linux-tray.md §4.1](linux-tray.md#41-state), [§4.3](linux-tray.m
   row. Binding: never empty; content kept across redraws; the row is a submenu from the start;
   placeholder and failure text come from the model.
 
-Answered by: [linux-tray.md §2](linux-tray.md#2-startup) step 4, [§4.3](linux-tray.md#43-installing-a-layout), [menu-model.md §6](menu-model.md#6-details-submenu), [menu-model.md §8](menu-model.md#8-json-form).
+Answered by: the tray draws no menu ([linux-tray.md §3.3](linux-tray.md#33-properties)); what a click opens is the popup's own window ([linux-panel.md](linux-panel.md)). The popup asks for what it shows while it is shown ([linux-panel.md §3](linux-panel.md#3-sources)).
 
 ### K15. Every call left unanswered costs the host its full timeout
 
@@ -281,7 +281,7 @@ Answered by: [linux-tray.md §2](linux-tray.md#2-startup) step 4, [§4.3](linux-
   unknown interface. Binding: each gets a reply or an error at once. For calls that trigger work,
   the reply is on the wire before the work starts.
 
-Answered by: [linux-tray.md §3.2](linux-tray.md#32-calls-answered-at-the-item-path), [§4.5](linux-tray.md#45-methods), [§5.1](linux-tray.md#51-the-bus-is-always-served).
+Answered by: [linux-tray.md §3.2](linux-tray.md#32-calls-answered-at-the-item-path), [§4](linux-tray.md#4-the-view-interface), [§5.1](linux-tray.md#51-the-bus-is-always-served).
 
 ### K16. Hosts disagree
 
@@ -298,7 +298,7 @@ Answered by: [linux-tray.md §3.2](linux-tray.md#32-calls-answered-at-the-item-p
   opening causes one fetch, nested rows read as nested. Binding: the observable result on each
   named host.
 
-Answered by: [linux-tray.md §3.2](linux-tray.md#32-calls-answered-at-the-item-path), [§3.3](linux-tray.md#33-properties), [§4.2](linux-tray.md#42-row-properties), [§4.4](linux-tray.md#44-open-and-closed), [§4.5](linux-tray.md#45-methods) (grouped events).
+Answered by: [linux-tray.md §3.2](linux-tray.md#32-calls-answered-at-the-item-path) and [§3.3](linux-tray.md#33-properties); the menu points no longer arise, the tray drawing none.
 
 ### K17. The panel restarts, starts late, or does not exist
 

@@ -60,8 +60,9 @@ jobs:
         # fuse3, not fuse: libfuse3 mounts through the setuid fusermount3,
         # which only fuse3 provides. gmp-devel is for mirage-crypto-pk, and gh
         # for the publish step. dbus-devel is the tray's; cmake, Qt 6 and KDE
-        # Frameworks 6 are the Dolphin plugin's; the FFmpeg libraries make share
-        # preview images.
+        # Frameworks 6 are the Dolphin plugin's and the popup's, whose page
+        # test runs the QML modules and a private bus; the FFmpeg libraries
+        # make share preview images.
         run: |
           dnf install -y \
             opam gcc gcc-c++ make m4 pkgconf-pkg-config git curl unzip rsync tar gzip \
@@ -69,7 +70,9 @@ jobs:
             fuse3-devel fuse3 openssl-devel libcurl-devel gmp-devel \
             libavcodec-free-devel libavformat-free-devel libavutil-free-devel libavfilter-free-devel libswscale-free-devel \
             dbus-devel cmake extra-cmake-modules qt6-qtbase-devel \
-            kf6-kcoreaddons-devel kf6-kio-devel
+            kf6-kcoreaddons-devel kf6-kio-devel \
+            qt6-qtdeclarative-devel layer-shell-qt-devel kf6-kirigami-devel \
+            kf6-qqc2-desktop-style dbus-daemon
 
       - uses: actions/checkout@v4
         with:

@@ -60,7 +60,8 @@ jobs:
         # fuse3, not fuse: libfuse3 mounts through the setuid fusermount3,
         # which only fuse3 provides. libgmp-dev is for mirage-crypto-pk, and gh
         # for the publish step. libdbus is the tray's; cmake, Qt 6 and KDE
-        # Frameworks 6 are the Dolphin plugin's, and its tests start the bus.
+        # Frameworks 6 are the Dolphin plugin's and the popup's, whose tests
+        # start the bus; the popup's page test also loads its QML modules.
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
@@ -68,7 +69,11 @@ jobs:
             ca-certificates unzip rsync gh binutils \
             libfuse3-dev fuse3 libssl-dev libcurl4-openssl-dev libgmp-dev \
             libdbus-1-dev cmake extra-cmake-modules qt6-base-dev \
-            libkf6coreaddons-dev libkf6kio-dev
+            libkf6coreaddons-dev libkf6kio-dev \
+            qt6-declarative-dev liblayershellqtinterface-dev libkirigami-dev \
+            qml6-module-org-kde-kirigami qml6-module-org-kde-desktop qml6-module-qtcore \
+            qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-window qml6-module-qtqml-workerscript dbus-bin dbus-daemon
 
       - uses: actions/checkout@v4
         with:
