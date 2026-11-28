@@ -216,8 +216,7 @@ let edit t rel = match read t rel with `Edit e -> Some e | _ -> None
 let write_edit ?(durable = true) ?moving t rel e =
   let p = manifest_path t rel in
   (match clash t rel with
-    | Some held when Some held <> moving ->
-        Fail.raise_ Fail.Exists "%s: the filesystem takes it for %S" rel held
+    | Some held when Some held <> moving -> Names.name_clash rel held
     | _ -> ());
   Fs.mkdir_p (Filename.dirname p);
   if Fs.is_dir p then Unix.rmdir p;
@@ -302,13 +301,8 @@ let move t ~src ~dst =
     | None -> ()
     | Some e ->
         let s = manifest_path t src and d = manifest_path t dst in
-        let same =
-          match (Fs.lstat_opt s, Fs.lstat_opt d) with
-            | Some x, Some y -> x.st_dev = y.st_dev && x.st_ino = y.st_ino
-            | _ -> false
-        in
         (* A case-only rename reaches its own manifest: renamed in place. *)
-        if same then (
+        if Fs.same_entry s d then (
           Fs.rename s d;
           write_edit ~moving:e.name t dst { e with name = Names.leaf_of dst })
         else (

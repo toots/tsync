@@ -169,6 +169,10 @@ val make_private : string -> unit
 (** EEXIST when the target exists. *)
 val rename_noreplace : string -> string -> unit
 
+(** Whether two paths reach one entry: a filesystem that takes two names for
+    one, or the same name twice. *)
+val same_entry : string -> string -> bool
+
 val link : string -> string -> unit
 
 (** A fresh temporary name in [dir]. *)

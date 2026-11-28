@@ -23,5 +23,18 @@
   arrived: id kept true
   mac    seven/NOTES.txt=g
   seven: every machine holds the same true
+== a peer's rename onto a name held in its greater spelling
+  mac    eight/Report.txt=h  eight/report (name clash).txt=d
+  eight: every machine holds the same true
+== a peer's rename onto a name held in its smaller spelling
+  mac    nine/Report.txt=c  nine/report (name clash).txt=h
+  nine: every machine holds the same true
+== a clash name the main already holds
+  mac    ten/Makefile=i  ten/makefile (name clash 2)=j  ten/makefile (name clash)=k
+  ten: every machine holds the same true
+== a user file named like a private one
+  mac: the folder keeps its id true
+  mac    eleven/.TSYNC-dir=l
+  eleven: every machine holds the same true
 == a local create beside a name the filesystem takes for it
   refused: EXISTS

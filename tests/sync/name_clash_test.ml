@@ -152,7 +152,19 @@ let () =
       let (module L) = linux and (module M) = mac in
       List.iter
         (fun dir -> L.mkdir dir ~exclusive:false)
-        ["one"; "two"; "three"; "four"; "five"; "six"; "seven"];
+        [
+          "one";
+          "two";
+          "three";
+          "four";
+          "five";
+          "six";
+          "seven";
+          "eight";
+          "nine";
+          "ten";
+          "eleven";
+        ];
       drain linux;
       List.iter pass all;
       p "== a case change made as a write and a delete, in one entry\n";
@@ -234,6 +246,42 @@ let () =
         (id <> None && Mirror.file_id M.mirror "seven/NOTES.txt" = id);
       show "mac" mac "seven";
       same "seven" all "seven";
+      p "== a peer's rename onto a name held in its greater spelling\n";
+      write linux "eight/report.txt" "r";
+      write linux "eight/a.txt" "a";
+      drain linux;
+      settle all;
+      L.rename ~src:"eight/a.txt" ~dst:"eight/Report.txt" ~exclusive:false;
+      drain linux;
+      settle all;
+      show "mac" mac "eight";
+      same "eight" all "eight";
+      p "== a peer's rename onto a name held in its smaller spelling\n";
+      write linux "nine/Report.txt" "R";
+      write linux "nine/a.txt" "a";
+      drain linux;
+      settle all;
+      L.rename ~src:"nine/a.txt" ~dst:"nine/report.txt" ~exclusive:false;
+      drain linux;
+      settle all;
+      show "mac" mac "nine";
+      same "nine" all "nine";
+      p "== a clash name the main already holds\n";
+      write linux "ten/Makefile" "M";
+      write linux "ten/makefile" "m";
+      write linux "ten/makefile (name clash)" "x";
+      drain linux;
+      settle all;
+      show "mac" mac "ten";
+      same "ten" all "ten";
+      p "== a user file named like a private one\n";
+      write linux "eleven/.TSYNC-dir" "u";
+      drain linux;
+      settle all;
+      p "  mac: the folder keeps its id %b\n"
+        (Mirror.folder_id M.mirror "eleven" <> None);
+      show "mac" mac "eleven";
+      same "eleven" all "eleven";
       p "== a local create beside a name the filesystem takes for it\n";
       match M.create "three/REPORT.txt" ~exclusive:false with
         | () -> p "  created\n"

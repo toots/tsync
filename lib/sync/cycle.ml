@@ -293,26 +293,53 @@ module Make (C : Engine_ctx.S) = struct
     ]
 
   (* conflict-resolution §5: free here and clashing with nothing. *)
-  (* [same]: a name already holding this content, which a replay reuses. *)
-  let clash_path ?(same = fun _ -> false) ~is_dir path =
+  (* The paths an arrival's steps take away. *)
+  let leaving (steps : Sync_state.step list) =
+    List.concat_map
+      (function
+        | Sync_state.File (p, None) | Move (p, _) -> Option.to_list (path_of p)
+        | Folder (i, _) -> Option.to_list (Mirror.key_of_id mirror i)
+        | Reidentify _ | File (_, Some _) -> [])
+      steps
+
+  (* The paths an arrival's steps place: with the local tree, the names [N]
+     holds. *)
+  let placements (steps : Sync_state.step list) =
+    List.concat_map
+      (function
+        | Sync_state.File (p, Some _) | Move (_, p) ->
+            Option.to_list (path_of p)
+        | Folder (i, Some place) when place.name <> park_name i ->
+            Option.to_list (path_of place)
+        | _ -> [])
+      steps
+
+  (* conflict-resolution §5: free in [N] and clashing with nothing. [same]: a
+     name already holding this item, which a replay reuses. *)
+  let clash_path ?(same = fun _ -> false) ~placed ~is_dir path =
     let parent = Names.parent_of path in
     Names.join parent
       (Conflict.free_clash ~is_dir
          ~taken:(fun leaf ->
            let q = Names.join parent leaf in
-           (kind q <> `Absent || clash_of q <> None) && not (same q))
+           (kind q <> `Absent || clash_of q <> None || List.mem q placed)
+           && not (same q))
          (Names.leaf_of path))
 
-  (* conflict-resolution §4.1, a name clash: the main's value is kept at its
-     clash name as this client's change, and the key stays empty here, with the
-     main's value as its before-value. *)
-  let divert_file diverted (p : Algebra.place) path (m : Manifest.t) held =
+  let file_aside ~placed path (m : Manifest.t) =
     let same q =
       match Mirror.manifest mirror q with
         | Some held -> Manifest.content_id held = Manifest.content_id m
         | None -> false
     in
-    let dst = clash_path ~same ~is_dir:false path in
+    clash_path ~same ~placed ~is_dir:false path
+
+  (* conflict-resolution §4.1, a name clash: the main's value is kept at its
+     clash name as this client's change, and the key stays empty here, with the
+     main's value as its before-value. *)
+  let divert_file diverted ~placed (p : Algebra.place) path (m : Manifest.t)
+      held =
+    let dst = file_aside ~placed path m in
     Log.warn "%s: the filesystem takes it for %S; kept as %s" path held dst;
     Mirror.write_file ~durable:false mirror dst m;
     let fid = Mirror.ensure_file_id ~durable:false mirror dst in
@@ -332,7 +359,7 @@ module Make (C : Engine_ctx.S) = struct
 
   (* conflict-resolution §4, one step: idempotent, under the metadata lock and
      the key locks of the files it names. *)
-  let apply_step ?(recovered = false) parked diverted :
+  let apply_step ?(recovered = false) ~placed parked diverted :
       Sync_state.step -> (Op.t * string option) list =
     let late path = recovered && Staged.edit staged path <> None in
     function
@@ -374,6 +401,24 @@ module Make (C : Engine_ctx.S) = struct
           | _ -> [])
     | Move (src, dst) -> (
         match (path_of src, path_of dst) with
+          | Some s, Some d
+            when kind s = `File && clash_of ~moving_from:s d <> None -> (
+              (* A move the main made onto a name clash keeps its file at the
+                 clash name, as a divert does. *)
+                match Mirror.manifest mirror s with
+                | Some m ->
+                    let aside = file_aside ~placed d m in
+                    Log.warn "%s: the filesystem takes it for %s; kept as %s" d
+                      (Option.value ~default:"" (clash_of ~moving_from:s d))
+                      aside;
+                    diverted :=
+                      ( `File dst,
+                        Sync_state.Before_file (Some (Log_entry.Known m)) )
+                      :: ( `File { dst with name = Names.leaf_of aside },
+                           Sync_state.Before_file None )
+                      :: !diverted;
+                    move_file ~src:s ~dst:aside
+                | None -> [])
           | Some s, Some d when kind s = `File && kind d = `Absent ->
               move_file ~src:s ~dst:d
           | _ -> [])
@@ -381,7 +426,7 @@ module Make (C : Engine_ctx.S) = struct
         match path_of p with
           | None -> []
           | Some path when clash_of path <> None ->
-              divert_file diverted p path m (Option.get (clash_of path))
+              divert_file diverted ~placed p path m (Option.get (clash_of path))
           | Some path ->
               let aside = if late path then keep_aside path else [] in
               (match Staged.edit staged path with
@@ -420,7 +465,10 @@ module Make (C : Engine_ctx.S) = struct
               let target =
                 match clash_of target with
                   | Some held when place.name <> park_name i ->
-                      let aside = clash_path ~is_dir:true target in
+                      let same q = Mirror.key_of_id mirror i = Some q in
+                      let aside =
+                        clash_path ~same ~placed ~is_dir:true target
+                      in
                       Log.warn "%s: the filesystem takes it for %S; kept as %s"
                         target held aside;
                       diverted :=
@@ -475,7 +523,10 @@ module Make (C : Engine_ctx.S) = struct
      so it invalidates the feed's anchors instead. *)
   let run_arrival ?(recovered = false) (a : Sync_state.arrival) =
     let parked = Hashtbl.create 2 and diverted = ref [] in
-    let ops = List.concat_map (apply_step ~recovered parked diverted) a.steps in
+    let placed = placements a.steps in
+    let ops =
+      List.concat_map (apply_step ~recovered ~placed parked diverted) a.steps
+    in
     if a.steps <> [] then Fs.syncfs (Mirror.root mirror);
     (* 04 §4.7: before its before-value goes, and under the record. *)
     List.iter
@@ -554,6 +605,24 @@ module Make (C : Engine_ctx.S) = struct
         in
         compare (rank a) (rank b))
 
+  (* conflict-resolution §4.3: a file placed where the filesystem holds a name
+     this arrival moves or removes waits until that name has left. *)
+  let defer_clashing (steps : Sync_state.step list) =
+    let leaving = leaving steps in
+    let waits : Sync_state.step -> bool = function
+      | File (p, Some _) | Move (_, p) -> (
+          match path_of p with
+            | Some path -> (
+                match clash_of path with
+                  | Some held ->
+                      List.mem (Names.join (Names.parent_of path) held) leaving
+                  | None -> false)
+            | None -> false)
+      | _ -> false
+    in
+    let later, now = List.partition waits steps in
+    now @ later
+
   (* The steps that take [L] to [N]: folders merged into another re-identified
      first, then files moved aside, to names free in both, then the rest in an
      order Theorem 3 allows. *)
@@ -612,32 +681,33 @@ module Make (C : Engine_ctx.S) = struct
           | _ -> (moves, used))
         ([], []) ordered
     in
-    List.map (fun (i, j) -> Sync_state.Reidentify (i, j)) merged.merged_into
-    @ List.map (fun (src, dst) -> Sync_state.Move (src, dst)) merged.asides
-    @ List.filter_map
-        (fun (k, step) ->
-          (* A move within one folder frees its name with the removals
+    defer_clashing
+      (List.map (fun (i, j) -> Sync_state.Reidentify (i, j)) merged.merged_into
+      @ List.map (fun (src, dst) -> Sync_state.Move (src, dst)) merged.asides
+      @ List.filter_map
+          (fun (k, step) ->
+            (* A move within one folder frees its name with the removals
              (conflict-resolution §4.3); another waits for its creation's
              place in the order. *)
-          let here (j, i, (src : Algebra.place), (dst : Algebra.place)) =
-            if Folder_id.equal src.parent dst.parent then i = k else j = k
-          in
-          match (List.find_opt here moves, step) with
-            | Some (_, _, src, dst), _ -> Some (Sync_state.Move (src, dst))
-            | None, `Set (`File (p, _, None)) ->
-                if List.exists (fun (_, _, src, _) -> src = p) moves then None
-                else Some (Sync_state.File (p, None))
-            | None, `Set (`File (p, _, Some _))
-              when List.exists (fun (_, _, _, dst) -> dst = p) moves ->
-                None
-            | None, `Set (`File (p, _, Some (Log_entry.Known m))) ->
-                Some (File (p, Some m))
-            | None, `Set (`File ((p : Algebra.place), _, Some _)) ->
-                Fail.corrupt "%s: a merge installs a value that is no manifest"
-                  p.name
-            | None, `Set (`Folder (i, _, place)) -> Some (Folder (i, place))
-            | None, `Park (i, _, place) -> Some (Folder (i, Some place)))
-        ordered
+            let here (j, i, (src : Algebra.place), (dst : Algebra.place)) =
+              if Folder_id.equal src.parent dst.parent then i = k else j = k
+            in
+            match (List.find_opt here moves, step) with
+              | Some (_, _, src, dst), _ -> Some (Sync_state.Move (src, dst))
+              | None, `Set (`File (p, _, None)) ->
+                  if List.exists (fun (_, _, src, _) -> src = p) moves then None
+                  else Some (Sync_state.File (p, None))
+              | None, `Set (`File (p, _, Some _))
+                when List.exists (fun (_, _, _, dst) -> dst = p) moves ->
+                  None
+              | None, `Set (`File (p, _, Some (Log_entry.Known m))) ->
+                  Some (File (p, Some m))
+              | None, `Set (`File ((p : Algebra.place), _, Some _)) ->
+                  Fail.corrupt
+                    "%s: a merge installs a value that is no manifest" p.name
+              | None, `Set (`Folder (i, _, place)) -> Some (Folder (i, place))
+              | None, `Park (i, _, place) -> Some (Folder (i, Some place)))
+          ordered)
 
   (* publication §4.4, "Only the keys fetched": a key the entries do not name
      and the merge leaves as it is keeps its before-value, which a local
@@ -693,6 +763,13 @@ module Make (C : Engine_ctx.S) = struct
               | Some i -> path_of { p with parent = i }
               | None -> None)
     in
+    (* The name a clash sets the main's file aside at is written too. *)
+    let placed = placements a.steps in
+    let aside path m =
+      match clash_of path with
+        | Some _ -> [file_aside ~placed path m]
+        | None -> []
+    in
     List.sort_uniq String.compare
       (List.concat_map
          (fun (step : Sync_state.step) ->
@@ -701,8 +778,20 @@ module Make (C : Engine_ctx.S) = struct
                  match Mirror.key_of_id mirror i with
                    | Some dir -> List.map fst (Staged.edits_under staged dir)
                    | None -> [])
-             | Move (src, dst) -> List.filter_map path_of [src; dst]
-             | File (p, _) -> Option.to_list (path_of p)
+             | Move (src, dst) -> (
+                 List.filter_map path_of [src; dst]
+                 @
+                   match (path_of src, path_of dst) with
+                   | Some s, Some d when clash_of ~moving_from:s d <> None -> (
+                       match Mirror.manifest mirror s with
+                         | Some m -> aside d m
+                         | None -> [])
+                   | _ -> [])
+             | File (p, Some m) -> (
+                 match path_of p with
+                   | Some path -> path :: aside path m
+                   | None -> [])
+             | File (p, None) -> Option.to_list (path_of p)
              | Folder (i, _) -> (
                  match Mirror.key_of_id mirror i with
                    | Some dir -> List.map fst (Staged.edits_under staged dir)
@@ -748,20 +837,13 @@ module Make (C : Engine_ctx.S) = struct
      change. Whether one moved. *)
   let yield_clashes (steps : Sync_state.step list) =
     let target : Sync_state.step -> string option = function
-      | File (p, Some _) -> path_of p
+      | File (p, Some _) | Move (_, p) -> path_of p
       | Folder (i, Some place) when place.name <> park_name i -> path_of place
       | _ -> None
     in
+    let placed = placements steps in
     (* A holder the arrival removes or moves away is no clash of [N]. *)
-    let leaving =
-      List.concat_map
-        (function
-          | Sync_state.File (p, None) | Move (p, _) ->
-              Option.to_list (path_of p)
-          | Folder (i, _) -> Option.to_list (Mirror.key_of_id mirror i)
-          | Reidentify _ | File (_, Some _) -> [])
-        steps
-    in
+    let leaving = leaving steps in
     List.exists
       (fun step ->
         match target step with
@@ -774,16 +856,21 @@ module Make (C : Engine_ctx.S) = struct
                        && not (List.mem (holder held) leaving) ->
                     let holder = Names.join (Names.parent_of path) held in
                     let is_dir = kind holder = `Dir in
-                    let aside = clash_path ~is_dir holder in
+                    let aside = clash_path ~placed ~is_dir holder in
                     Log.warn
                       "%s: the filesystem takes it for %s; %s moved to %s" path
                       held holder aside;
                     (match (is_dir, Mirror.folder_id mirror holder) with
                       | true, Some id ->
-                          note_folder id;
-                          repost_moved
-                            (rename_local ~src:holder ~dst:aside ~is_dir:true);
-                          settle_folder id
+                          with_keys
+                            ([holder; aside]
+                            @ List.map fst (Staged.edits_under staged holder))
+                            (fun () ->
+                              note_folder id;
+                              repost_moved
+                                (rename_local ~src:holder ~dst:aside
+                                   ~is_dir:true);
+                              settle_folder id)
                       | _ ->
                           with_keys [holder; aside] (fun () ->
                               move_file_held ~src:holder ~dst:aside));

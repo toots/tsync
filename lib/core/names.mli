@@ -12,6 +12,10 @@ val valid_prefix : string -> bool
 (** Raise INVALID for a string outside the grammar. *)
 val check_key : ?op:string -> string -> unit
 
+(** EXISTS: the local filesystem takes the path for [held], the name another key
+    records (01 §2.8). *)
+val name_clash : string -> string -> 'a
+
 val check_prefix : ?op:string -> string -> unit
 
 (** {1 Domain names (§2.2)} *)
@@ -86,6 +90,9 @@ val ref_to_string : item_ref -> string
 val dir_ref : string -> item_ref
 
 (** {1 Local names (§2.8, §2.9)} *)
+
+(** Begins with [.tsync-] in any ASCII case: a private name (01 §2.6). *)
+val has_sentinel : string -> bool
 
 val name_max_local : int
 

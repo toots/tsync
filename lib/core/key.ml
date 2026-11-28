@@ -199,7 +199,7 @@ let parse_discard_job k =
               Some (d, run, shard)
           | _ -> None)
 
-let is_internal_leaf leaf = String.starts_with ~prefix:".tsync-" leaf
+let is_internal_leaf = Names.has_sentinel
 
 let is_child_of ~namespace k =
   match after namespace k with

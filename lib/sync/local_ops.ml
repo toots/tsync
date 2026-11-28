@@ -1091,19 +1091,26 @@ module Make (C : Engine_ctx.S) = struct
     if C.read_only then Fail.raise_ Fail.Read_only "this domain is read-only"
 
   (* 01 §2.8: the name another key records at a path's place, mirror or
-     staged, when the filesystem takes the path for it. *)
-  let clash_of path =
-    match Mirror.clash mirror path with
-      | Some _ as held -> held
-      | None -> Staged.clash staged path
+     staged, when the filesystem takes the path for it. A move's own source,
+     [moving_from] in the same folder, is no clash: a case-only move is done in
+     place. *)
+  let clash_of ?moving_from path =
+    let held =
+      match Mirror.clash mirror path with
+        | Some _ as held -> held
+        | None -> Staged.clash staged path
+    in
+    match (held, moving_from) with
+      | Some h, Some src
+        when Names.parent_of src = Names.parent_of path && h = Names.leaf_of src
+        ->
+          None
+      | _ -> held
 
   (* A local operation onto such a name is refused like one onto a taken
-     name; [own] is the name a case-only rename moves away. *)
-  let refuse_clash ?own path =
-    match clash_of path with
-      | Some held when Some held <> own ->
-          Fail.raise_ Fail.Exists "%s: the filesystem takes it for %S" path held
-      | _ -> ()
+     name. *)
+  let refuse_clash ?moving_from path =
+    Option.iter (Names.name_clash path) (clash_of ?moving_from path)
 
   let write path ~off data =
     check_writable ();
@@ -1721,9 +1728,7 @@ module Make (C : Engine_ctx.S) = struct
           if sk = `Absent then Fail.absent "%s: no such file or folder" src;
           if exclusive && dk <> `Absent then
             Fail.raise_ Fail.Exists "%s exists" dst;
-          if Names.parent_of src = Names.parent_of dst then
-            refuse_clash ~own:(Names.leaf_of src) dst
-          else refuse_clash dst;
+          refuse_clash ~moving_from:src dst;
           (match (sk, dk) with
             | `Dir, `Dir ->
                 if

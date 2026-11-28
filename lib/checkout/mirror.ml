@@ -100,9 +100,29 @@ let recorded p (st : Unix.LargeFile.stats) =
 
 let split rel = if rel = "" then [] else String.split_on_char '/' rel
 
+let folder_id_at p =
+  Option.bind
+    (Fs.read_file_opt (dir_marker p))
+    (fun b -> Option.map (fun (m : Folder.marker) -> m.id) (parse_marker b))
+
+(* The leaf the reverse entry gives folder [id], which a move writes before it
+   renames the directory. *)
+let reverse_leaf t p =
+  Option.bind (folder_id_at p) (fun id ->
+      Option.bind
+        (Fs.read_file_opt (Filename.concat t.folders (Folder_id.to_string id)))
+        (fun b ->
+          match Yojson.Safe.from_string b with
+            | `Assoc f -> (
+                match List.assoc_opt "name" f with
+                  | Some (`String n) -> Some n
+                  | _ -> None)
+            | _ | (exception _) -> None))
+
 (* 01 §2.8: every component is checked against its record, so a name the
-   filesystem takes for another's is absent. [`Clash held]: the leaf's place
-   holds [held].
+   filesystem takes for another's is absent. A folder whose marker still names
+   the place a move took it from is found where its reverse entry puts it.
+   [`Clash held]: the leaf's place holds [held].
    ponytail: a record read per component per lookup; cache per folder if it
    shows in profiles. *)
 let locate t rel =
@@ -114,16 +134,17 @@ let locate t rel =
           | None -> `Absent
           | Some st -> (
               match recorded p st with
-                | Some held when held <> c ->
+                | Some held
+                  when held <> c
+                       && not (st.st_kind = S_DIR && reverse_leaf t p = Some c)
+                  ->
                     if rest = [] then `Clash held else `Absent
                 | _ -> go p rest))
   in
   go t.manifests (split rel)
 
 let clash t rel = match locate t rel with `Clash held -> Some held | _ -> None
-
-let clash_error rel held =
-  Fail.raise_ Fail.Exists "%s: the filesystem takes it for %S" rel held
+let clash_error = Names.name_clash
 
 type file = [ `File of Manifest.t | `Corrupt | `Dir | `Absent ]
 
@@ -152,11 +173,6 @@ let kind t rel =
             | Some _ -> `File
             | None -> `Absent)
       | `Absent | `Clash _ -> `Absent)
-
-let folder_id_at p =
-  Option.bind
-    (Fs.read_file_opt (dir_marker p))
-    (fun b -> Option.map (fun (m : Folder.marker) -> m.id) (parse_marker b))
 
 let folder_id t rel =
   if rel = "" then Some Folder_id.root
@@ -287,8 +303,6 @@ let move_fid_subtree t ~src ~dst =
             | None -> Hashtbl.remove h id)
         under)
 
-(* Every write stamps the recorded name, and replaces the entry whole; a path
-   keeps its file id across replacements. *)
 (* 01 §2.8: linked into place without replacing an entry this did not look at.
    The entry a case-only move takes from [moving] is its own. *)
 let place ~durable ?moving t rel body =
@@ -313,6 +327,8 @@ let place ~durable ?moving t rel body =
      raise e);
   if durable then Fs.fsync_dir dir
 
+(* Every write stamps the recorded name; a path keeps its file id across
+   replacements. *)
 let write_entry ?(durable = true) ?moving ?(own = false) t rel (m : Manifest.t)
     =
   ensure_dirs ~durable t (Names.parent_of rel);
@@ -448,20 +464,22 @@ let whereabouts t rel =
           | None -> `Unknown)
 
 (* The one routine that moves a folder: directory, name marker, folder
-   marker's name, removed-id record and reverse entry together. *)
-let same_entry a b =
-  match (Fs.lstat_opt a, Fs.lstat_opt b) with
-    | Some x, Some y -> x.st_dev = y.st_dev && x.st_ino = y.st_ino
-    | _ -> false
-
+   marker's name, removed-id record and reverse entry together. The reverse
+   entry goes first, so a crash before the marker is rewritten leaves the folder
+   found at its new place (see [locate]). *)
 let move_folder t ~src ~dst =
   ensure_dirs t (Names.parent_of dst);
   check_handle t dst;
   (* A case-only rename reaches the folder itself, and is done in place. *)
-  if not (same_entry (path t src) (path t dst)) then
+  if not (Fs.same_entry (path t src) (path t dst)) then
     Option.iter (clash_error dst) (clash t dst);
   Atomic.incr t.folders_moved;
   let id = folder_id t src in
+  Option.iter
+    (fun id ->
+      write_removed t dst id;
+      write_reverse t dst id)
+    id;
   Fs.rename (path t src) (path t dst);
   move_fid_subtree t ~src ~dst:(Some dst);
   Fs.fsync_dir (Filename.dirname (path t src));
@@ -480,7 +498,7 @@ let move_file t ~src ~dst =
     | Some id -> set_file_id t dst id
     | None -> clear_file_id t dst);
   (match manifest t src with
-    | Some m when same_entry (path t src) (path t dst) ->
+    | Some m when Fs.same_entry (path t src) (path t dst) ->
         (* A case-only rename: the entry is renamed in place. *)
         let own = is_own t src in
         Fs.rename (path t src) (path t dst);
@@ -515,11 +533,7 @@ let list t rel =
               match Fs.lstat_opt p with
                 | Some { st_kind = S_DIR; _ } ->
                     Option.map
-                      (fun name ->
-                        {
-                          name;
-                          kind = `Dir (folder_id t (Names.join rel name));
-                        })
+                      (fun name -> { name; kind = `Dir (folder_id_at p) })
                       (real_name dir local)
                 | Some { st_kind = S_REG; _ } -> (
                     match Option.bind (Fs.read_file_opt p) Manifest.decode with

@@ -391,6 +391,12 @@ let ignore_sigpipe () =
   if not Sys.win32 then Sys.set_signal Sys.sigpipe Sys.Signal_ignore
 
 let rename_noreplace a b = sys (fun () -> rename_noreplace_ a b)
+
+let same_entry a b =
+  match (lstat_opt a, lstat_opt b) with
+    | Some x, Some y -> x.st_dev = y.st_dev && x.st_ino = y.st_ino
+    | _ -> false
+
 let clone a b = sys (fun () -> clone_ a b)
 
 (* A missing path will be made on its nearest existing ancestor's filesystem. *)
