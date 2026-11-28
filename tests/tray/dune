@@ -57,3 +57,25 @@
  (alias runtest)
  (action
   (diff core_config_test.expected core_config_test.output)))
+
+(executable
+ (name layout_test)
+ (modules layout_test)
+ (enabled_if
+  (= %{system} linux))
+ (libraries tsync_menu tsync_tray_lib))
+
+(rule
+ (enabled_if
+  (= %{system} linux))
+ (action
+  (with-stdout-to
+   layout_test.output
+   (run ./layout_test.exe))))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (= %{system} linux))
+ (action
+  (diff layout_test.expected layout_test.output)))

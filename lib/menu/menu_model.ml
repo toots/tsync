@@ -21,10 +21,12 @@ type item = {
   indent : int;
   action : action;
   submenu : bool;
+  children : entry list;
   vault : string option;
 }
 
-type entry = Separator | Item of item
+and entry = Separator | Item of item
+
 type state = [ `Idle | `Sync | `Paused | `Error ]
 
 let icon_name = function
@@ -37,11 +39,13 @@ type t = { icon : state; tooltip : string; entries : entry list }
 
 let file_rows = 5
 let label_max = 64
+let password_group = 25
 let bar_cells = 10
 
 let row ?(enabled = true) ?icon ?checked ?(indent = 0) ?(submenu = false)
-    ?(action = Nothing) ?vault label =
-  Item { label; enabled; icon; checked; indent; action; submenu; vault }
+    ?(children = []) ?(action = Nothing) ?vault label =
+  Item
+    { label; enabled; icon; checked; indent; action; submenu; children; vault }
 
 let join = String.concat " · "
 let size = Tsync_core.Narrate.size
@@ -744,6 +748,37 @@ type passwords = login list answer
 let passwords_of_json = answer_of_json (listed login_of_yojson)
 let passwords_placeholder = [row "Reading…"]
 
+let rec chunks n l =
+  let rec split k acc = function
+    | x :: rest when k > 0 -> split (k - 1) (x :: acc) rest
+    | rest -> (List.rev acc, rest)
+  in
+  match split n [] l with [], _ -> [] | chunk, rest -> chunk :: chunks n rest
+
+let range_end label =
+  match String.index_opt label ' ' with
+    | Some i when i > 0 -> String.sub label 0 i
+    | _ -> label
+
+(* §7.1: a range row names its first and last logins by their first word, so
+   that no submenu is taller than a screen. *)
+let password_ranges ~indent rows =
+  if List.length rows <= password_group then
+    List.map (fun (label, action) -> row ~indent ~action label) rows
+  else
+    List.map
+      (fun chunk ->
+        let first = fst (List.hd chunk)
+        and last = fst (List.nth chunk (List.length chunk - 1)) in
+        row ~indent
+          ~children:(List.map (fun (label, action) -> row ~action label) chunk)
+          (range_end first ^ " – " ^ range_end last))
+      (chunks password_group
+         (List.stable_sort
+            (fun (a, _) (b, _) ->
+              compare (String.lowercase_ascii a) (String.lowercase_ascii b))
+            rows))
+
 (* §7.1: notes and passkeys hold no password. *)
 let domain_passwords ~indent (domain, passwords) =
   match passwords with
@@ -751,12 +786,12 @@ let domain_passwords ~indent (domain, passwords) =
         match List.filter (fun (l : login) -> l.kind = "login") logins with
           | [] -> [row ~indent "No passwords"]
           | logins ->
-              List.map
-                (fun (l : login) ->
-                  row ~indent
-                    ~action:(Copy_password { domain; id = l.id })
-                    (ellipsis (either_label l.title l.username)))
-                logins)
+              password_ranges ~indent
+                (List.map
+                   (fun (l : login) ->
+                     ( ellipsis (either_label l.title l.username),
+                       Copy_password { domain; id = l.id } ))
+                   logins))
     | refused -> refused_rows ~indent domain refused
 
 let passwords = per_domain ~none:"No passwords" domain_passwords
@@ -785,6 +820,10 @@ let action_to_yojson = function
         ]
   | Quit -> `Assoc [("quit", `Bool true)]
 
+type json = Yojson.Safe.t
+
+let json_to_yojson j = j
+
 (* §7: a row's icon is not sent. *)
 type wire_item = {
   label : string;
@@ -793,22 +832,38 @@ type wire_item = {
   action : action;
   checked : bool option; [@default None]
   submenu : bool; [@default false]
+  children : json list; [@default []]
   vault : string option; [@default None]
 }
 [@@deriving to_yojson]
 
 type separator = { separator : bool } [@@deriving to_yojson]
 
-let entry_to_json = function
+let rec entry_to_json = function
   | Separator -> separator_to_yojson { separator = true }
-  | Item { label; enabled; indent; action; checked; submenu; vault; icon = _ }
-    ->
+  | Item
+      {
+        label;
+        enabled;
+        indent;
+        action;
+        checked;
+        submenu;
+        children;
+        vault;
+        icon = _;
+      } ->
       wire_item_to_yojson
-        { label; enabled; indent; action; checked; submenu; vault }
-
-type json = Yojson.Safe.t
-
-let json_to_yojson j = j
+        {
+          label;
+          enabled;
+          indent;
+          action;
+          checked;
+          submenu;
+          children = List.map entry_to_json children;
+          vault;
+        }
 
 type wire = { icon : string; tooltip : string; entries : json list }
 [@@deriving to_yojson]

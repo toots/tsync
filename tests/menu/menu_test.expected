@@ -552,6 +552,63 @@ tooltip tsync — Up to date
         empty
             No passwords
 
+== passwords: more than a screen, in ranges of 25 by label
+        a – m
+        >>>>a site 25 -> copy password work:l25
+        >>>>a site 51 -> copy password work:l51
+        >>>>b site 24 -> copy password work:l24
+        >>>>b site 50 -> copy password work:l50
+        >>>>c site 23 -> copy password work:l23
+        >>>>c site 49 -> copy password work:l49
+        >>>>d site 22 -> copy password work:l22
+        >>>>d site 48 -> copy password work:l48
+        >>>>e site 21 -> copy password work:l21
+        >>>>e site 47 -> copy password work:l47
+        >>>>f site 20 -> copy password work:l20
+        >>>>f site 46 -> copy password work:l46
+        >>>>g site 19 -> copy password work:l19
+        >>>>g site 45 -> copy password work:l45
+        >>>>h site 18 -> copy password work:l18
+        >>>>h site 44 -> copy password work:l44
+        >>>>i site 17 -> copy password work:l17
+        >>>>i site 43 -> copy password work:l43
+        >>>>j site 16 -> copy password work:l16
+        >>>>j site 42 -> copy password work:l42
+        >>>>k site 15 -> copy password work:l15
+        >>>>k site 41 -> copy password work:l41
+        >>>>l site 14 -> copy password work:l14
+        >>>>l site 40 -> copy password work:l40
+        >>>>m site 13 -> copy password work:l13
+        m – y
+        >>>>m site 39 -> copy password work:l39
+        >>>>n site 12 -> copy password work:l12
+        >>>>n site 38 -> copy password work:l38
+        >>>>o site 11 -> copy password work:l11
+        >>>>o site 37 -> copy password work:l37
+        >>>>p site 10 -> copy password work:l10
+        >>>>p site 36 -> copy password work:l36
+        >>>>q site 35 -> copy password work:l35
+        >>>>q site 9 -> copy password work:l9
+        >>>>r site 34 -> copy password work:l34
+        >>>>r site 8 -> copy password work:l8
+        >>>>s site 33 -> copy password work:l33
+        >>>>s site 7 -> copy password work:l7
+        >>>>t site 32 -> copy password work:l32
+        >>>>t site 6 -> copy password work:l6
+        >>>>u site 31 -> copy password work:l31
+        >>>>u site 5 -> copy password work:l5
+        >>>>v site 30 -> copy password work:l30
+        >>>>v site 4 -> copy password work:l4
+        >>>>w site 29 -> copy password work:l29
+        >>>>w site 3 -> copy password work:l3
+        >>>>x site 2 -> copy password work:l2
+        >>>>x site 28 -> copy password work:l28
+        >>>>y site 1 -> copy password work:l1
+        >>>>y site 27 -> copy password work:l27
+        z – z
+        >>>>z site 0 -> copy password work:l0
+        >>>>z site 26 -> copy password work:l26
+
 == passwords: no password domain at all
         No passwords
 
@@ -575,4 +632,4 @@ tooltip tsync — Syncing: 1 to download
         d
             ? (?)
 
-50 cases
+51 cases

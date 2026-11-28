@@ -165,7 +165,7 @@ A separator has `type` = `separator`. An item has:
 | `icon-data` | `ay` | a PNG, only on a codes header row with a vault mark (§6.5) |
 | `toggle-type` | `s` | `checkmark`, only for a checkmark row |
 | `toggle-state` | `i` | 1 or 0, only for a checkmark row |
-| `children-display` | `s` | `submenu`, only for a submenu row |
+| `children-display` | `s` | `submenu`, only for a submenu row or a row with `children` |
 
 - A single `_` marks a mnemonic and is removed by the host; undoubled, a file name loses its
   underscores.
@@ -182,10 +182,12 @@ A separator has `type` = `separator`. An item has:
 
 - where the old row at that position has an equal entry, the row is kept whole: same id, same
   children;
-- otherwise the row gets a fresh id. If it is a submenu row, it takes the children of the old row
-  at that level, wherever it stood, that was a submenu row with the same action; with no such
-  row, it takes the placeholder ([menu-model.md §6](menu-model.md#6-details-submenu)), so that a
-  submenu row has content before anyone opens it.
+- otherwise the row gets a fresh id. A row with `children` has them as child rows, placed by
+  this same rule against the children of the old row at that position. If it is a submenu row, it
+  takes the children of the old row at that level, wherever it stood, that was a submenu row with
+  the same action; with no such row, it takes the placeholder
+  ([menu-model.md §6](menu-model.md#6-details-submenu)), so that a submenu row has content before
+  anyone opens it.
 
 So an unchanged row keeps its id; a row that changed can no longer be clicked through its old id;
 and the Details submenu keeps its content across a redraw, even when a new row above shifts it.

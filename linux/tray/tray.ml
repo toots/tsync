@@ -89,7 +89,10 @@ let row_properties : M.entry -> (string * Dbus.value) list = function
               ("toggle-state", Int32 (if c then 1 else 0));
             ]
         | None -> [])
-      @ if i.submenu then [("children-display", Dbus.String "submenu")] else []
+      @
+      if i.submenu || i.children <> [] then
+        [("children-display", Dbus.String "submenu")]
+      else []
 
 let root_properties = [("children-display", Dbus.String "submenu")]
 

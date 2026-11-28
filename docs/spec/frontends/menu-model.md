@@ -21,7 +21,7 @@ the fields it reads.
 ```
 menu   = { icon, tooltip, entries }
 entry  = Separator | Item
-Item   = { label, enabled, icon?, checked?, indent, action, submenu }
+Item   = { label, enabled, icon?, checked?, indent, action, submenu, children }
 action = Nothing | OpenFolder(domain) | Reveal(domain, rel) | SetPaused(bool) | ShowStats
        | ShowCodes | CopyCode(domain, id) | Unlock(domain)
        | ShowPasswords | CopyPassword(domain, id)
@@ -32,6 +32,8 @@ action = Nothing | OpenFolder(domain) | Reveal(domain, rel) | SetPaused(bool) | 
 - `checked`, when present, makes the row a checkmark row in that state.
 - `submenu` marks a row that opens a menu of its own. Its rows are not part of this output; they
   are the stats rows of §6 or the codes rows of §7, supplied by whoever fetched them.
+- `children`, when not empty, are the rows of a submenu that comes with the row itself (the
+  password ranges of §7.1). Such a row is not a `submenu` row: nothing is fetched for it.
 - An action MUST name a domain and a path under it, never an absolute path: where a domain's
   folder is differs per client.
 - An informational row is `enabled` with action `Nothing`. A disabled row draws grey and reads as
@@ -451,6 +453,11 @@ the clipboard marked sensitive, never logged, never kept.
   - else one row per record of `kind` `login`, in the reply's order, label `<title> — <username>`,
     or the one that is not empty, ellipsised to `LABEL_MAX`; action `CopyPassword(domain, id)`.
     Notes and passkeys have no row: neither has a password.
+  - More than `PASSWORD_GROUP` such rows: they are sorted by label, ignoring ASCII case, and cut
+    into runs of `PASSWORD_GROUP`. Each run is one informational row whose `children` are the
+    run's rows at indent 0, labelled `<first> – <last>`: the first word of the run's first and
+    last labels. A host draws a submenu no taller than the screen and may not scroll it, so a
+    domain with hundreds of logins would otherwise lose most of them.
 - Rows sit at indent 1 under a header, else 0. The submenu MUST never be empty.
 
 ```
@@ -491,7 +498,8 @@ For a client that cannot evaluate the model. The menu:
   `{"codes": true}`, `{"copyCode": {"domain", "id"}}`, `{"unlock": <domain>}`,
   `{"seenMachines": <domain>}`, `{"copyReport": true}`, `{"passwords": true}`,
   `{"copyPassword": {"domain", "id"}}`, `{"quit": true}`.
-- `checked` and `submenu` are present only when set.
+- `checked` and `submenu` are present only when set; `children`, a list of entries, only when not
+  empty.
 - A row's `icon` is not sent: it is a freedesktop name, and a reader of this form has no such
   icons. A reader that draws a file icon MUST derive it from the action's `rel`, never from the
   label, which may have been shortened.
@@ -529,8 +537,9 @@ someone agrees to; and both functions are total.
 - a domain's contents row: no extension and no mount (no row), each known extension alone and
   together, `vault` alone, an unknown extension, with and without a mount; a new machine with its Mark as seen row;
 - the passwords rows: one domain and two; locked, no vault, not answering, no logins; notes and
-  passkeys left out; a label longer than `LABEL_MAX`; no row of any menu carries a password; no
-  password domain gives no `Passwords` row;
+  passkeys left out; a label longer than `LABEL_MAX`; more than `PASSWORD_GROUP` logins, in
+  ranges sorted by label; no row of any menu carries a password; no password domain gives no
+  `Passwords` row;
 - the details rows: full, sparse, an entry that cannot be followed, counts of one, two replies,
   a reply with nothing to show, nothing answering; with and without Copy report; no row carries a pid, a cpu figure or a
   chunk count;
@@ -542,7 +551,7 @@ someone agrees to; and both functions are total.
 - replies with fields of the wrong type, and an empty object: no failure.
 
 **Binding:** every label, the order of rows, separators, icon names, the tooltip, each row's
-action and its target, `enabled`, `checked`, `submenu`, and the JSON key names and nesting.
+action and its target, `enabled`, `checked`, `submenu`, `children`, and the JSON key names and nesting.
 **Incidental:** how the suite prints the rows, and how it records the expected output.
 
 **Doubles:** none. The suite needs no bus, no owner and no mount.
@@ -553,4 +562,5 @@ action and its target, `enabled`, `checked`, `submenu`, and the JSON key names a
 |---|---|---|
 | `FILE_ROWS` | 5 | the menu from being pushed off the screen by a long transfer list |
 | `LABEL_MAX` | 64 bytes | the menu's width from one long file name |
+| `PASSWORD_GROUP` | 25 | a password submenu from being taller than the screen |
 | `BAR_CELLS` | 10 | a progress row from being wider than its file's name |

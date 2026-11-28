@@ -45,16 +45,20 @@ let placeholder = function
   | _ -> Menu_model.stats_placeholder
 
 (* §4.3, row identity. *)
-let place t old entries =
+let rec place t old entries =
   List.mapi
     (fun position entry ->
       match List.nth_opt old position with
         | Some row when row.entry = entry -> row
-        | _ ->
+        | previous ->
             let children =
-              match submenu_action entry with
-                | None -> []
-                | Some action -> (
+              match (entry, submenu_action entry) with
+                | Menu_model.Item { children = _ :: _ as given; _ }, _ ->
+                    place t
+                      (match previous with Some r -> r.children | None -> [])
+                      given
+                | _, None -> []
+                | _, Some action -> (
                     match
                       List.find_opt
                         (fun r -> submenu_action r.entry = Some action)

@@ -24,10 +24,11 @@ let action = function
       Printf.sprintf " -> copy password %s:%s" domain id
   | Quit -> " -> quit"
 
-let entry = function
+let rec entry ?(depth = 0) = function
   | M.Separator -> print_endline "        ---"
   | Item i ->
-      Printf.printf "        %s%s%s%s%s%s%s\n"
+      Printf.printf "        %s%s%s%s%s%s%s%s\n"
+        (String.make (4 * depth) '>')
         (String.make (4 * i.indent) ' ')
         (match i.checked with
           | Some true -> "[x] "
@@ -37,7 +38,8 @@ let entry = function
         (match i.icon with Some n -> " (" ^ n ^ ")" | None -> "")
         (if i.submenu then " >" else "")
         (if i.enabled then "" else " (disabled)")
-        (action i.action)
+        (action i.action);
+      List.iter (entry ~depth:(depth + 1)) i.children
 
 let status text = M.status_of_json (Yojson.Safe.from_string text)
 
@@ -515,6 +517,21 @@ let () =
         Some
           {|{"ok":true,"records":[{"id":"n1","kind":"note","title":"Wifi"}]}|}
       );
+    ];
+  case "passwords: more than a screen, in ranges of 25 by label";
+  let many =
+    List.init 52 (fun i ->
+        Printf.sprintf
+          {|{"id":"l%d","kind":"login","title":"%s site %d","username":""}|} i
+          (String.make 1 (Char.chr (Char.code 'z' - (i mod 26))))
+          i)
+  in
+  passwords
+    [
+      ( "work",
+        Some
+          (Printf.sprintf {|{"ok":true,"records":[%s]}|}
+             (String.concat "," many)) );
     ];
   case "passwords: no password domain at all";
   passwords [];

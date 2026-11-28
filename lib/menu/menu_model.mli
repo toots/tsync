@@ -25,12 +25,15 @@ type item = {
   indent : int;
   action : action;
   submenu : bool;
+  children : entry list;
+      (** the rows of a submenu given with the row, unlike the fetched content
+          of a [submenu] row *)
   vault : string option;
       (** the domain whose vault a header row names, which a client marks with
           the vault's appearance (vault §8.1) *)
 }
 
-type entry =
+and entry =
   | Separator
   | Item of item  (** The status icon (§4.1): one of four images. *)
 

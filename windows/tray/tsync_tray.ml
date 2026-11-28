@@ -85,6 +85,7 @@ and row = function
           | Show_codes when item.submenu -> (rows tray.codes, codes_key)
           | Show_passwords when item.submenu ->
               (rows tray.passwords, passwords_key)
+          | _ when item.children <> [] -> (rows item.children, 0)
           | action ->
               let id = tray.next_id in
               tray.actions.(id) <- action;
