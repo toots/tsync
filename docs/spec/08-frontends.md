@@ -344,15 +344,15 @@ Defined once, for every frontend and caller:
 
 - **Target**: a file, a symlink (nothing to do), or a folder. A folder, including the root, means
   every file in its subtree, walked in the mirror under the owner's metadata serialisation.
-- **Evict** a file: drop its cached chunk bodies and its pin ([04 §3.4](04-checkout-cache.md#34-operations)). Staged
+- **Evict** a file: drop its cached chunk bodies and its pin, except groups another kept file holds ([04 §3.4](04-checkout-cache.md#34-operations)). Staged
   content is never dropped: a file with staged edits is left as is and counted as evicted (its bytes
-  are not the cache's to drop). Evicting a target first removes the keep markers at and beneath it
-  (`unkeep`); a target kept by a marker above it is refused `invalid`, naming the kept folder,
+  are not the cache's to drop). Evicting a target first runs `unkeep` on it, which also drops the keep marks of
+  the files it kept; a target kept by a marker above it is refused `invalid`, naming the kept folder,
   since the next keep pass would fetch its bodies back.
 - **Restore** a file: fetch every chunk and pin it until `now + keep` (default `DEFAULT_PIN_KEEP`,
-  10 days); a later restore extends the pin; concurrent restores of one file share the fetch. A
+  10 days); a later restore extends the pin and never shortens it; concurrent restores of one file share the fetch. A
   restore of a kept file changes nothing and counts it restored.
-- **Restore forever** (`keep = "forever"`): `keep(target)` ([04 §3.4](04-checkout-cache.md#34-operations)),
+- **Restore forever** (`keep = "forever"`): `keep(target)` ([04 §3.4](04-checkout-cache.md#34-operations)), which holds the groups by keep marks rather than a deadline,
   on the folder itself for a folder, so files that arrive beneath it later are kept too, and
   remote edits of a kept file are fetched as they arrive. Refused `invalid` on a lazy tree.
 - Per-file failures are counted, logged, and do not stop the walk; the reply carries

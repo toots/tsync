@@ -19,8 +19,8 @@ write primitives are in [durable-queue](durable-queue.md) §3.2.
 - **G3. Streaming speed.** A sequential reader finds its next bytes already local.
 - **G4. Latency isolation.** A reader waiting for its own bytes never queues behind prefetch or
   behind another reader's larger fetch.
-- **G5. Bounded disk.** Cache disk is held under a cap, except for pinned data. Kept files
-  ([04 §2.3](../04-checkout-cache.md#23-mirror-entries-and-markers)) are pinned without a
+- **G5. Bounded disk.** Cache disk is held under a cap, except for pinned and kept data. Kept
+  files ([04 §2.3](../04-checkout-cache.md#23-mirror-entries-and-markers)) are held without a
   deadline, so what the user keeps is theirs to size.
 - **G6. No unpublished loss.** Nothing the cache does can destroy the only copy of user data.
 - **G7. Bounded waiting.** A read never waits longer than `READ_DEADLINE`, even offline;
@@ -57,6 +57,7 @@ shared bodies; exact LRU; persisting access statistics.
 | **Whole body** `B(g)` | the group's bytes in group layout ([04](../04-checkout-cache.md) §2.2). Exists ⇒ whole and verified |
 | **Partial body** `P(g)` | a sparse file in group layout, filled by range fetches; meaningful only with the owner's memory of what it holds |
 | **Pin** `N(g)` | its mtime is a deadline; may exist without a body |
+| **Keep mark** `K(g)` | its existence holds the group for a kept file, with no deadline; may exist without a body |
 | **Body mtime** | the last read or install time, refreshed at most every `TOUCH_INTERVAL`: the LRU order |
 
 Staged bodies live in a different tree that nothing here addresses.
@@ -88,7 +89,7 @@ PARTIAL or WHOLE ──evict, forget, cap─────────────
 owner start: every PARTIAL ──────────────────────────────────────────────────────▶ ABSENT
 ```
 
-At owner start every cache file that is not a whole body or a pin is removed
+At owner start every cache file that is not a whole body, a pin or a keep mark is removed
 ([04](../04-checkout-cache.md) §2.7, §4.10). The owner MAY re-verify any whole body and removes
 one that fails.
 
@@ -285,17 +286,24 @@ TRANSIENT and never served. Promotion installs a group by hard link instead
   3. Acknowledge once every group is whole. A failure leaves the pins in place (a later retry
      or the cap's lapse removes them).
 - **`unpin(key)`** removes the pins of the key's groups (reference-blind, like `evict`).
-- **Keep pass** over a set of keys (every kept file, or the ones a change touched):
-  1. For every kept file of the set, `pin(key, ∞)`: pins at `PIN_FOREVER`, then `ensure_whole`,
-     detached from any request. A fetch that fails is logged and retried by the next pass; a
-     file with a staged edit pins its base groups only.
-  2. A whole pass, and only a whole pass, then lowers to `now + DEFAULT_PIN_KEEP` every pin at
-     `PIN_FOREVER` whose group no kept file uses: content a kept file let go of, through a
-     replacement, a removal, a move out of a kept folder or `unkeep`. A pin is shared by content,
-     so a partial pass cannot tell that no other kept file holds it.
-  The pass reads only the mirror and the cache, under the metadata serialisation per folder; it
-  runs at the times of [04 §4.11](../04-checkout-cache.md#411-periodic-maintenance), one at a time
-  per domain, and a pass asked for while one runs is folded into the next.
+- **`pin(key, keep)`** never lowers a deadline: a pin already later than `now + keep` stays.
+- **Keep lock**: one per domain. It covers what decides which groups are kept and never a fetch:
+  writing and removing keep markers and keep marks, and the walk of step 2 below.
+- **Keep pass** over a set of keys (every kept file, or the keys a change touched); none when the
+  keep record ([04 §2.3](../04-checkout-cache.md#23-mirror-entries-and-markers)) is absent:
+  1. For every file of the set, under the keep lock: if it is still kept, durably create `K(g)`
+     for each planned group. Then, outside the lock, `ensure_whole` the groups, detached from any
+     request. A fetch that fails is logged and retried by the next pass; a file with a staged
+     edit holds its base groups only.
+  2. A whole pass, and only a whole pass, then lists the kept files again and, in the same hold
+     of the keep lock, removes every `K(g)` whose group none of them uses: content a kept file let
+     go of, through a replacement, a removal or a move out of a kept folder. A keep mark is shared
+     by content, so a partial pass cannot tell that no other kept file holds it. A mark already
+     gone is skipped. When the list is empty the pass removes the keep record.
+  The walk reads names and keep markers, decoding a manifest only for a kept file or behind an
+  escape handle. The pass runs at the times of
+  [04 §4.11](../04-checkout-cache.md#411-periodic-maintenance), one at a time per domain, and a
+  pass asked for while one runs is folded into the next.
 - **`assemble_to`** fetches the plan whole, then reads the content through one read handle into
   the destination. Its progress covers both the fetch and the
   assembly; concurrent materialisations of one key report as one.
@@ -315,10 +323,10 @@ enforce_cap():            # after every upload, and every HOUSEKEEPING_INTERVAL
   walk: bodies (whole and partial), pins
   remove lapsed pins (deadline < now); recount exactly from the walk
   if CAP set and bytes − pinned > CAP:
-    candidates := bodies without a live pin, by mtime ascending (coldest first)
+    candidates := bodies without a live pin or keep mark, by mtime ascending (coldest first)
     for each, while bytes − pinned > CAP:
       if body_lock(g) is free: take it
-        if g has a live pin now: skip it       # pinned after the walk listed it
+        if g has a live pin or keep mark now: skip it   # held after the walk listed it
         remove the body (never a pin); forget held(g); generation(g)++
 ```
 

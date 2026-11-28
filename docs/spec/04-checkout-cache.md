@@ -70,6 +70,8 @@ requires rewriting a valid existing file into another form.
   chunks/<shard>/<group key>                   whole cache body
   chunks/<shard>/<group key>.partial           partial cache body
   chunks/<shard>/<group key>.pin               pin
+  chunks/<shard>/<group key>.kept              keep mark
+  keeps                                        keep record (§2.3)
   staged/manifests/<escaped path>              staged manifest
   staged/manifests/<dir>/.tsync-bad-<leaf>     set-aside staged manifest (or `.tsync-bad-<n>-<leaf>`)
   staged/chunks/<body id>                      staged group body
@@ -142,7 +144,11 @@ requires rewriting a valid existing file into another form.
   marker or one of its folders has. A folder marker moves with its directory, so a keep follows
   renames, local or arriving, and ends when its folder or file is removed. Keep markers are local:
   they never reach a store or another client. Written durably by `keep`, removed by `unkeep`
-  (§3.4); full tree only.
+  (§3.4); full tree only. A staged-only file is kept by its marker as well: the marker needs only
+  the parent folder, and promotion keeps it with the entry.
+- **Keep record** `keeps`, an empty file at the domain root, exists whenever a keep marker may:
+  `keep` writes it durably before its marker, and only a whole keep pass that found no kept file
+  removes it. Without it there is no keep marker, and a keep pass walks nothing.
 - **Pull marker** (lazy tree only) `.tsync-pulled`, in a folder entry and in the mirror's root: the
   wall-clock time of the last completed pull of that folder, decimal epoch milliseconds. Written
   atomically after the pull's entries. Absent means never pulled. The folder's last pull is the
@@ -259,10 +265,14 @@ SHOULD accept more (the extra ones are ignored) or fewer (the missing ones mean 
   records it, and every partial body is removed at owner start (§4.10).
 - **Pin** `<group key>.pin`: an empty file whose modification time, in seconds since the epoch,
   is the pin's deadline. A pin may exist without a body.
+- **Keep mark** `<group key>.kept`: an empty file; its existence holds the group for a kept file
+  (§2.3), with no deadline. It is written and removed only by the keep pass and by `evict` of a
+  kept target ([read-path-and-cache](algorithms/read-path-and-cache.md) §4.8). A keep mark may
+  exist without a body.
 - **Other files.** Writers MUST NOT produce any other file in the cache tree besides
   temporaries. Readers SHOULD accept other files, meaning "not a whole body": a file with another
   suffix, and a body `<group key>` that has any companion `<group key>.<suffix>` other than
-  `.pin`. At owner start the owner removes them, a body before its companions (§4.10).
+  `.pin` and `.kept`. At owner start the owner removes them, a body before its companions (§4.10).
 
 ### 2.8 Upload records and local intents
 
@@ -410,11 +420,11 @@ also the **read stream id** of sequential detection
 | `rename(src, dst, exclusive)` | §4.5 | durable; UNPREPARED for folders whose parent has no id |
 | `symlink(key, target, exclusive)` | §4.5; REFUSED unless the domain's symlink policy keeps links; with `exclusive`, EXISTS if the key exists | durable |
 | `retain(key)`, `release(retention)` | §3.3 | — |
-| `evict(key)` | removes every cache body of the key's mirror entry and their pins; never touches staged content or the mirror entry | visible; reference-blind: a body another file shares goes too and is refetched on demand |
+| `evict(key)` | removes every cache body of the key's mirror entry and their pins, except groups with a keep mark; never touches staged content or the mirror entry | visible; reference-blind: a body another file shares goes too and is refetched on demand |
 | `pin(key, keep)` ("make available offline") | [read-path-and-cache](algorithms/read-path-and-cache.md) §4.8 | durable; *network* |
 | `unpin(key)` | removes the pins of the key's groups | visible; reference-blind, like `evict` |
-| `keep(key)` ("always keep offline") | durably writes the key's keep marker (§2.3), then runs the keep pass over the key ([read-path-and-cache](algorithms/read-path-and-cache.md) §4.8) | durable; *network*; full tree only, REFUSED on a lazy tree |
-| `unkeep(key)` | removes the keep markers at and beneath the key; the next keep pass drops the pins only they held | visible |
+| `keep(key)` ("always keep offline") | under the keep lock, durably writes the keep record and the key's keep marker (§2.3) and the keep marks of the kept files at and beneath the key; then fetches them whole ([read-path-and-cache](algorithms/read-path-and-cache.md) §4.8) | durable; *network*; full tree only, REFUSED on a lazy tree |
+| `unkeep(key)` | under the keep lock, removes the keep markers at and beneath the key and the keep marks of the files they kept; reference-blind like `evict`: a mark another kept file shares goes too, and the next whole keep pass writes it back | visible |
 | `assemble_to(key, dst)` | the whole content into `dst` through one read handle, then `dst`'s mtime set to the content's mtime. `dst` MUST NOT exist: it is created exclusively, without following links, mode 0600 ([security-model](algorithms/security-model.md) §7.3) | *network*; EXISTS if `dst` exists |
 | `fetch_range(key, dst, off, len)` | the bytes `[off, off+len)` into a new file `dst` (created as for `assemble_to`) at the same offsets, with a hole before them; the file ends where the bytes end (short at end of content; a range wholly past the end yields an empty file). Staged edits and holes are served from staged state; only the chunks covering the range are fetched | *network* |
 | `revert(key, version)` | §4.6 | durable; *network*; ABSENT if no such version |
@@ -472,9 +482,9 @@ What a pull does, and what a push requires of the folders held, is
   0644. Owner and group are the owner process's; ctime equals mtime.
 - **availability** of a file:
   - `cached` if a staged edit exists;
-  - else, over the mirror entry's groups: `pinned` if every group has a whole body and a
-    live pin (deadline ≥ now), reporting the earliest deadline, or `forever` when the file is
-    kept and every deadline is `PIN_FOREVER`; `cached` if every group has a
+  - else, over the mirror entry's groups: `pinned(forever)` if every group has a whole body
+    and a keep mark; `pinned` if every group has a whole body and a live pin (deadline ≥ now)
+    or a keep mark, reporting the earliest deadline; `cached` if every group has a
     whole body; otherwise `online-only` (a partly cached file is online-only);
   - an undecodable entry is `online-only`.
   Availability is computed from files the owner replaces atomically, so a non-owner MAY compute
@@ -730,7 +740,7 @@ brings the checkout to a consistent state:
 
 1. Remove temporary files in the domain's local areas whose owning process is not alive
    ([01](01-core.md) §2.9).
-2. Remove every cache file that is not a whole body or a pin (§2.7), each body before its
+2. Remove every cache file that is not a whole body, a pin or a keep mark (§2.7), each body before its
    companions.
 3. Read every file of the staged manifest tree. Rename each one that does not decode and whose
    name is not already a set-aside name to its set-aside name (§2.5); report every
@@ -789,7 +799,6 @@ not stop the others.
 | `STEP_DEADLINE` | 15 s | bound on a store request or fetch made under a key lock |
 | `REMOVED_ID_RETENTION` | `FEED_RETENTION` ([03](03-journal-sync.md) §5) | MUST NOT be shorter: a feed line naming the folder may still be read |
 | `HOUSEKEEPING_INTERVAL` | 60 s | cap cadence |
-| `PIN_FOREVER` | 4102444800 (2100-01-01 UTC) | the deadline of a kept file's pins; never lapses, so only the keep pass removes it. MUST be a time every cache file system stores exactly: APFS clamps mtimes past 2262 |
 
 ---
 
