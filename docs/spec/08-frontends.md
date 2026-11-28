@@ -58,7 +58,7 @@ holds:
   `tsync sync` refuses with that text and exit 2). A pull, and the fetch that precedes a push on a
   lazy tree, are [04 §3.5](04-checkout-cache.md#35-the-local-tree-full-and-lazy); when a host pulls
   is [android.md §3.2](frontends/android.md#32-freshness-without-a-background-cycle).
-- **availability(key) → `online-only` | `cached` | `pinned(until)`**: where a file's bytes are, for
+- **availability(key) → `online-only` | `cached` | `pinned(until)` | `pinned(forever)`**: where a file's bytes are, for
   item rows and `tsync ls`. Synchronous and local.
 - **commands**: `(verb, doc, run(domain, positional args))`, exposed as `tsync <group> <verb>`.
   Each verb declares its access class ([07 §2.5](07-daemon-cli.md)). The binary resolves `--domain`
@@ -129,7 +129,8 @@ ref, parentRef, name, kind ("dir"|"file"|"symlink"), size, mtimeNs, createdNs, e
   content has an identical etag; `""` while a staged edit exists. `isUploaded` is false from a
   write until the content it wrote is committed
   ([publication.md §4.5](algorithms/publication.md#45-push)).
-  `availability` and `pinnedUntil` (epoch seconds) for files only.
+  `availability` and `pinnedUntil` (epoch seconds) for files only; a `pinned(forever)` file
+  has `pinnedUntil` absent.
 - **`contentId`** (files and symlinks): the whole-file digest `h1` ([02](02-remote-model.md)) of the
   content the key resolves to, staged or committed: equal to the etag when committed, computed on
   adoption for a whole staged body, absent while staged partial edits exist. A symlink's is its
@@ -267,7 +268,7 @@ watched with the liveness probe ([07 §4.3](07-daemon-cli.md#43-deadlines-bulk-a
 | `share_revoke` | `arg`: a token or a link | `{revoked}`: whether a share of this domain held it | P |
 | `share_clear_cache` | — | `{deleted, bytes}`: cached share artifacts removed, links unchanged | P |
 | `evict` | `ref`\|`rel` | `{evicted, failed}` | B for a folder |
-| `restore` | `ref`\|`rel`, `keep?` (seconds) | `{restored, failed}` | B (it fetches a whole file's bytes, or walks a subtree) |
+| `restore` | `ref`\|`rel`, `keep?` (seconds, or `"forever"`) | `{restored, failed}` | B (it fetches a whole file's bytes, or walks a subtree) |
 | `full_resync` | — | `{}` after stamping a new generation and calling `reannounce` | |
 | `refresh` | — | `{}` once a refresh pass is started or already running; pulled tree only ([android.md §3.2](frontends/android.md#32-freshness-without-a-background-cycle)), `invalid` elsewhere | |
 | `push_register` | `token`, `environment`, `fileProviderDomain` | `{pushes:true}` once the domain's server holds the registration; `{pushes:false}` when the domain's main is not an `http-proxy` store or its server does not push ([http-proxy wire §5.6](backends/http-proxy.md#56-push-registration)) | P |
@@ -345,9 +346,15 @@ Defined once, for every frontend and caller:
   every file in its subtree, walked in the mirror under the owner's metadata serialisation.
 - **Evict** a file: drop its cached chunk bodies and its pin ([04 §3.4](04-checkout-cache.md#34-operations)). Staged
   content is never dropped: a file with staged edits is left as is and counted as evicted (its bytes
-  are not the cache's to drop).
+  are not the cache's to drop). Evicting a target first removes the keep markers at and beneath it
+  (`unkeep`); a target kept by a marker above it is refused `invalid`, naming the kept folder,
+  since the next keep pass would fetch its bodies back.
 - **Restore** a file: fetch every chunk and pin it until `now + keep` (default `DEFAULT_PIN_KEEP`,
-  10 days); a later restore extends the pin; concurrent restores of one file share the fetch.
+  10 days); a later restore extends the pin; concurrent restores of one file share the fetch. A
+  restore of a kept file changes nothing and counts it restored.
+- **Restore forever** (`keep = "forever"`): `keep(target)` ([04 §3.4](04-checkout-cache.md#34-operations)),
+  on the folder itself for a folder, so files that arrive beneath it later are kept too, and
+  remote edits of a kept file are fetched as they arrive. Refused `invalid` on a lazy tree.
 - Per-file failures are counted, logged, and do not stop the walk; the reply carries
   `{evicted|restored, failed}`. The request fails as a whole only when the target itself cannot be
   resolved (`not_found`) or every file failed for one reason the caller must see (for example

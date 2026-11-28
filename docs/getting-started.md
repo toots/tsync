@@ -197,6 +197,7 @@ Or from a terminal:
 ```bash
 tsync cache --fetch trip-2024             # make available offline, for 10 days
 tsync cache --fetch --keep 30d trip-2024  # ...or for as long as you say
+tsync cache --fetch --keep forever notes  # always keep offline, new files included
 tsync cache --evict photos/2019 old.iso   # make online only
 ```
 

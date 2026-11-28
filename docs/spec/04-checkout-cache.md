@@ -61,6 +61,8 @@ requires rewriting a valid existing file into another form.
   manifests/<escaped dir>/.tsync-dir           folder marker
   manifests/<escaped dir>/.tsync-name          name marker (only when the dir's leaf is escaped)
   manifests/<escaped dir>/.tsync-fid-<hex16>   file-id marker of a file entry (§2.3)
+  manifests/<escaped dir>/.tsync-keep          keep marker of the folder (§2.3)
+  manifests/<escaped dir>/.tsync-keep-<hex16>  keep marker of a file entry (§2.3)
   scratch/<escaped path>                       frontend scratch; wiped by `full_resync` ([07](07-daemon-cli.md))
   file-ids-complete                            file-id record: a backfill pass completed (§4.10)
   file-ids-index                               file-id index snapshot, only between a clean stop and the next start (§2.3)
@@ -133,6 +135,14 @@ requires rewriting a valid existing file into another form.
   The marker is written, durably, with the entry that first occupies a path (create, merge,
   pull). An entry found without a valid marker gets a fresh one at owner start (§4.10);
   nothing on a read path writes a marker.
+- **Keep marker.** `.tsync-keep`, an empty file in a folder entry or the mirror's root, keeps the
+  folder's subtree offline; `.tsync-keep-<hex16(XXH3-64(l, 0))>`, whose body is `l`'s bytes, keeps the
+  file entry with real leaf `l` and is paired with the entry as its file-id marker is (kept on
+  replacement, moved by a rename, deleted after a removal). A file is **kept** iff it has a keep
+  marker or one of its folders has. A folder marker moves with its directory, so a keep follows
+  renames, local or arriving, and ends when its folder or file is removed. Keep markers are local:
+  they never reach a store or another client. Written durably by `keep`, removed by `unkeep`
+  (§3.4); full tree only.
 - **Pull marker** (lazy tree only) `.tsync-pulled`, in a folder entry and in the mirror's root: the
   wall-clock time of the last completed pull of that folder, decimal epoch milliseconds. Written
   atomically after the pull's entries. Absent means never pulled. The folder's last pull is the
@@ -403,6 +413,8 @@ also the **read stream id** of sequential detection
 | `evict(key)` | removes every cache body of the key's mirror entry and their pins; never touches staged content or the mirror entry | visible; reference-blind: a body another file shares goes too and is refetched on demand |
 | `pin(key, keep)` ("make available offline") | [read-path-and-cache](algorithms/read-path-and-cache.md) §4.8 | durable; *network* |
 | `unpin(key)` | removes the pins of the key's groups | visible; reference-blind, like `evict` |
+| `keep(key)` ("always keep offline") | durably writes the key's keep marker (§2.3), then runs the keep pass over the key ([read-path-and-cache](algorithms/read-path-and-cache.md) §4.8) | durable; *network*; full tree only, REFUSED on a lazy tree |
+| `unkeep(key)` | removes the keep markers at and beneath the key; the next keep pass drops the pins only they held | visible |
 | `assemble_to(key, dst)` | the whole content into `dst` through one read handle, then `dst`'s mtime set to the content's mtime. `dst` MUST NOT exist: it is created exclusively, without following links, mode 0600 ([security-model](algorithms/security-model.md) §7.3) | *network*; EXISTS if `dst` exists |
 | `fetch_range(key, dst, off, len)` | the bytes `[off, off+len)` into a new file `dst` (created as for `assemble_to`) at the same offsets, with a hole before them; the file ends where the bytes end (short at end of content; a range wholly past the end yields an empty file). Staged edits and holes are served from staged state; only the chunks covering the range are fetched | *network* |
 | `revert(key, version)` | §4.6 | durable; *network*; ABSENT if no such version |
@@ -461,7 +473,8 @@ What a pull does, and what a push requires of the folders held, is
 - **availability** of a file:
   - `cached` if a staged edit exists;
   - else, over the mirror entry's groups: `pinned` if every group has a whole body and a
-    live pin (deadline ≥ now), reporting the earliest deadline; `cached` if every group has a
+    live pin (deadline ≥ now), reporting the earliest deadline, or `forever` when the file is
+    kept and every deadline is `PIN_FOREVER`; `cached` if every group has a
     whole body; otherwise `online-only` (a partly cached file is online-only);
   - an undecodable entry is `online-only`.
   Availability is computed from files the owner replaces atomically, so a non-owner MAY compute
@@ -764,6 +777,7 @@ not stop the others.
 | Export-record sweep | daily | [05](05-ops-config.md) |
 | Removed-id records | daily, the retention rule of §4.9 | this file |
 | Temporary files | daily, §4.10 step 1 | [01](01-core.md) §2.9 |
+| Keep pass | at owner start (after §4.10), daily over every kept file, and over each kept key a merge, promotion or rename changed, once it commits | [read-path-and-cache](algorithms/read-path-and-cache.md) §4.8 |
 
 ---
 
@@ -775,6 +789,7 @@ not stop the others.
 | `STEP_DEADLINE` | 15 s | bound on a store request or fetch made under a key lock |
 | `REMOVED_ID_RETENTION` | `FEED_RETENTION` ([03](03-journal-sync.md) §5) | MUST NOT be shorter: a feed line naming the folder may still be read |
 | `HOUSEKEEPING_INTERVAL` | 60 s | cap cadence |
+| `PIN_FOREVER` | 253402300799 (9999-12-31 23:59:59 UTC) | the deadline of a kept file's pins; never lapses, so only the keep pass removes it |
 
 ---
 

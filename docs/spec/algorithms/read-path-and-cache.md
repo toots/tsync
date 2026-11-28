@@ -19,7 +19,9 @@ write primitives are in [durable-queue](durable-queue.md) §3.2.
 - **G3. Streaming speed.** A sequential reader finds its next bytes already local.
 - **G4. Latency isolation.** A reader waiting for its own bytes never queues behind prefetch or
   behind another reader's larger fetch.
-- **G5. Bounded disk.** Cache disk is held under a cap, except for pinned data.
+- **G5. Bounded disk.** Cache disk is held under a cap, except for pinned data. Kept files
+  ([04 §2.3](../04-checkout-cache.md#23-mirror-entries-and-markers)) are pinned without a
+  deadline, so what the user keeps is theirs to size.
 - **G6. No unpublished loss.** Nothing the cache does can destroy the only copy of user data.
 - **G7. Bounded waiting.** A read never waits longer than `READ_DEADLINE`, even offline;
   abandoning a wait does not abandon the fetch.
@@ -283,6 +285,17 @@ TRANSIENT and never served. Promotion installs a group by hard link instead
   3. Acknowledge once every group is whole. A failure leaves the pins in place (a later retry
      or the cap's lapse removes them).
 - **`unpin(key)`** removes the pins of the key's groups (reference-blind, like `evict`).
+- **Keep pass** over a set of keys (every kept file, or the ones a change touched):
+  1. For every kept file of the set, `pin(key, ∞)`: pins at `PIN_FOREVER`, then `ensure_whole`,
+     detached from any request. A fetch that fails is logged and retried by the next pass; a
+     file with a staged edit pins its base groups only.
+  2. A whole pass, and only a whole pass, then lowers to `now + DEFAULT_PIN_KEEP` every pin at
+     `PIN_FOREVER` whose group no kept file uses: content a kept file let go of, through a
+     replacement, a removal, a move out of a kept folder or `unkeep`. A pin is shared by content,
+     so a partial pass cannot tell that no other kept file holds it.
+  The pass reads only the mirror and the cache, under the metadata serialisation per folder; it
+  runs at the times of [04 §4.11](../04-checkout-cache.md#411-periodic-maintenance), one at a time
+  per domain, and a pass asked for while one runs is folded into the next.
 - **`assemble_to`** fetches the plan whole, then reads the content through one read handle into
   the destination. Its progress covers both the fetch and the
   assembly; concurrent materialisations of one key report as one.
