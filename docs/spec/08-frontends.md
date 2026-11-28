@@ -351,7 +351,7 @@ Defined once, for every frontend and caller:
   since the next keep pass would fetch its bodies back.
 - **Restore** a file: fetch every chunk and pin it until `now + keep` (default `DEFAULT_PIN_KEEP`,
   10 days); a later restore extends the pin and never shortens it; concurrent restores of one file share the fetch. A
-  restore of a kept file changes nothing and counts it restored.
+  restore of a kept file adds its pin and leaves it kept.
 - **Restore forever** (`keep = "forever"`): `keep(target)` ([04 §3.4](04-checkout-cache.md#34-operations)), which holds the groups by keep marks rather than a deadline,
   on the folder itself for a folder, so files that arrive beneath it later are kept too, and
   remote edits of a kept file are fetched as they arrive. Refused `invalid` on a lazy tree.

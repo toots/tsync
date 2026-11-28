@@ -221,11 +221,20 @@ let is_kept t rel =
   || (kind t rel = `Dir && Fs.exists (folder_keep_marker (path t rel)))
   || (kind t rel = `File && keeps_file t rel)
 
+let keep_record t = Filename.concat t.root "keeps"
+let keeps_recorded t = Fs.exists (keep_record t)
+let clear_keep_record t = Fs.unlink_quiet (keep_record t)
+
+(* 04 §2.3: the record goes first, so no marker exists without it; a
+   staged-only file has no entry, and its marker waits for the promotion. *)
 let set_keep t rel =
-  match kind t rel with
+  let kind = kind t rel in
+  if kind = `Absent && not (Fs.is_dir (path t (Names.parent_of rel))) then
+    Fail.absent "%s: no such file or folder" rel;
+  if not (keeps_recorded t) then Fs.durable_replace (keep_record t) "";
+  match kind with
     | `Dir -> write (folder_keep_marker (path t rel)) ""
-    | `File -> set_file_keep t rel
-    | `Absent -> Fail.absent "%s: no such file or folder" rel
+    | `File | `Absent -> set_file_keep t rel
 
 (* The marker belongs to the entry only when it records the entry's leaf. *)
 let file_id t rel =
@@ -509,8 +518,7 @@ let is_keep_marker local =
 
 let rec clear_keeps t rel =
   match kind t rel with
-    | `File -> clear_file_keep t rel
-    | `Absent -> ()
+    | `File | `Absent -> clear_file_keep t rel
     | `Dir ->
         let dir = path t rel in
         let markers =
@@ -526,17 +534,24 @@ let rec clear_keeps t rel =
               | `File _ -> ())
           (list t rel)
 
-(* 04 §2.3: a folder's marker keeps every file beneath it. *)
+(* 04 §2.3: a folder's marker keeps every file beneath it. Only names are read,
+   and a file's marker only in a folder that holds some. *)
 let kept_files t rel =
   let rec walk rel inherited acc =
-    let inherited = inherited || Fs.exists (folder_keep_marker (path t rel)) in
+    let dir = path t rel in
+    let locals = Option.value ~default:[] (Fs.readdir_opt dir) in
+    let inherited = inherited || List.mem ".tsync-keep" locals in
+    let file_markers =
+      List.exists (String.starts_with ~prefix:".tsync-keep-") locals
+    in
     List.fold_left
-      (fun acc c ->
-        let p = Names.join rel c.name in
-        match c.kind with
-          | `Dir _ -> walk p inherited acc
-          | `File _ -> if inherited || keeps_file t p then p :: acc else acc)
-      acc (list t rel)
+      (fun acc name ->
+        let p = Names.join rel name in
+        match kind t p with
+          | `Dir -> walk p inherited acc
+          | `File when inherited || (file_markers && keeps_file t p) -> p :: acc
+          | `File | `Absent -> acc)
+      acc (names t rel)
   in
   match kind t rel with
     | `Dir -> walk rel (kept_above t rel <> None) []

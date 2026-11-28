@@ -1,6 +1,7 @@
-(* Keeping offline (04 §2.3, read-path §4.8): a kept folder's files stay pinned
-   forever, files and edits that arrive later included, through a rename; a
-   whole keep pass lowers what nothing keeps any more. *)
+(* Keeping offline (04 §2.3, read-path §4.8): a kept folder's files stay held,
+   files and edits that arrive later included, through a rename; identical
+   content elsewhere and long finite pins do not disturb it; a whole keep pass
+   drops what nothing keeps any more. *)
 
 open Tsync_core
 open Tsync_store
@@ -63,17 +64,20 @@ let availability (module E : Engine.S) path =
   match E.availability path with
     | `Online_only -> "online-only"
     | `Cached -> "cached"
-    | `Pinned until when until >= Cache.pin_forever -> "pinned forever"
+    | `Pinned until when until = Float.infinity -> "pinned forever"
     | `Pinned _ -> "pinned for a while"
 
 (* The keep pass runs detached; a bounded wait for the state it leaves. *)
-let await c path expected =
+let until_true f =
   let rec go n =
-    if availability c path <> expected && n > 0 then (
+    if (not (f ())) && n > 0 then (
       Rt.sleep 0.05;
       go (n - 1))
   in
   go 200
+
+let await c path expected =
+  until_true (fun () -> availability c path = expected)
 
 let show name c paths =
   List.iter
@@ -90,14 +94,29 @@ let () =
       A.mkdir "notes" ~exclusive:false;
       write a "notes/a.txt" "alpha";
       write a "other.txt" "other";
+      write a "copy.txt" "alpha";
+      write a "long.txt" "long";
       A.drain ~grace:10. ();
       pass b;
+      p "  keep record before any keep: %b\n" (Mirror.keeps_recorded B.mirror);
+      B.pin "long.txt" ~keep:(36500. *. 86400.);
       p "== keeping a folder pins what it holds\n";
       B.keep_changed ();
       B.keep_offline "notes";
       B.keep_whole ();
       await b "notes/a.txt" "pinned forever";
-      show "B" b ["notes/a.txt"; "other.txt"];
+      show "B" b ["notes/a.txt"; "other.txt"; "long.txt"];
+      p "== identical content elsewhere neither lowers nor drops it\n";
+      B.pin "copy.txt" ~keep:1.;
+      B.evict "copy.txt";
+      show "B" b ["notes/a.txt"; "copy.txt"];
+      p "== a staged file can be kept\n";
+      write b "solo.txt" "mine";
+      B.keep_offline "solo.txt";
+      B.drain ~grace:10. ();
+      B.keep_changed ();
+      await b "solo.txt" "pinned forever";
+      show "B" b ["solo.txt"];
       p "== a file arriving beneath it, and a remote edit, are kept too\n";
       write a "notes/new.txt" "fresh";
       write a "notes/a.txt" "alpha, edited";
@@ -119,12 +138,14 @@ let () =
       show "B" b ["papers/a.txt"; "papers/later.txt"];
       p "  kept above papers/later.txt: %s\n"
         (Option.value ~default:"none" (B.kept_above "papers/later.txt"));
-      p "== unkeeping lets the next whole pass lower the pins\n";
+      p "== unkeeping releases the files; a whole pass finds nothing kept\n";
       B.unkeep "papers";
+      B.unkeep "solo.txt";
       B.keep_whole ();
-      await b "papers/a.txt" "pinned for a while";
-      show "B" b ["papers/a.txt"; "papers/later.txt"];
+      until_true (fun () -> not (Mirror.keeps_recorded B.mirror));
+      show "B" b ["papers/a.txt"; "papers/later.txt"; "long.txt"];
       p "  kept files left: %d\n" (List.length (B.kept_files ""));
+      p "  keep record: %b\n" (Mirror.keeps_recorded B.mirror);
       A.drain ~grace:10. ();
       B.drain ~grace:10. ());
   Test_support.finish root

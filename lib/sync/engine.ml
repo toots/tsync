@@ -185,23 +185,53 @@ module Make (C : Engine_ctx.S) = struct
     sweep_local_temps ();
     Mirror.sweep_removed_records mirror ~older_than:feed_retention
 
-  let keep_offline path = Mirror.set_keep mirror path
-  let unkeep path = Mirror.clear_keeps mirror path
+  (* read-path §4.8: what decides which groups are kept, never a fetch. *)
+  let keep_lock = Rt.Fmutex.create ()
   let kept_above path = Mirror.kept_above mirror path
   let kept_files path = Mirror.kept_files mirror path
 
-  let kept_groups path =
+  let kept_manifest path =
     match resolve path with
-      | Some (Published m) -> Cache.group_keys cache m
-      | Some (Staged_edit _) ->
-          Option.fold ~none:[] ~some:(Cache.group_keys cache) (base_of path)
-      | None -> []
+      | Some (Published m) -> Some m
+      | Some (Staged_edit _) -> base_of path
+      | None -> None
 
-  let pin_kept files =
+  let keep_offline path =
+    Rt.Fmutex.with_lock keep_lock (fun () -> Mirror.set_keep mirror path)
+
+  (* 04 §3.4: the files it kept lose their marks; a mark another kept file
+     shares comes back with the next whole pass. *)
+  let unkeep path =
+    Rt.Fmutex.with_lock keep_lock (fun () ->
+        let files = kept_files path in
+        Mirror.clear_keeps mirror path;
+        List.iter
+          (fun p ->
+            if not (Mirror.is_kept mirror p) then
+              Option.iter (Cache.unmark_kept cache) (kept_manifest p))
+          files)
+
+  let hold_kept path =
+    let marked =
+      Rt.Fmutex.with_lock keep_lock (fun () ->
+          if Mirror.is_kept mirror path then (
+            let m = kept_manifest path in
+            Option.iter (Cache.mark_kept cache) m;
+            m)
+          else None)
+    in
+    Option.iter
+      (fun (m : Manifest.t) ->
+        if Cache.availability cache m = `Online_only then unless_paused ();
+        downloading path ~size:m.size (fun fetched ->
+            Cache.fetch ~fetched cache m))
+      marked
+
+  let hold_all files =
     let failed = ref 0 in
     List.iter
       (fun p ->
-        try pin p ~keep:Float.infinity with
+        try hold_kept p with
           | (Stop.Stopping | Rt.Cancelled) as e -> raise e
           | e ->
               incr failed;
@@ -211,24 +241,33 @@ module Make (C : Engine_ctx.S) = struct
       Log.info "%d kept files are not offline yet; the next keep pass retries"
         !failed
 
-  (* read-path §4.8: only a whole pass lowers pins, since a pin is shared by
-     content and a partial pass cannot see every kept file. *)
-  let run_keep_pass = function
-    | `Keys paths ->
-        pin_kept (List.sort_uniq compare (List.concat_map kept_files paths))
-    | `Whole ->
+  (* read-path §4.8 step 2: the list is taken again under the keep lock, so a
+     keep made during the fetches is not undone. *)
+  let drop_unkept () =
+    Rt.Fmutex.with_lock keep_lock (fun () ->
         let files = kept_files "" in
-        pin_kept files;
+        if files = [] then Mirror.clear_keep_record mirror;
         let kept = Hashtbl.create 1024 in
         List.iter
           (fun p ->
-            List.iter (fun g -> Hashtbl.replace kept g ()) (kept_groups p))
+            Option.iter
+              (fun m ->
+                List.iter
+                  (fun g -> Hashtbl.replace kept g ())
+                  (Cache.group_keys cache m))
+              (kept_manifest p))
           files;
-        let n =
-          Cache.lower_forever_pins cache ~kept
-            ~until:(Unix.gettimeofday () +. Cache.default_pin_keep)
-        in
-        if n > 0 then Log.info "%d cache groups are no longer kept" n
+        Cache.drop_unkept_marks cache ~kept)
+
+  let run_keep_pass request =
+    if Mirror.keeps_recorded mirror then (
+      match request with
+        | `Keys paths ->
+            hold_all (List.sort_uniq compare (List.concat_map kept_files paths))
+        | `Whole ->
+            hold_all (kept_files "");
+            let n = drop_unkept () in
+            if n > 0 then Log.info "%d cache groups are no longer kept" n)
 
   let keep_m = Mutex.create ()
 

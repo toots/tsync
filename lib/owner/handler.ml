@@ -329,9 +329,6 @@ let row (module E : Engine.S) ~root_name ~read_only path : Protocol.row option =
                       (match E.availability path with
                         | `Online_only -> Online_only
                         | `Cached -> Cached
-                        | `Pinned until
-                          when until >= Tsync_checkout.Cache.pin_forever ->
-                            Pinned Float.infinity
                         | `Pinned until -> Pinned until);
                 })
     | _ -> None
@@ -1231,7 +1228,7 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
         let succeeded, failed = each_file t path E.evict in
         state_changed t path;
         { Protocol.succeeded; failed }
-    | Restore { item; keep = Some keep } when keep = Float.infinity ->
+    | Restore { item; keep = Some k } when k = Float.infinity ->
         if t.pulls <> None then
           invalid "this device cannot keep files offline forever";
         let path = target t item in
@@ -1239,7 +1236,7 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
         let succeeded, failed =
           each_item
             (List.map (fun p -> `File p) (E.kept_files path))
-            (fun p -> E.pin p ~keep)
+            E.hold_kept
         in
         state_changed t path;
         { Protocol.succeeded; failed }

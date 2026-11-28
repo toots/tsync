@@ -1809,13 +1809,8 @@ module Make (C : Engine_ctx.S) = struct
   let downloads () = running running_downloads
   let uploads_running () = running running_uploads
 
-  (* 08 §3.4: a kept file's pins stay at [pin_forever] whatever [keep] asks. *)
   let pin path ~keep =
-    let until =
-      if keep = Float.infinity || Mirror.is_kept mirror path then
-        Cache.pin_forever
-      else Unix.gettimeofday () +. keep
-    in
+    let until = Unix.gettimeofday () +. keep in
     let pin_manifest (m : Manifest.t) =
       (* A pin is durable before its fetch: one refused must leave none. *)
       if Cache.availability cache m = `Online_only then unless_paused ();

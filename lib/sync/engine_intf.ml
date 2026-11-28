@@ -155,10 +155,12 @@ module type S = sig
 
   val unpin : string -> unit
 
-  (** 04 §3.4 [keep] and [unkeep]: the keep markers alone; the pins are the keep
-      pass's. *)
+  (** 04 §3.4 [keep] and [unkeep]: [keep_offline] writes the keep marker,
+      [hold_kept] marks a kept file's groups and fetches them, [unkeep] removes
+      the markers at and beneath a path and the marks of the files they kept. *)
   val keep_offline : string -> unit
 
+  val hold_kept : string -> unit
   val unkeep : string -> unit
 
   (** The nearest folder strictly above a path that keeps it. *)

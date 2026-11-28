@@ -125,6 +125,10 @@ val whereabouts :
     files at or beneath a path. *)
 val set_keep : t -> string -> unit
 
+(** The keep record (04 §2.3): absent means no keep marker exists. *)
+val keeps_recorded : t -> bool
+
+val clear_keep_record : t -> unit
 val clear_keeps : t -> string -> unit
 val kept_above : t -> string -> string option
 val is_kept : t -> string -> bool

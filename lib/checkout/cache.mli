@@ -61,22 +61,28 @@ val verified_member : t -> group -> member -> Bigstring.t
 val evict : t -> Manifest.t -> unit
 val unpin : t -> Manifest.t -> unit
 
-(** Pin every group until [until] (wall time), durably, then fetch them whole;
-    [fetched] gets each group's size once it is whole. *)
+(** Pin every group until [until] (wall time), durably, never lowering a later
+    deadline, then {!fetch}. *)
 val pin : ?fetched:(int -> unit) -> t -> Manifest.t -> until:float -> unit
-
-(** The deadline of a kept file's pins (04 §5): it never lapses. *)
-val pin_forever : float
 
 (** 08 §3.4 [DEFAULT_PIN_KEEP]. *)
 val default_pin_keep : float
 
 val group_keys : t -> Manifest.t -> string list
 
-(** Lower to [until] every pin at {!pin_forever} whose group key is not in
-    [kept]; how many. Sound only when [kept] holds every kept file's groups. *)
-val lower_forever_pins :
-  t -> kept:(string, unit) Hashtbl.t -> until:float -> int
+(** Fetch every group whole; [fetched] gets each group's size once it is whole.
+*)
+val fetch : ?fetched:(int -> unit) -> t -> Manifest.t -> unit
+
+(** Keep marks (04 §2.7): the groups of a kept file, held with no deadline; the
+    cap and {!evict} leave a marked group alone. *)
+val mark_kept : t -> Manifest.t -> unit
+
+val unmark_kept : t -> Manifest.t -> unit
+
+(** Remove every keep mark whose group key is not in [kept]; how many. Sound
+    only when [kept] holds every kept file's groups. *)
+val drop_unkept_marks : t -> kept:(string, unit) Hashtbl.t -> int
 
 val availability :
   t -> Manifest.t -> [ `Online_only | `Cached | `Pinned of float ]
