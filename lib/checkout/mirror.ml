@@ -219,7 +219,7 @@ let rec kept_above t rel =
 let is_kept t rel =
   kept_above t rel <> None
   || (kind t rel = `Dir && Fs.exists (folder_keep_marker (path t rel)))
-  || (kind t rel = `File && keeps_file t rel)
+  || (kind t rel <> `Dir && keeps_file t rel)
 
 let keep_record t = Filename.concat t.root "keeps"
 let keeps_recorded t = Fs.exists (keep_record t)
@@ -454,6 +454,8 @@ let move_file t ~src ~dst =
         if kept then set_file_keep t dst else clear_file_keep t dst;
         remove_file t src
     | None -> (
+        if keeps_file t src then set_file_keep t dst;
+        clear_file_keep t src;
         match Fs.lstat_opt (path t src) with
           | Some _ -> Fs.rename (path t src) (path t dst)
           | None -> ()));
@@ -516,9 +518,13 @@ let names t rel =
 let is_keep_marker local =
   local = ".tsync-keep" || String.starts_with ~prefix:".tsync-keep-" local
 
+(* Whether it removed any marker. *)
 let rec clear_keeps t rel =
   match kind t rel with
-    | `File | `Absent -> clear_file_keep t rel
+    | `File | `Absent ->
+        let had = keeps_file t rel in
+        clear_file_keep t rel;
+        had
     | `Dir ->
         let dir = path t rel in
         let markers =
@@ -527,12 +533,21 @@ let rec clear_keeps t rel =
         in
         List.iter (fun n -> Fs.unlink_quiet (Filename.concat dir n)) markers;
         if markers <> [] then Fs.fsync_dir dir;
-        List.iter
-          (fun c ->
-            match c.kind with
-              | `Dir _ -> clear_keeps t (Names.join rel c.name)
-              | `File _ -> ())
-          (list t rel)
+        List.fold_left
+          (fun removed name ->
+            let p = Names.join rel name in
+            (kind t p = `Dir && clear_keeps t p) || removed)
+          (markers <> []) (names t rel)
+
+(* A staged-only file's marker counts: it has no entry for {!kept_files}. *)
+let rec any_keep_marker t rel =
+  let locals = Option.value ~default:[] (Fs.readdir_opt (path t rel)) in
+  List.exists is_keep_marker locals
+  || List.exists
+       (fun name ->
+         let p = Names.join rel name in
+         kind t p = `Dir && any_keep_marker t p)
+       (names t rel)
 
 (* 04 §2.3: a folder's marker keeps every file beneath it. Only names are read,
    and a file's marker only in a folder that holds some. *)

@@ -1218,12 +1218,16 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
     | Evict item ->
         let path = target t item in
         (* 08 §3.4: the next keep pass would fetch it back. *)
-        Option.iter
-          (fun k ->
-            invalid "%s is kept offline with %s; make that folder online only"
-              path
-              (if k = "" then "the whole domain" else k))
-          (E.kept_above path);
+        (match E.kept_above path with
+          | Some "" ->
+              invalid
+                "%s is kept offline with the whole domain; make the domain \
+                 online only"
+                path
+          | Some k ->
+              invalid "%s is kept offline with %s; make that folder online only"
+                path k
+          | None -> ());
         E.unkeep path;
         let succeeded, failed = each_file t path E.evict in
         state_changed t path;
@@ -1233,10 +1237,12 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
           invalid "this device cannot keep files offline forever";
         let path = target t item in
         E.keep_offline path;
+        (* A staged-only file is kept once it is uploaded; it is counted now. *)
+        let files =
+          match E.kept_files path with [] -> [path] | files -> files
+        in
         let succeeded, failed =
-          each_item
-            (List.map (fun p -> `File p) (E.kept_files path))
-            E.hold_kept
+          each_item (List.map (fun p -> `File p) files) E.hold_kept
         in
         state_changed t path;
         { Protocol.succeeded; failed }

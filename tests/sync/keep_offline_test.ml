@@ -146,6 +146,47 @@ let () =
       show "B" b ["papers/a.txt"; "papers/later.txt"; "long.txt"];
       p "  kept files left: %d\n" (List.length (B.kept_files ""));
       p "  keep record: %b\n" (Mirror.keeps_recorded B.mirror);
+      p "== a staged file kept before a whole pass, then renamed\n";
+      write b "draft.txt" "draft";
+      B.keep_offline "draft.txt";
+      B.keep_whole ();
+      until_true (fun () -> not (List.mem "keep pass" (Rt.running ())));
+      p "  keep record after the pass: %b\n" (Mirror.keeps_recorded B.mirror);
+      B.rename ~src:"draft.txt" ~dst:"final.txt" ~exclusive:false;
+      B.drain ~grace:10. ();
+      B.keep_changed ();
+      await b "final.txt" "pinned forever";
+      show "B" b ["final.txt"];
+      p "  draft.txt still kept: %b\n" (Mirror.is_kept B.mirror "draft.txt");
+      B.unkeep "final.txt";
+      p "== unkeeping one of two kept files that share content\n";
+      A.mkdir "x" ~exclusive:false;
+      write a "x/one.txt" "same";
+      write a "two.txt" "same";
+      A.drain ~grace:10. ();
+      pass b;
+      B.keep_offline "x";
+      B.keep_offline "two.txt";
+      B.keep_whole ();
+      await b "two.txt" "pinned forever";
+      B.unkeep "x";
+      B.evict "x/one.txt";
+      show "B" b ["x/one.txt"; "two.txt"];
+      B.unkeep "two.txt";
+      p "== an evict made while a pass runs is not undone by it\n";
+      let race = List.init 40 (fun i -> Printf.sprintf "race/f%02d.txt" i) in
+      A.mkdir "race" ~exclusive:false;
+      List.iter (fun f -> write a f f) race;
+      A.drain ~grace:10. ();
+      pass b;
+      B.keep_offline "race";
+      B.keep_whole ();
+      B.unkeep "race";
+      List.iter B.evict race;
+      until_true (fun () -> not (List.mem "keep pass" (Rt.running ())));
+      p "  files held after the pass: %d\n"
+        (List.length
+           (List.filter (fun f -> availability b f <> "online-only") race));
       A.drain ~grace:10. ();
       B.drain ~grace:10. ());
   Test_support.finish root

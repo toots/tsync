@@ -199,18 +199,6 @@ module Make (C : Engine_ctx.S) = struct
   let keep_offline path =
     Rt.Fmutex.with_lock keep_lock (fun () -> Mirror.set_keep mirror path)
 
-  (* 04 §3.4: the files it kept lose their marks; a mark another kept file
-     shares comes back with the next whole pass. *)
-  let unkeep path =
-    Rt.Fmutex.with_lock keep_lock (fun () ->
-        let files = kept_files path in
-        Mirror.clear_keeps mirror path;
-        List.iter
-          (fun p ->
-            if not (Mirror.is_kept mirror p) then
-              Option.iter (Cache.unmark_kept cache) (kept_manifest p))
-          files)
-
   let hold_kept path =
     let marked =
       Rt.Fmutex.with_lock keep_lock (fun () ->
@@ -241,23 +229,40 @@ module Make (C : Engine_ctx.S) = struct
       Log.info "%d kept files are not offline yet; the next keep pass retries"
         !failed
 
-  (* read-path §4.8 step 2: the list is taken again under the keep lock, so a
-     keep made during the fetches is not undone. *)
-  let drop_unkept () =
-    Rt.Fmutex.with_lock keep_lock (fun () ->
-        let files = kept_files "" in
-        if files = [] then Mirror.clear_keep_record mirror;
-        let kept = Hashtbl.create 1024 in
-        List.iter
-          (fun p ->
-            Option.iter
-              (fun m ->
-                List.iter
-                  (fun g -> Hashtbl.replace kept g ())
-                  (Cache.group_keys cache m))
-              (kept_manifest p))
-          files;
-        Cache.drop_unkept_marks cache ~kept)
+  (* A file whose manifest cannot be read holds nothing: one corrupt entry
+     must not stop the marks of every other file from being dropped. *)
+  let readable_kept_manifest path =
+    try kept_manifest path
+    with Fail.E _ as e ->
+      Log.info "keep %s: %s" path (Printexc.to_string e);
+      None
+
+  (* read-path §4.8 step 2, holding the keep lock: the list is taken again, so
+     a keep made during the fetches is not undone. *)
+  let drop_unkept_locked () =
+    let files = kept_files "" in
+    if files = [] && not (Mirror.any_keep_marker mirror "") then
+      Mirror.clear_keep_record mirror;
+    let kept = Hashtbl.create 1024 in
+    List.iter
+      (fun p ->
+        Option.iter
+          (fun m ->
+            List.iter
+              (fun g -> Hashtbl.replace kept g ())
+              (Cache.group_keys cache m))
+          (readable_kept_manifest p))
+      files;
+    Cache.drop_unkept_marks cache ~kept
+
+  let drop_unkept () = Rt.Fmutex.with_lock keep_lock drop_unkept_locked
+
+  (* 04 §3.4: the marks no remaining kept file uses go, as in a whole pass, so
+     content another kept file shares stays held. *)
+  let unkeep path =
+    if Mirror.keeps_recorded mirror then
+      Rt.Fmutex.with_lock keep_lock (fun () ->
+          if Mirror.clear_keeps mirror path then ignore (drop_unkept_locked ()))
 
   let run_keep_pass request =
     if Mirror.keeps_recorded mirror then (

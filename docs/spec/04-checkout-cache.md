@@ -145,10 +145,10 @@ requires rewriting a valid existing file into another form.
   renames, local or arriving, and ends when its folder or file is removed. Keep markers are local:
   they never reach a store or another client. Written durably by `keep`, removed by `unkeep`
   (§3.4); full tree only. A staged-only file is kept by its marker as well: the marker needs only
-  the parent folder, and promotion keeps it with the entry.
+  the parent folder, a rename moves it, and promotion keeps it with the entry.
 - **Keep record** `keeps`, an empty file at the domain root, exists whenever a keep marker may:
-  `keep` writes it durably before its marker, and only a whole keep pass that found no kept file
-  removes it. Without it there is no keep marker, and a keep pass walks nothing.
+  `keep` writes it durably before its marker, and only a whole keep pass that found no keep
+  marker, a staged-only file's included, removes it. Without it there is no keep marker, and a keep pass walks nothing.
 - **Pull marker** (lazy tree only) `.tsync-pulled`, in a folder entry and in the mirror's root: the
   wall-clock time of the last completed pull of that folder, decimal epoch milliseconds. Written
   atomically after the pull's entries. Absent means never pulled. The folder's last pull is the
@@ -424,7 +424,7 @@ also the **read stream id** of sequential detection
 | `pin(key, keep)` ("make available offline") | [read-path-and-cache](algorithms/read-path-and-cache.md) §4.8 | durable; *network* |
 | `unpin(key)` | removes the pins of the key's groups | visible; reference-blind, like `evict` |
 | `keep(key)` ("always keep offline") | under the keep lock, durably writes the keep record and the key's keep marker (§2.3) and the keep marks of the kept files at and beneath the key; then fetches them whole ([read-path-and-cache](algorithms/read-path-and-cache.md) §4.8) | durable; *network*; full tree only, REFUSED on a lazy tree |
-| `unkeep(key)` | under the keep lock, removes the keep markers at and beneath the key and the keep marks of the files they kept; reference-blind like `evict`: a mark another kept file shares goes too, and the next whole keep pass writes it back | visible |
+| `unkeep(key)` | without a keep record, nothing. Else, under the keep lock, removes the keep markers at and beneath the key and, when it removed any, the keep marks no remaining kept file uses (step 2 of the keep pass), so content another kept file shares stays held | visible |
 | `assemble_to(key, dst)` | the whole content into `dst` through one read handle, then `dst`'s mtime set to the content's mtime. `dst` MUST NOT exist: it is created exclusively, without following links, mode 0600 ([security-model](algorithms/security-model.md) §7.3) | *network*; EXISTS if `dst` exists |
 | `fetch_range(key, dst, off, len)` | the bytes `[off, off+len)` into a new file `dst` (created as for `assemble_to`) at the same offsets, with a hole before them; the file ends where the bytes end (short at end of content; a range wholly past the end yields an empty file). Staged edits and holes are served from staged state; only the chunks covering the range are fetched | *network* |
 | `revert(key, version)` | §4.6 | durable; *network*; ABSENT if no such version |

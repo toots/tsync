@@ -299,7 +299,9 @@ TRANSIENT and never served. Promotion installs a group by hard link instead
      of the keep lock, removes every `K(g)` whose group none of them uses: content a kept file let
      go of, through a replacement, a removal or a move out of a kept folder. A keep mark is shared
      by content, so a partial pass cannot tell that no other kept file holds it. A mark already
-     gone is skipped. When the list is empty the pass removes the keep record.
+     gone is skipped, and a kept file whose manifest cannot be read holds nothing (it is logged).
+     When no keep marker is left, a staged-only file's included, the pass removes the keep
+     record.
   The walk reads names and keep markers, decoding a manifest only for a kept file or behind an
   escape handle. The pass runs at the times of
   [04 §4.11](../04-checkout-cache.md#411-periodic-maintenance), one at a time per domain, and a

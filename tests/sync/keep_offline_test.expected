@@ -21,3 +21,12 @@
   B long.txt         pinned for a while
   kept files left: 0
   keep record: false
+== a staged file kept before a whole pass, then renamed
+  keep record after the pass: true
+  B final.txt        pinned forever
+  draft.txt still kept: false
+== unkeeping one of two kept files that share content
+  B x/one.txt        pinned forever
+  B two.txt          pinned forever
+== an evict made while a pass runs is not undone by it
+  files held after the pass: 0

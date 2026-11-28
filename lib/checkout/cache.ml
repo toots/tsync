@@ -591,10 +591,10 @@ let enforce_cap t =
                     else n
                   in
                   let bytes = Int64.to_int st.st_size in
-                  let live_pin = held t gkey ~now in
+                  let held = held t gkey ~now in
                   total := !total + bytes;
                   incr count;
-                  if live_pin then pinned := !pinned + bytes
+                  if held then pinned := !pinned + bytes
                   else bodies := (st.st_mtime, gkey, bytes) :: !bodies
               | _ -> ()))
         (Fs.readdir dir))
