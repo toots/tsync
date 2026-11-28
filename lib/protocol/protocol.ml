@@ -718,7 +718,11 @@ let request_fields : type a. a request -> (string * Yojson.Safe.t) list =
         | Some (`Version b) -> [("dstBase", `String b)]
         | Some `Nothing -> [("aside", `Bool true)]
         | None -> [])
-  | Restore r -> target_fields r.item @ opt "keep" (fun k -> `Float k) r.keep
+  | Restore r ->
+      target_fields r.item
+      @ opt "keep"
+          (fun k -> if k = Float.infinity then `String "forever" else `Float k)
+          r.keep
   | Revert r ->
       target_fields r.item
       @ [
@@ -829,7 +833,12 @@ let decode j =
     | "rmdir" -> Request (Rmdir (target_of j))
     | "evict" -> Request (Evict (target_of j))
     | "restore" ->
-        Request (Restore { item = target_of j; keep = number j "keep" })
+        let keep =
+          match member j "keep" with
+            | Some (`String "forever") -> Some Float.infinity
+            | _ -> number j "keep"
+        in
+        Request (Restore { item = target_of j; keep })
     | "revert" ->
         let version =
           match str j "arg" with
@@ -1042,6 +1051,8 @@ let row_fields r =
     | None -> []
     | Some Online_only -> [("availability", `String "online-only")]
     | Some Cached -> [("availability", `String "cached")]
+    | Some (Pinned until) when until = Float.infinity ->
+        [("availability", `String "pinned")]
     | Some (Pinned until) ->
         [("availability", `String "pinned"); ("pinnedUntil", `Float until)]
 
@@ -1067,7 +1078,9 @@ let row_of_fields j =
         | Some "online-only" -> Some Online_only
         | Some "cached" -> Some Cached
         | Some "pinned" ->
-            Some (Pinned (Option.value ~default:0. (number j "pinnedUntil")))
+            Some
+              (Pinned
+                 (Option.value ~default:Float.infinity (number j "pinnedUntil")))
         | _ -> None);
   }
 

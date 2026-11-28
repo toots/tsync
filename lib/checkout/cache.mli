@@ -65,6 +65,19 @@ val unpin : t -> Manifest.t -> unit
     [fetched] gets each group's size once it is whole. *)
 val pin : ?fetched:(int -> unit) -> t -> Manifest.t -> until:float -> unit
 
+(** The deadline of a kept file's pins (04 §5): it never lapses. *)
+val pin_forever : float
+
+(** 08 §3.4 [DEFAULT_PIN_KEEP]. *)
+val default_pin_keep : float
+
+val group_keys : t -> Manifest.t -> string list
+
+(** Lower to [until] every pin at {!pin_forever} whose group key is not in
+    [kept]; how many. Sound only when [kept] holds every kept file's groups. *)
+val lower_forever_pins :
+  t -> kept:(string, unit) Hashtbl.t -> until:float -> int
+
 val availability :
   t -> Manifest.t -> [ `Online_only | `Cached | `Pinned of float ]
 

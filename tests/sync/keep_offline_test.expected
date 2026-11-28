@@ -1,0 +1,14 @@
+== keeping a folder pins what it holds
+  B notes/a.txt      pinned forever
+  B other.txt        online-only
+== a file arriving beneath it, and a remote edit, are kept too
+  B notes/a.txt      pinned forever
+  B notes/new.txt    pinned forever
+== the keep follows a remote rename
+  B papers/a.txt     pinned forever
+  B papers/later.txt pinned forever
+  kept above papers/later.txt: papers
+== unkeeping lets the next whole pass lower the pins
+  B papers/a.txt     pinned for a while
+  B papers/later.txt pinned for a while
+  kept files left: 0

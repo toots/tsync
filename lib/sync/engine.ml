@@ -185,6 +185,103 @@ module Make (C : Engine_ctx.S) = struct
     sweep_local_temps ();
     Mirror.sweep_removed_records mirror ~older_than:feed_retention
 
+  let keep_offline path = Mirror.set_keep mirror path
+  let unkeep path = Mirror.clear_keeps mirror path
+  let kept_above path = Mirror.kept_above mirror path
+  let kept_files path = Mirror.kept_files mirror path
+
+  let kept_groups path =
+    match resolve path with
+      | Some (Published m) -> Cache.group_keys cache m
+      | Some (Staged_edit _) ->
+          Option.fold ~none:[] ~some:(Cache.group_keys cache) (base_of path)
+      | None -> []
+
+  let pin_kept files =
+    let failed = ref 0 in
+    List.iter
+      (fun p ->
+        try pin p ~keep:Float.infinity with
+          | (Stop.Stopping | Rt.Cancelled) as e -> raise e
+          | e ->
+              incr failed;
+              Log.debug "keep %s: %s" p (Printexc.to_string e))
+      files;
+    if !failed > 0 then
+      Log.info "%d kept files are not offline yet; the next keep pass retries"
+        !failed
+
+  (* read-path §4.8: only a whole pass lowers pins, since a pin is shared by
+     content and a partial pass cannot see every kept file. *)
+  let run_keep_pass = function
+    | `Keys paths ->
+        pin_kept (List.sort_uniq compare (List.concat_map kept_files paths))
+    | `Whole ->
+        let files = kept_files "" in
+        pin_kept files;
+        let kept = Hashtbl.create 1024 in
+        List.iter
+          (fun p ->
+            List.iter (fun g -> Hashtbl.replace kept g ()) (kept_groups p))
+          files;
+        let n =
+          Cache.lower_forever_pins cache ~kept
+            ~until:(Unix.gettimeofday () +. Cache.default_pin_keep)
+        in
+        if n > 0 then Log.info "%d cache groups are no longer kept" n
+
+  let keep_m = Mutex.create ()
+
+  (* [`Running next]: a pass runs, and [next] is what was asked meanwhile. *)
+  let keep_state = ref `Idle
+
+  let fold_request asked request =
+    match (asked, request) with
+      | Some `Whole, _ | _, `Whole -> `Whole
+      | Some (`Keys a), `Keys b -> `Keys (a @ b)
+      | None, r -> r
+
+  let next_keep_request () =
+    Mutex.protect keep_m (fun () ->
+        match !keep_state with
+          | `Running (Some r) ->
+              keep_state := `Running None;
+              Some r
+          | `Running None | `Idle ->
+              keep_state := `Idle;
+              None)
+
+  let rec keep_loop request =
+    (match run_keep_pass request with
+      | () -> ()
+      | exception ((Stop.Stopping | Rt.Cancelled) as e) ->
+          Mutex.protect keep_m (fun () -> keep_state := `Idle);
+          raise e
+      | exception e -> Log.warn "keep pass: %s" (Printexc.to_string e));
+    Option.iter keep_loop (next_keep_request ())
+
+  (* One pass at a time per domain; what is asked meanwhile folds into the
+     next. *)
+  let ask_keep_pass request =
+    let start =
+      Mutex.protect keep_m (fun () ->
+          match !keep_state with
+            | `Idle ->
+                keep_state := `Running None;
+                true
+            | `Running asked ->
+                keep_state := `Running (Some (fold_request asked request));
+                false)
+    in
+    if start then Rt.spawn ~name:"keep pass" (fun () -> keep_loop request)
+
+  let keep_changed () =
+    match Mirror.take_touched mirror with
+      | [] -> ()
+      | paths -> ask_keep_pass (`Keys paths)
+
+  let keep_whole () = ask_keep_pass `Whole
+
   (* 04 §4.10, before anything is served. *)
   let recover () =
     let root = Mirror.root mirror in

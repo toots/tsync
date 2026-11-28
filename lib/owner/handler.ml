@@ -34,7 +34,6 @@ type t = {
   formats : Format_merge.t;
 }
 
-let default_pin_keep = 10. *. 86400.
 let page_limit = 1000
 let feed_limit = 512
 let event_ids = Atomic.make 0
@@ -330,6 +329,9 @@ let row (module E : Engine.S) ~root_name ~read_only path : Protocol.row option =
                       (match E.availability path with
                         | `Online_only -> Online_only
                         | `Cached -> Cached
+                        | `Pinned until
+                          when until >= Tsync_checkout.Cache.pin_forever ->
+                            Pinned Float.infinity
                         | `Pinned until -> Pinned until);
                 })
     | _ -> None
@@ -1218,11 +1220,33 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
           | None -> Inactive)
     | Evict item ->
         let path = target t item in
+        (* 08 §3.4: the next keep pass would fetch it back. *)
+        Option.iter
+          (fun k ->
+            invalid "%s is kept offline with %s; make that folder online only"
+              path
+              (if k = "" then "the whole domain" else k))
+          (E.kept_above path);
+        E.unkeep path;
         let succeeded, failed = each_file t path E.evict in
         state_changed t path;
         { Protocol.succeeded; failed }
+    | Restore { item; keep = Some keep } when keep = Float.infinity ->
+        if t.pulls <> None then
+          invalid "this device cannot keep files offline forever";
+        let path = target t item in
+        E.keep_offline path;
+        let succeeded, failed =
+          each_item
+            (List.map (fun p -> `File p) (E.kept_files path))
+            (fun p -> E.pin p ~keep)
+        in
+        state_changed t path;
+        { Protocol.succeeded; failed }
     | Restore r ->
-        let keep = Option.value ~default:default_pin_keep r.keep in
+        let keep =
+          Option.value ~default:Tsync_checkout.Cache.default_pin_keep r.keep
+        in
         let path = target t r.item in
         let succeeded, failed =
           match t.pulls with

@@ -155,6 +155,25 @@ module type S = sig
 
   val unpin : string -> unit
 
+  (** 04 §3.4 [keep] and [unkeep]: the keep markers alone; the pins are the keep
+      pass's. *)
+  val keep_offline : string -> unit
+
+  val unkeep : string -> unit
+
+  (** The nearest folder strictly above a path that keeps it. *)
+  val kept_above : string -> string option
+
+  (** The kept files at or beneath a path. *)
+  val kept_files : string -> string list
+
+  (** Ask for a keep pass (read-path §4.8), run detached: over the paths the
+      mirror changed since the last call, or over every kept file. The owner's
+      housekeeping calls both. *)
+  val keep_changed : unit -> unit
+
+  val keep_whole : unit -> unit
+
   (** The whole content into a new file, created exclusively. *)
   val assemble_to : string -> string -> unit
 

@@ -777,7 +777,7 @@ not stop the others.
 | Export-record sweep | daily | [05](05-ops-config.md) |
 | Removed-id records | daily, the retention rule of §4.9 | this file |
 | Temporary files | daily, §4.10 step 1 | [01](01-core.md) §2.9 |
-| Keep pass | at owner start (after §4.10), daily over every kept file, and over each kept key a merge, promotion or rename changed, once it commits | [read-path-and-cache](algorithms/read-path-and-cache.md) §4.8 |
+| Keep pass | over every kept file at the first housekeeping pass after owner start and daily; over the keys a merge, promotion or rename changed, at the next housekeeping pass (`HOUSEKEEPING_INTERVAL`) | [read-path-and-cache](algorithms/read-path-and-cache.md) §4.8 |
 
 ---
 
@@ -789,7 +789,7 @@ not stop the others.
 | `STEP_DEADLINE` | 15 s | bound on a store request or fetch made under a key lock |
 | `REMOVED_ID_RETENTION` | `FEED_RETENTION` ([03](03-journal-sync.md) §5) | MUST NOT be shorter: a feed line naming the folder may still be read |
 | `HOUSEKEEPING_INTERVAL` | 60 s | cap cadence |
-| `PIN_FOREVER` | 253402300799 (9999-12-31 23:59:59 UTC) | the deadline of a kept file's pins; never lapses, so only the keep pass removes it |
+| `PIN_FOREVER` | 4102444800 (2100-01-01 UTC) | the deadline of a kept file's pins; never lapses, so only the keep pass removes it. MUST be a time every cache file system stores exactly: APFS clamps mtimes past 2262 |
 
 ---
 

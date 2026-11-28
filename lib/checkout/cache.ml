@@ -587,5 +587,31 @@ let enforce_cap t =
   Atomic.set t.last (Some counts);
   counts
 
+let pin_forever = 4102444800.
+let default_pin_keep = 10. *. 86400.
+let group_keys t m = List.map (fun g -> g.gkey) (groups ~cc:t.cc m)
+
+(* read-path §4.8, keep pass step 2: only a whole pass knows [kept] in full. *)
+let lower_forever_pins t ~kept ~until =
+  let lowered = ref 0 in
+  List.iter
+    (fun shard ->
+      let dir = Filename.concat t.dir shard in
+      List.iter
+        (fun n ->
+          if String.ends_with ~suffix:".pin" n then (
+            let p = Filename.concat dir n in
+            match Fs.stat_opt p with
+              | Some st
+                when st.st_mtime >= pin_forever
+                     && not (Hashtbl.mem kept (Filename.chop_suffix n ".pin"))
+                ->
+                  Unix.utimes p until until;
+                  incr lowered
+              | _ -> ()))
+        (Fs.readdir dir))
+    (Fs.readdir t.dir);
+  !lowered
+
 let last_counts t = Atomic.get t.last
 let cap t = t.cap

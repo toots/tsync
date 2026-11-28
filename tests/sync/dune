@@ -372,3 +372,25 @@
  (alias runtest)
  (action
   (diff rsync_times_test.expected rsync_times_test.output)))
+
+(executable
+ (name keep_offline_test)
+ (modules keep_offline_test)
+ (libraries
+  test_support
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  keep_offline_test.output
+  (run ./keep_offline_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff keep_offline_test.expected keep_offline_test.output)))
