@@ -118,4 +118,8 @@ val passwords : (string * passwords) list -> entry list
 (** {1 JSON form (§8)} *)
 
 val entry_to_json : entry -> Yojson.Safe.t
+
+(** The inverse of an entry's [action] field; [None] for anything else. *)
+val action_of_json : Yojson.Safe.t -> action option
+
 val to_json : t -> Yojson.Safe.t

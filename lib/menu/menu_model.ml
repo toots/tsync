@@ -824,6 +824,41 @@ type json = Yojson.Safe.t
 
 let json_to_yojson j = j
 
+let action_of_json : Yojson.Safe.t -> action option =
+  let target = function
+    | `Assoc l -> (
+        match (List.assoc_opt "domain" l, List.assoc_opt "id" l) with
+          | Some (`String domain), Some (`String id) -> Some (domain, id)
+          | _ -> None)
+    | _ -> None
+  in
+  function
+  | `Assoc [] -> Some Nothing
+  | `Assoc [(key, value)] -> (
+      match (key, value) with
+        | "openFolder", `String d -> Some (Open_folder d)
+        | "reveal", `Assoc l -> (
+            match (List.assoc_opt "domain" l, List.assoc_opt "rel" l) with
+              | Some (`String domain), Some (`String rel) ->
+                  Some (Reveal { domain; rel })
+              | _ -> None)
+        | "setPaused", `Bool p -> Some (Set_paused p)
+        | "stats", `Bool true -> Some Show_stats
+        | "codes", `Bool true -> Some Show_codes
+        | "copyCode", v ->
+            Option.map (fun (domain, id) -> Copy_code { domain; id }) (target v)
+        | "unlock", `String d -> Some (Unlock d)
+        | "seenMachines", `String d -> Some (Seen_machines d)
+        | "copyReport", `Bool true -> Some Copy_report
+        | "passwords", `Bool true -> Some Show_passwords
+        | "copyPassword", v ->
+            Option.map
+              (fun (domain, id) -> Copy_password { domain; id })
+              (target v)
+        | "quit", `Bool true -> Some Quit
+        | _ -> None)
+  | _ -> None
+
 (* §7: a row's icon is not sent. *)
 type wire_item = {
   label : string;

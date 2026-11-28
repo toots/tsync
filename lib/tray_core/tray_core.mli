@@ -41,5 +41,16 @@ val opened : t -> unit
 
 val run_action : t -> Menu_model.action -> unit
 
+(** A [Copy_password] or [Copy_code] action without its notices, for a view that
+    shows the outcome itself. *)
+val copy : t -> Menu_model.action -> (unit, string) result
+
+(** The configured domains at the last refresh, in configuration order. *)
+val domain_names : t -> string list
+
+(** One request to the named domain's owner, as JSON; [None] for no answer or no
+    such domain. *)
+val ask : t -> string -> Yojson.Safe.t -> Yojson.Safe.t option
+
 (** Resolved with the exit status when the menu's Quit is chosen. *)
 val finished : t -> int Tsync_core.Rt.Promise.t

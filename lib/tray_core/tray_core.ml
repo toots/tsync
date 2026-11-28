@@ -270,46 +270,35 @@ let opened t =
       t.platform.children Show_passwords M.passwords_placeholder;
     Rt.spawn ~name:"tray passwords" (fun () -> fetch_passwords t domains))
 
+let unknown_domain = Error "no such domain"
+
 (* security-model §10.6: the code is never logged and the clipboard never
    cleared. *)
 let copy_code t domain id =
   match domain_named t domain with
-    | None -> ()
-    | Some d -> (
-        match ask_domain ~deadline:stats_deadline d (Totp_code id) with
-          | Error reason -> t.platform.notify "The code was not copied" reason
-          | Ok { code; _ } -> (
-              match t.platform.copy code with
-                | Ok () ->
-                    t.platform.notify "One-time code copied"
-                      "It is on the clipboard."
-                | Error reason ->
-                    t.platform.notify "The code was not copied" reason))
+    | None -> unknown_domain
+    | Some d ->
+        Result.bind (ask_domain ~deadline:stats_deadline d (Totp_code id))
+          (fun { code; _ } -> t.platform.copy code)
 
 (* security-model §10.6: as a code, the password is never logged and nothing
    else of the reply is kept. *)
 let copy_password t domain id =
-  let failed reason = t.platform.notify "The password was not copied" reason in
   match domain_named t domain with
-    | None -> ()
+    | None -> unknown_domain
     | Some d -> (
         match
           ask_action ~deadline:stats_deadline d
             [("action", `String "passwords_get"); ("id", `String id)]
         with
-          | None -> failed "tsync is not answering"
+          | None -> Error "tsync is not answering"
           | Some reply -> (
               match
                 (Protocol.failure_of_reply reply, string_field "password" reply)
               with
-                | Some f, _ -> failed f.reason
-                | None, None -> failed "the record has no password"
-                | None, Some password -> (
-                    match t.platform.copy password with
-                      | Ok () ->
-                          t.platform.notify "Password copied"
-                            "It is on the clipboard."
-                      | Error reason -> failed reason)))
+                | Some f, _ -> Error f.reason
+                | None, None -> Error "the record has no password"
+                | None, Some password -> t.platform.copy password))
 
 (* §6.5: [sentence] is the owner's word on the previous attempt. *)
 let rec unlock_dialogs ?sentence ~enrolled t d =
@@ -419,12 +408,32 @@ let copy_report t =
     | Ok () -> ()
     | Error reason -> t.platform.notify "The report was not copied" reason
 
+let ask t name request =
+  Option.bind (domain_named t name) (fun d ->
+      Ipc.ask ~deadline:pause_deadline d.socket request)
+
+let domain_names t = locked t (fun () -> List.map (fun d -> d.name) t.domains)
+
+let copied t ~what ~title result =
+  match result with
+    | Ok () -> t.platform.notify (what ^ " copied") "It is on the clipboard."
+    | Error reason -> t.platform.notify title reason
+
+let copy t : M.action -> (unit, string) result = function
+  | Copy_password { domain; id } -> copy_password t domain id
+  | Copy_code { domain; id } -> copy_code t domain id
+  | _ -> Error "not a copy"
+
 let run_action t : M.action -> unit = function
   | Nothing | Show_stats | Show_codes | Show_passwords -> ()
-  | Copy_password { domain; id } -> copy_password t domain id
+  | Copy_password { domain; id } ->
+      copied t ~what:"Password" ~title:"The password was not copied"
+        (copy_password t domain id)
   | Seen_machines domain -> seen_machines t domain
   | Copy_report -> copy_report t
-  | Copy_code { domain; id } -> copy_code t domain id
+  | Copy_code { domain; id } ->
+      copied t ~what:"One-time code" ~title:"The code was not copied"
+        (copy_code t domain id)
   | Unlock domain -> unlock t domain
   | Quit -> ignore (Rt.Promise.try_resolve t.finished 0)
   | Set_paused paused -> set_paused t paused
