@@ -156,11 +156,11 @@ Every member takes and returns text; JSON where it says so.
 | `Run(s action) → s` | runs an action of menu-model.md §8's JSON form (§6); empty once done, else the reason a copy failed |
 
 - **`Ask` relays only** `status`, `stats`, `pause`, `retry`, `passwords_list` and `totp_list`, by
-  the request's `action`. Anything else, or a request that is not a JSON object, is the error
+  the request's `action`; `setup_link` is not among them, the link being a secret. Anything else, or a request that is not a JSON object, is the error
   `AccessDenied` (`InvalidArgs` for text that is not JSON). A secret never crosses the bus: a
   password or a code reaches the clipboard through `Run`, which the tray carries out itself. One
   `Ask` is answered under `TRAY_PAUSE_DEADLINE`.
-- **`Run`** answers once the action has run. `CopyPassword` and `CopyCode` (§6.5) answer the
+- **`Run`** answers once the action has run. `CopyPassword`, `CopyCode` (§6.5) and `CopySetupLink` (§6.7) answer the
   reason they failed, and raise no notification either way: the popup shows the outcome. Every
   other action answers empty, with its own notices (§6).
 - `Ask` and `Run` wait on an owner or a helper; they MUST NOT delay any other call (§5.1).
@@ -257,6 +257,11 @@ helper ever receives a secret in its arguments, which other processes can list.
 
 **`CopyPassword(domain, id)`** asks the owner `passwords_get` for that record and copies its
 `password` as `CopyCode` copies a code (§6.5); nothing else of the reply is kept.
+
+### 6.7 Setup link
+
+**`CopySetupLink(domain)`** asks the owner `setup_link` and copies its `url` as `CopyCode` copies
+a code (§6.5); success and refusal are notified as [menu-model §1](menu-model.md#1-output) says.
 
 ## 7. Showing a path in the file manager
 

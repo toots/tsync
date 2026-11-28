@@ -299,7 +299,7 @@ let view_ask t domain request =
 
 let view_run t action =
   match M.action_of_json (Yojson.Safe.from_string action) with
-    | Some ((Copy_password _ | Copy_code _) as copy) ->
+    | Some ((Copy_password _ | Copy_code _ | Copy_setup_link _) as copy) ->
         Later
           (fun () ->
             Return

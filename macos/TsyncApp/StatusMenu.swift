@@ -44,6 +44,11 @@ final class StatusMenu: NSObject, NSPopoverDelegate {
         }
         model.unlock = { [weak self] domain in self?.unlock(domain: domain, problem: nil) }
         model.openSettings = { [weak self] in self?.openAutofillSettings() }
+        model.copySetupLink = { [weak self] domain, copied in
+            self?.copySecret(
+                ["action": "setup_link", "domain": domain], field: "url",
+                failure: "Setup link not copied", copied: copied)
+        }
         model.open = { [weak self] name in self?.withRoot(of: name) { NSWorkspace.shared.open($0) } }
         model.reveal = { [weak self] name, rel in
             self?.withRoot(of: name) {

@@ -3,24 +3,12 @@ open Tsync_core
 open Tsync_config
 open Cli
 module L = Tsync_setup_link.Setup_link
+module S = Tsync_setup_link.Sharing
 
-let field name (b : Config.backend) =
-  match List.assoc_opt name b.fields with Some (S s) -> Some s | _ -> None
-
-let trim_slash u =
-  if String.ends_with ~suffix:"/" u then String.sub u 0 (String.length u - 1)
-  else u
-
-(* A store reached the way a joining machine will reach it. *)
-let proxy_store name (b : L.backend) =
-  (Option.get (Tsync_store.Driver.find "http-proxy")).create ~domain:name
-    ~admission:Tsync_store.Uplink.none ~name:b.name
-    [("url", S b.url); ("secret", S b.secret)]
-
-(* setup-link §6.2: a signed request the server answers only for a domain it
-   serves with that secret. *)
-let check_served name (b : L.backend) =
-  ignore ((proxy_store name b).head_opt (Key.cursor name))
+let field = S.field
+let trim_slash = S.trim_slash
+let proxy_store = S.proxy_store
+let check_served = S.check_served
 
 let served_bindings config =
   match Tsync_http_proxy.Proxy_options.resolve config with
@@ -33,77 +21,23 @@ let binding_of bindings (d : Config.domain) =
       Domain_name.equal b.domain.name d.name)
     bindings
 
-(* setup-link §5.1 step 2. *)
-let shared_backend ~url bindings (d : Config.domain) =
-  let name = Domain_name.to_string d.name in
-  match binding_of bindings d with
-    | Some binding -> (
-        match url with
-          | Some url ->
-              {
-                L.name = "server";
-                url = trim_slash url;
-                secret = binding.secret;
-              }
-          | None ->
-              refuse
-                "%s is served by this machine; give the address clients reach \
-                 it at with --url"
-                name)
-    | None -> (
-        let proxy role (b : Config.backend) =
-          b.btype = "http-proxy" && b.role = role
-        in
-        match
-          List.find_map
-            (fun role -> List.find_opt (proxy role) d.backends)
-            [Main; Replica; Read_only]
-        with
-          | Some b -> (
-              match (field "url" b, field "secret" b) with
-                | Some url, Some secret ->
-                    { L.name = b.bname; url = trim_slash url; secret }
-                | _ ->
-                    refuse "%s: its %s backend has no url or secret" name
-                      b.bname)
-          | None ->
-              refuse
-                "%s is neither served by this machine nor reached through a \
-                 tsync server"
-                name)
-
-(* setup-link §4: the extensions a joining machine follows are those its
-   server states, and a vault's look is the owner's to read. *)
-let describe config (d : Config.domain) backend =
-  let stated =
-    ((proxy_store d.name backend).capabilities (Key.domain_prefix d.name))
-      .domain_settings
-  in
-  let extensions =
-    Config.extensions_in_force { d with extensions = None } stated
-  in
-  let vault =
-    if extensions = [] then None
-    else (
-      match
-        (Tsync_owner.Owner.request ~what:"tsync config share" config d
-           (Tsync_protocol.Protocol.Vault_status `Never))
-          .appearance
-      with
-        | Some a -> Some { L.color = a.color; icon = a.icon }
-        | None -> None
-        | exception Fail.E f ->
-            Log.debug "vault appearance of %s: %s"
-              (Domain_name.to_string d.name)
-              f.reason;
-            None)
-  in
-  { L.name = d.name; extensions; vault }
+(* setup-link §4: a vault's look is the owner's to read. *)
+let look config (d : Config.domain) =
+  match
+    (Tsync_owner.Owner.request ~what:"tsync config share" config d
+       (Tsync_protocol.Protocol.Vault_status `Never))
+      .appearance
+  with
+    | Some a -> Some { L.color = a.color; icon = a.icon }
+    | None -> None
+    | exception Fail.E f ->
+        Log.debug "vault appearance of %s: %s"
+          (Domain_name.to_string d.name)
+          f.reason;
+        None
 
 let create config names url expires =
   let names = List.sort_uniq compare names in
-  if List.length names > L.max_domains then
-    refuse "a setup link holds at most %d domains" L.max_domains;
   let domains =
     List.map
       (fun n ->
@@ -113,44 +47,25 @@ let create config names url expires =
       names
   in
   let bindings = served_bindings config in
-  if
-    url <> None
-    && not (List.exists (fun d -> binding_of bindings d <> None) domains)
-  then refuse "--url is for a domain this machine serves, and none of these is";
-  let shared =
-    List.map (fun d -> (d, shared_backend ~url bindings d)) domains
+  let served d =
+    Option.map
+      (fun (b : Tsync_http_proxy.Proxy_options.binding) -> b.secret)
+      (binding_of bindings d)
   in
-  List.iter (fun ((d : Config.domain), b) -> check_served d.name b) shared;
-  let about = List.map (fun (d, b) -> describe config d b) shared in
-  let (first : Config.domain), first_backend = List.hd shared in
-  let link, stored =
-    L.create ~base:first_backend.url
+  match
+    S.make ~served ~look:(look config) ?url
       ~expires:(Unix.gettimeofday () +. expires)
-      ~from:config.client_name ~about
-      (List.map
-         (fun ((d : Config.domain), b) -> { L.name = d.name; backends = [b] })
-         shared)
-  in
-  let store = proxy_store first.name first_backend in
-  let key = Option.get (Key.share link.token) in
-  (match
-     store.put_if_absent key (Bigstring.of_string (L.stored_to_string stored))
-   with
-    | Won -> ()
-    | Held _ -> fail "the generated token is taken; try again");
-  (* setup-link §5.1: a server that stores the manifest but has no /join/ is
-     one that predates setup links. *)
-  (match L.fetch link with
-    | Ok _ -> ()
-    | Error _ ->
-        ignore (store.delete key);
-        fail "%s is too old to hold setup links" first_backend.url);
-  print_endline (L.link_to_string link);
-  prerr_endline ("expires " ^ Narrate.date stored.expires);
-  prerr_endline
-    (Printf.sprintf "Anyone with this link can reach %s until then."
-       (String.concat ", " names));
-  0
+      config domains
+  with
+    | Error (Refused m) -> refuse "%s" m
+    | Error (Failed m) -> fail "%s" m
+    | Ok (link, stored) ->
+        print_endline (L.link_to_string link);
+        prerr_endline ("expires " ^ Narrate.date stored.expires);
+        prerr_endline
+          (Printf.sprintf "Anyone with this link can reach %s until then."
+             (String.concat ", " names));
+        0
 
 (* setup-link §5.2: only a secret of the domain the manifest names deletes it. *)
 let revoke config text =

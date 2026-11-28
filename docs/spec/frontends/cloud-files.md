@@ -684,6 +684,8 @@ the menu model ([menu-model.md](menu-model.md)), which it evaluates itself.
   as Copy code puts a code, and keeps nothing else of the reply; success is the notification
   `Password copied`; the passwords submenu lists the
   domains that use `passwords` ([menu-model §7.1](menu-model.md#71-passwords-submenu)).
+- **Copy setup link** asks `setup_link` and puts the link on the clipboard as Copy password puts
+  a password, notified as [menu-model §1](menu-model.md#1-output) says.
 - **Unlock** opens a dialog naming the domain with a password field, and a second for the secret
   key when status says this machine is not enrolled; each has a Show box
   ([security-model §10.6](../algorithms/security-model.md#106-vault-keys-and-passphrases)). It then

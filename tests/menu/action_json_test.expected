@@ -11,6 +11,7 @@
 {"copyReport":true}: read back
 {"passwords":true}: read back
 {"copyPassword":{"domain":"work","id":"l1"}}: read back
+{"copySetupLink":"photos"}: read back
 {"quit":true}: read back
 {"quit":false}: none
 {"copyPassword":{"domain":"work"}}: none
@@ -18,4 +19,4 @@
 {"unlock":"a","quit":true}: none
 {"passwordsGet":"x"}: none
 []: none
-14 actions
+15 actions

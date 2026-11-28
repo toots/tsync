@@ -358,6 +358,9 @@ type _ request =
   | Share_revoke : string -> bool request  (** whether a share was there *)
   | Share_preview : string -> [ `Made | `Not_made of string ] request
   | Share_clear_cache : (int * int) request  (** objects and bytes deleted *)
+  | Setup_link : float option -> shared request
+      (** setup-link §5.3: a link to this domain, living that long (the default
+          without one); a secret, like a password *)
   | Job : { job : Job.t; narrate : bool } -> int request
       (** the exit status; its lines stream before the reply (07 §2.5) *)
   | Cancel : int -> bool request  (** whether that job was running *)

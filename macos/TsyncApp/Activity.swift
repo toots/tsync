@@ -247,7 +247,11 @@ struct DomainActivity: View {
     /// the app has them.
     var codes: (() -> AnyView)?
     var passwords: (() -> AnyView)?
+    /// setup-link §5.3: copies a link to this domain, running its argument once
+    /// the link is on the pasteboard.
+    var setupLink: ((@escaping () -> Void) -> Void)?
     @State private var message: String?
+    @State private var linkCopied = false
 
     var body: some View {
         if let report, let status = report.status, let stats = report.body {
@@ -276,6 +280,22 @@ struct DomainActivity: View {
             }
             if let message { Text(message).font(.footnote).foregroundStyle(.red) }
             if let open { Button(action: open) { Label("Open in Finder", systemImage: "folder") } }
+            if let setupLink {
+                Button {
+                    setupLink {
+                        withAnimation { linkCopied = true }
+                        Task {
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            withAnimation { linkCopied = false }
+                        }
+                    }
+                } label: {
+                    Label(
+                        linkCopied ? "Copied" : "Copy setup link",
+                        systemImage: linkCopied ? "checkmark.circle.fill" : "person.badge.plus")
+                }
+                .help("A link that sets this domain up on another machine. Anyone with it can reach the domain until it expires.")
+            }
         }
         Section { transfers(status) } header: { Label("Transfers", systemImage: "arrow.up.arrow.down") }
         Section { device(report, stats) } header: { Label("This device", systemImage: Self.deviceIcon) }

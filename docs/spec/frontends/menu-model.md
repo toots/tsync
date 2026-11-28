@@ -25,7 +25,7 @@ Item   = { label, enabled, icon?, checked?, indent, action, submenu, children }
 action = Nothing | OpenFolder(domain) | Reveal(domain, rel) | SetPaused(bool) | ShowStats
        | ShowCodes | CopyCode(domain, id) | Unlock(domain)
        | ShowPasswords | CopyPassword(domain, id)
-       | SeenMachines(domain) | CopyReport | Quit
+       | SeenMachines(domain) | CopyReport | CopySetupLink(domain) | Quit
 ```
 
 - `indent` is a nesting level (0, 1 or 2). How it is drawn is the renderer's.
@@ -43,6 +43,11 @@ action = Nothing | OpenFolder(domain) | Reveal(domain, rel) | SetPaused(bool) | 
   it lists ([vault §6.3](../extensions/vault.md#63-machines)); the next poll drops their rows.
 - `CopyReport` puts the `status` and `stats` replies the client last received on the clipboard,
   as indented JSON, for a bug report. No row ever shows that JSON.
+- `CopySetupLink(domain)` asks that domain's owner `setup_link`
+  ([setup-link §5.3](../algorithms/setup-link.md#53-from-a-status-menu)) and puts its `url` on the
+  clipboard as a password is put there. Success says `Setup link copied` and
+  `Anyone with it can set up <domain> until <date>.`, `<date>` being the reply's `expires`; a
+  refusal says the owner's sentence. The link is never shown or logged.
 
 ## 2. Input: one status per domain
 
@@ -220,7 +225,9 @@ In order:
      machines are listed, by that row or by `tsync vault machines`;
    - when its `vaultBackupOverdue`, a row at indent 1 `The vault's backup is overdue`, icon
      `dialog-warning`, action `Nothing` ([vault §8.3](../extensions/vault.md#83-scheduled-backups));
-   - its upload file rows, then its download file rows (below).
+   - its upload file rows, then its download file rows (below);
+   - when the domain answers, a row at indent 1 `Copy setup link`, icon `emblem-shared`, action
+     `CopySetupLink(name)`.
 3. **Traffic**, when shown: a separator, the traffic line, then the rate line when there is one.
    - The section, separator included, is absent when it has neither line.
    - Traffic line: nothing when sent bytes is unknown; nothing when it is 0 and pending bytes is
@@ -497,7 +504,7 @@ For a client that cannot evaluate the model. The menu:
   `{"reveal": {"domain", "rel"}}`, `{"setPaused": <bool>}`, `{"stats": true}`,
   `{"codes": true}`, `{"copyCode": {"domain", "id"}}`, `{"unlock": <domain>}`,
   `{"seenMachines": <domain>}`, `{"copyReport": true}`, `{"passwords": true}`,
-  `{"copyPassword": {"domain", "id"}}`, `{"quit": true}`.
+  `{"copyPassword": {"domain", "id"}}`, `{"copySetupLink": <domain>}`, `{"quit": true}`.
 - `checked` and `submenu` are present only when set; `children`, a list of entries, only when not
   empty.
 - A row's `icon` is not sent: it is a freedesktop name, and a reader of this form has no such

@@ -115,6 +115,32 @@ Item {
                     popup.hide()
                 }
             }
+            QQC2.ToolButton {
+                id: setupLink
+                property string problem
+                property bool asking
+                visible: page.app.shown !== ""
+                enabled: !asking
+                text: linkCopied.running ? "Copied" : asking ? "Making a link…" : "Copy setup link"
+                icon.name: linkCopied.running ? "checkmark" : "emblem-shared"
+                QQC2.ToolTip.text: problem || "A link that sets this domain up on another machine. Anyone with it can reach the domain until it expires."
+                QQC2.ToolTip.visible: hovered || problem !== ""
+                onClicked: {
+                    problem = ""
+                    asking = true
+                    page.app.action({ copySetupLink: page.app.shown }, function (failure) {
+                        asking = false
+                        if (failure)
+                            problem = "The setup link was not copied: " + failure
+                        else
+                            linkCopied.restart()
+                    })
+                }
+                Timer {
+                    id: linkCopied
+                    interval: 1500
+                }
+            }
             Item {
                 Layout.fillWidth: true
             }

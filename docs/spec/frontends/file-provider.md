@@ -657,7 +657,10 @@ The panel, top to bottom:
    the reconciler registered, in config order, with **Open in Finder**, which opens the domain's
    user-visible root (asked of the framework, never derived from the display name). A transfer's
    row reveals its file in Finder (selected, never opened) from its `rel`. **Copy report** writes
-   both replies to the general pasteboard.
+   both replies to the general pasteboard. **Copy setup link** asks the owner `setup_link`
+   ([setup-link §5.3](../algorithms/setup-link.md#53-from-a-status-menu)) and puts its `url` on the
+   pasteboard as §10.2 puts a password, with the same `Copied` feedback and the same notification
+   on a refusal.
 4. **The warnings** of [activity.md §3](activity.md#3-below-the-domains), the owner's process's.
 5. **One-time codes** and **Passwords**, in the domain's Vault section (activity.md §2.7): each
    opens its page, §10.1 for a domain that uses `totp`, §10.2 for one that uses `passwords`.

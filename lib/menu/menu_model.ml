@@ -11,6 +11,7 @@ type action =
   | Copy_report
   | Show_passwords
   | Copy_password of { domain : string; id : string }
+  | Copy_setup_link of string
   | Quit
 
 type item = {
@@ -330,6 +331,10 @@ let domain_rows (name, status) =
              else [])
           @ file_rows_of name s.uploading
           @ file_rows_of name s.downloading
+          @ [
+              row ~indent:1 ~icon:"emblem-shared" ~action:(Copy_setup_link name)
+                "Copy setup link";
+            ]
   in
   row ~action:(Open_folder name) (name ^ " — " ^ label) :: rows
 
@@ -818,6 +823,7 @@ let action_to_yojson = function
           ( "copyPassword",
             `Assoc [("domain", `String domain); ("id", `String id)] );
         ]
+  | Copy_setup_link domain -> `Assoc [("copySetupLink", `String domain)]
   | Quit -> `Assoc [("quit", `Bool true)]
 
 type json = Yojson.Safe.t
@@ -855,6 +861,7 @@ let action_of_json : Yojson.Safe.t -> action option =
             Option.map
               (fun (domain, id) -> Copy_password { domain; id })
               (target v)
+        | "copySetupLink", `String d -> Some (Copy_setup_link d)
         | "quit", `Bool true -> Some Quit
         | _ -> None)
   | _ -> None

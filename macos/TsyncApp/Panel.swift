@@ -18,6 +18,7 @@ final class PanelModel: ObservableObject {
     var addCode: (String) -> Void = { _ in }
     var copyPassword: (String, String, @escaping () -> Void) -> Void = { _, _, _ in }
     var unlock: (String) -> Void = { _ in }
+    var copySetupLink: (String, @escaping () -> Void) -> Void = { _, _ in }
     var openSettings: () -> Void = {}
     var open: (String) -> Void = { _ in }
     var reveal: (String, String) -> Void = { _, _ in }
@@ -64,7 +65,8 @@ struct Panel: View {
                         open: { model.open(domain) },
                         reveal: { model.reveal(domain, $0) },
                         codes: { AnyView(VaultPage(kind: .codes, domain: domain, model: model)) },
-                        passwords: { AnyView(VaultPage(kind: .passwords, domain: domain, model: model)) }
+                        passwords: { AnyView(VaultPage(kind: .passwords, domain: domain, model: model)) },
+                        setupLink: { model.copySetupLink(domain, $0) }
                     )
                     .id(domain)
                     WarningsSection(lines: reports[domain]?.warnings ?? [])

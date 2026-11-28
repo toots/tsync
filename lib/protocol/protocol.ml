@@ -343,6 +343,7 @@ type _ request =
   | Share_revoke : string -> bool request
   | Share_preview : string -> [ `Made | `Not_made of string ] request
   | Share_clear_cache : (int * int) request
+  | Setup_link : float option -> shared request
   | Job : { job : Job.t; narrate : bool } -> int request
   | Cancel : int -> bool request
   | Retry : int request
@@ -450,6 +451,7 @@ let action : type a. a request -> string = function
   | Share_revoke _ -> "share_revoke"
   | Share_preview _ -> "share_preview"
   | Share_clear_cache -> "share_clear_cache"
+  | Setup_link _ -> "setup_link"
   | Job _ -> "job"
   | Cancel _ -> "cancel"
   | Retry -> "retry"
@@ -592,6 +594,15 @@ let pull_of j : pull =
 let destination_of j =
   { parent_ref = required j "parentRef"; name = required j "name" }
 
+let shared_fields (s : shared) =
+  [("url", `String s.url); ("expires", `Float s.expires)]
+
+let shared_of j =
+  {
+    url = Option.value ~default:"" (str j "url");
+    expires = Option.value ~default:0. (number j "expires");
+  }
+
 let request_fields : type a. a request -> (string * Yojson.Safe.t) list =
   function
   | Ping | Cursor | Full_resync | Refresh | Retry | Poll | Wake | Notify_reset
@@ -728,6 +739,7 @@ let request_fields : type a. a request -> (string * Yojson.Safe.t) list =
       @ opt "token" (fun t -> `String t) r.token
       @ if r.site then [("site", `Bool true)] else []
   | Share_revoke s | Share_preview s -> [("arg", `String s)]
+  | Setup_link expires -> opt "expires" (fun e -> `Float e) expires
   | Job r -> [("job", Job.to_yojson r.job); ("narrate", `Bool r.narrate)]
   | Cancel id -> [("job", `Int id)]
   | Pause on -> [("arg", `String (if on then "on" else "off"))]
@@ -863,6 +875,7 @@ let decode j =
     | "share_revoke" -> Request (Share_revoke (required j "arg"))
     | "share_preview" -> Request (Share_preview (required j "arg"))
     | "share_clear_cache" -> Request Share_clear_cache
+    | "setup_link" -> Request (Setup_link (number j "expires"))
     | "job" -> (
         match Option.map Job.of_yojson (member j "job") with
           | Some (Ok job) -> Request (Job { job; narrate = flag j "narrate" })
@@ -1424,8 +1437,8 @@ let encode_reply : type a. a request -> a -> Yojson.Safe.t =
             ("committed", `Int reply.committed);
             ("pending", `Int reply.pending);
           ]
-    | Share _ ->
-        ok [("url", `String reply.url); ("expires", `Float reply.expires)]
+    | Share _ -> ok (shared_fields reply)
+    | Setup_link _ -> ok (shared_fields reply)
     | Share_revoke _ -> ok [("revoked", `Bool reply)]
     | Share_preview _ -> (
         match reply with
@@ -1770,11 +1783,8 @@ let decode_reply : type a. a request -> Yojson.Safe.t -> a =
           committed = count "committed" j;
           pending = count "pending" j;
         }
-    | Share _ ->
-        {
-          url = Option.value ~default:"" (str j "url");
-          expires = Option.value ~default:0. (number j "expires");
-        }
+    | Share _ -> shared_of j
+    | Setup_link _ -> shared_of j
     | Share_revoke _ -> flag j "revoked"
     | Share_preview _ ->
         if flag j "made" then `Made

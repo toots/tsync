@@ -941,6 +941,40 @@ type written = {
   aside : Protocol.row option;
 }
 
+(* setup-link §5.3: a domain this machine serves needs the address clients
+   reach it at, which only [tsync config share --url] is given. *)
+let setup_link (d : Tsync_domain.Domain.t) ~status expires =
+  let module S = Tsync_setup_link.Sharing in
+  let name = Domain_name.to_string d.name in
+  if
+    List.exists
+      (fun (f : Tsync_config.Config.frontend) -> f.ftype = "http-proxy")
+      d.domain.frontends
+  then
+    Fail.invalid
+      "%s is served by this machine: run tsync config share %s --url with the \
+       address clients reach it at"
+      name name;
+  let look _ =
+    match (status () : Protocol.vault_status).appearance with
+      | Some a ->
+          Some { Tsync_setup_link.Setup_link.color = a.color; icon = a.icon }
+      | None -> None
+      | exception Fail.E _ -> None
+  in
+  let expires =
+    Unix.gettimeofday ()
+    +. Option.value ~default:Tsync_setup_link.Setup_link.default_expiry expires
+  in
+  match S.make ~served:(fun _ -> None) ~look ~expires d.config [d.domain] with
+    | Ok (link, stored) ->
+        {
+          Protocol.url = Tsync_setup_link.Setup_link.link_to_string link;
+          expires = stored.expires;
+        }
+    | Error (Refused m) -> Fail.invalid "%s" m
+    | Error (Failed m) -> Fail.raise_ Unexplained "%s" m
+
 let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
  fun t ~send req ->
   let (module E : Engine.S) = t.engine in
@@ -1113,6 +1147,9 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
         let module S =
           Tsync_share.Share.Make ((val Tsync_domain.Domain.context t.domain)) in
         S.revoke s
+    | Setup_link expires ->
+        setup_link t.domain expires ~status:(fun () ->
+            on_vault (fun () -> vault (Vault.status ~pull:`Never)))
     | Share_clear_cache ->
         let module S =
           Tsync_share.Share.Make ((val Tsync_domain.Domain.context t.domain)) in

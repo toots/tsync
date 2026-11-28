@@ -10,6 +10,10 @@ let poll_interval = 3.
 let status_deadline = 1.5
 let stats_deadline = 4.
 let pause_deadline = 5.
+
+(* setup-link §5.1: the owner checks the server, writes the manifest and reads
+   it back. *)
+let setup_link_deadline = 30.
 let stats_debounce = 1.
 let unlock_deadline = 120.
 
@@ -300,6 +304,16 @@ let copy_password t domain id =
                 | None, None -> Error "the record has no password"
                 | None, Some password -> t.platform.copy password))
 
+(* setup-link §5.3: the link is a secret, copied as a password is. *)
+let copy_setup_link t domain =
+  match domain_named t domain with
+    | None -> unknown_domain
+    | Some d ->
+        Result.bind
+          (ask_domain ~deadline:setup_link_deadline d (Setup_link None))
+          (fun { url; expires } ->
+            Result.map (fun () -> expires) (t.platform.copy url))
+
 (* §6.5: [sentence] is the owner's word on the previous attempt. *)
 let rec unlock_dialogs ?sentence ~enrolled t d =
   let title = "Unlock " ^ d.name in
@@ -422,6 +436,7 @@ let copied t ~what ~title result =
 let copy t : M.action -> (unit, string) result = function
   | Copy_password { domain; id } -> copy_password t domain id
   | Copy_code { domain; id } -> copy_code t domain id
+  | Copy_setup_link domain -> Result.map ignore (copy_setup_link t domain)
   | _ -> Error "not a copy"
 
 let run_action t : M.action -> unit = function
@@ -430,6 +445,14 @@ let run_action t : M.action -> unit = function
       copied t ~what:"Password" ~title:"The password was not copied"
         (copy_password t domain id)
   | Seen_machines domain -> seen_machines t domain
+  | Copy_setup_link domain -> (
+      match copy_setup_link t domain with
+        | Ok expires ->
+            t.platform.notify "Setup link copied"
+              (Printf.sprintf "Anyone with it can set up %s until %s." domain
+                 (Narrate.date expires))
+        | Error reason ->
+            t.platform.notify "The setup link was not copied" reason)
   | Copy_report -> copy_report t
   | Copy_code { domain; id } ->
       copied t ~what:"One-time code" ~title:"The code was not copied"

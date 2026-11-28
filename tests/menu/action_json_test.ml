@@ -19,6 +19,7 @@ let actions : M.action list =
     Copy_report;
     Show_passwords;
     Copy_password { domain = "work"; id = "l1" };
+    Copy_setup_link "photos";
     Quit;
   ]
 

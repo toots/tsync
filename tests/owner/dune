@@ -481,3 +481,25 @@
   (<> %{os_type} Win32))
  (action
   (diff ownership_record_test.expected ownership_record_test.output)))
+
+(executable
+ (name setup_link_test)
+ (modules setup_link_test)
+ (libraries
+  tsync_core
+  tsync_config
+  tsync_catalog
+  tsync_ipc
+  tsync_owner
+  unix
+  yojson))
+
+(rule
+ (with-stdout-to
+  setup_link_test.output
+  (run ./setup_link_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff setup_link_test.expected setup_link_test.output)))

@@ -150,6 +150,19 @@ secret is what removes it.
 
 ---
 
+### 5.3 From a status menu
+
+The owner request `setup_link`, with an optional `expires` in seconds (`default_expiry` without
+one), makes a link to the owner's own domain as §5.1 does for that one domain, and answers
+`{"url": <link>, "expires": <absolute time>}`. A domain this machine serves is refused: the address
+clients reach it at is known only to whoever runs `tsync config share --url`. The other refusals
+and failures are §5.1's, as the reply's `error`.
+
+The link opens the domain to whoever holds it: a client treats it as a password, on a clipboard
+that keeps it out of history, and never logs it.
+
+---
+
 ## 6. Joining
 
 ### 6.1 Opening a link

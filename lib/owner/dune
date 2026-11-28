@@ -15,6 +15,7 @@
   tsync_status
   tsync_gc
   tsync_share
+  tsync_setup_link
   tsync_remote
   tsync_vault
   tsync_vault_verbs

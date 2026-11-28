@@ -15,6 +15,7 @@ type action =
   | Copy_report  (** the last [status] and [stats] replies onto the clipboard *)
   | Show_passwords
   | Copy_password of { domain : string; id : string }
+  | Copy_setup_link of string
   | Quit
 
 type item = {

@@ -89,7 +89,9 @@ Top to bottom:
   - **Details** opens §4.3.
 - **Warnings and errors** as [activity.md §3](activity.md#3-below-the-domain), with **Show all**
   in place.
-- **Open folder** runs `OpenFolder(domain)` and closes the window. **Quit tray** runs `Quit`.
+- **Open folder** runs `OpenFolder(domain)` and closes the window. **Copy setup link** runs
+  `CopySetupLink(domain)` and marks itself `Copied` for `COPIED_FEEDBACK` on an empty answer, or
+  shows the reason beside it. **Quit tray** runs `Quit`.
 
 With no domain: `No domains` and how to add one; with the tray not answering, its error.
 

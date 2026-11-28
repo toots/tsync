@@ -22,6 +22,7 @@ let action = function
   | Show_passwords -> ""
   | Copy_password { domain; id } ->
       Printf.sprintf " -> copy password %s:%s" domain id
+  | Copy_setup_link d -> " -> copy setup link " ^ d
   | Quit -> " -> quit"
 
 let rec entry ?(depth = 0) = function
