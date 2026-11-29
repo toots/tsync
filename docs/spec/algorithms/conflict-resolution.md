@@ -234,7 +234,8 @@ to the user.
 the client, `name (name clash).ext`, or `(name clash n)` for `n ≥ 2`, folders unsplit, for the
 smallest `n` whose name is free in the folder in $N$ and does not clash on the local filesystem.
 It names no client on purpose: every client whose filesystem conflates the same names computes
-the same one.
+the same one. A filesystem that takes the first 1000 candidates for held names has no clash name
+to give: the key is refused as REFUSED/other.
 
 ---
 

@@ -99,7 +99,11 @@ val name_max_local : int
 (** Whether a leaf is filed under its own name in a local mirror. *)
 val storable : string -> bool
 
-(** The local name of a leaf: itself, or [.tsync-esc-<hex16>]. *)
+(** [.tsync-esc-<hex16>]: where a leaf the local filesystem cannot hold as
+    itself is filed. *)
+val handle : string -> string
+
+(** The local name of a leaf: itself if {!storable}, or its {!handle}. *)
 val escape : string -> string
 
 val escape_path : string -> string

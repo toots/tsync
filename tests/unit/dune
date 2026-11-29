@@ -341,3 +341,18 @@
  (alias runtest)
  (action
   (diff mirror_move_crash_test.expected mirror_move_crash_test.output)))
+
+(executable
+ (name mock_fs_test)
+ (modules mock_fs_test)
+ (libraries tsync_core mock_fs unix))
+
+(rule
+ (with-stdout-to
+  mock_fs_test.output
+  (run ./mock_fs_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff mock_fs_test.expected mock_fs_test.output)))

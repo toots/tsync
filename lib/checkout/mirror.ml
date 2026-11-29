@@ -53,13 +53,9 @@ let with_fid_index t f =
             f h)
 
 let root t = t.root
-
-let path t rel =
-  if rel = "" then t.manifests
-  else Filename.concat t.manifests (Names.escape_path rel)
-
-let dir_marker dir = Filename.concat dir ".tsync-dir"
-let name_marker dir = Filename.concat dir ".tsync-name"
+let path t rel = Local_name.path t.manifests rel
+let dir_marker = Local_name.dir_marker
+let name_marker = Local_name.name_marker
 
 let own_marker dir leaf =
   Filename.concat dir (".tsync-own-" ^ Xxh.hex16 (Xxh.string leaf))
@@ -88,10 +84,7 @@ let parse_marker body =
    them. *)
 let recorded p (st : Unix.LargeFile.stats) =
   match st.st_kind with
-    | S_DIR -> (
-        match Option.bind (Fs.read_file_opt (dir_marker p)) parse_marker with
-          | Some (m : Folder.marker) -> Some m.name
-          | None -> Fs.read_file_opt (name_marker p))
+    | S_DIR -> Local_name.folder_name p
     | S_REG ->
         Option.map
           (fun (m : Manifest.t) -> m.name)
@@ -129,7 +122,7 @@ let locate t rel =
   let rec go dir = function
     | [] -> `Found dir
     | c :: rest -> (
-        let p = Filename.concat dir (Names.escape c) in
+        let p = Filename.concat dir (Local_name.leaf dir c) in
         match Fs.lstat_opt p with
           | None -> `Absent
           | Some st -> (
@@ -178,30 +171,37 @@ let folder_id t rel =
   if rel = "" then Some Folder_id.root
   else (match locate t rel with `Found p -> folder_id_at p | _ -> None)
 
-(* The real leaf held by the local name [local] in [dir]. *)
-let real_name dir local =
-  if String.starts_with ~prefix:Names.escape_prefix local then (
-    let p = Filename.concat dir local in
-    match Fs.lstat_opt p with
-      | Some { st_kind = S_DIR; _ } -> Fs.read_file_opt (name_marker p)
-      | Some _ ->
-          Option.map
-            (fun (m : Manifest.t) -> m.name)
-            (Option.bind (Fs.read_file_opt p) Manifest.decode)
-      | None -> None)
-  else Some local
+(* The real leaf held by the local name [local] in [dir]: its recorded name,
+   since a listing may spell a stored name otherwise (01 §2.8), and for a
+   folder the name its reverse entry gives, as {!locate} takes it. *)
+let real_name t dir local =
+  let p = Filename.concat dir local in
+  match Fs.lstat_opt p with
+    | Some st -> (
+        let leaf =
+          match st.st_kind with
+            | S_DIR -> (
+                match reverse_leaf t p with
+                  | Some n -> Some n
+                  | None -> recorded p st)
+            | _ -> recorded p st
+        in
+        match leaf with
+          | Some name -> Some name
+          | None when Local_name.is_handle p -> None
+          | None -> Some local)
+    | None -> None
 
 (* 01 §2.8: an escape handle already held by another real name refuses the
    second item as EXISTS. *)
-let check_handle t rel =
-  let leaf = Names.leaf_of rel in
-  let local = Names.escape leaf in
-  if local <> leaf then (
-    let dir = path t (Names.parent_of rel) in
-    match real_name dir local with
-      | Some other when other <> leaf ->
+let check_handle_at t rel p =
+  if Local_name.is_handle p then (
+    match real_name t (Filename.dirname p) (Filename.basename p) with
+      | Some other when other <> Names.leaf_of rel ->
           Fail.raise_ Fail.Exists "%s: its local name is held by %S" rel other
       | _ -> ())
+
+let check_handle t rel = check_handle_at t rel (path t rel)
 
 (* Without [durable], a new directory waits for the caller's syncfs where that
    is a barrier. *)
@@ -224,11 +224,12 @@ let make_dirs ?(durable = true) ?id t rel =
                   if st.st_kind <> S_DIR then
                     Fail.raise_ Fail.Exists "%s is a file" rel)
         | None ->
-            check_handle t rel;
-            Fs.mkdir_p ~durable p;
             let leaf = Names.leaf_of rel in
-            if Names.escape leaf <> leaf then
-              write ~durable (name_marker p) leaf)
+            Local_name.create p leaf (fun p ->
+                check_handle_at t rel p;
+                Fs.mkdir_p ~durable p;
+                if Local_name.is_handle p then
+                  write ~durable (name_marker p) leaf))
   in
   Fs.mkdir_p t.manifests;
   go ?id rel
@@ -309,10 +310,10 @@ let place ~durable ?moving t rel body =
   let p = path t rel and leaf = Names.leaf_of rel in
   let dir = Filename.dirname p in
   let tmp =
-    Fs.write_temp_with ~sync:(durable || not Fs.syncfs_is_barrier) dir
-      (fun fd -> Fs.write_all fd body)
+    Fs.write_temp ~sync:(durable || not Fs.syncfs_is_barrier) dir body
   in
-  let link () =
+  let link p =
+    check_handle_at t rel p;
     match Fs.rename_noreplace tmp p with
       | () -> ()
       | exception Fail.E { kind = Exists; _ } -> (
@@ -321,7 +322,7 @@ let place ~durable ?moving t rel body =
                 clash_error rel held
             | _ -> Fs.rename tmp p)
   in
-  (try link ()
+  (try Local_name.create p leaf link
    with e ->
      Fs.unlink_quiet tmp;
      raise e);
@@ -381,7 +382,7 @@ let replace_folder ?durable t rel id =
     make_dirs ?durable ~id t rel;
     let p = path t rel in
     let leaf = Names.leaf_of rel in
-    if Names.escape leaf <> leaf then
+    if Local_name.is_handle p then
       write_if_changed ?durable (name_marker p) leaf;
     write_if_changed ?durable (dir_marker p)
       (Folder.marker_body { name = leaf; id });
@@ -463,6 +464,14 @@ let whereabouts t rel =
                 | None -> `Removed id)
           | None -> `Unknown)
 
+(* A rename of the entry at [src] to [dst], under the handle of [dst] when the
+   filesystem refuses its name. *)
+let rename_into t ~src ~dst =
+  let s = path t src in
+  Local_name.create (path t dst) (Names.leaf_of dst) (fun d ->
+      check_handle_at t dst d;
+      Fs.rename s d)
+
 (* The one routine that moves a folder: directory, name marker, folder
    marker's name, removed-id record and reverse entry together. The reverse
    entry goes first, so a crash before the marker is rewritten leaves the folder
@@ -480,12 +489,12 @@ let move_folder t ~src ~dst =
       write_removed t dst id;
       write_reverse t dst id)
     id;
-  Fs.rename (path t src) (path t dst);
+  rename_into t ~src ~dst;
   move_fid_subtree t ~src ~dst:(Some dst);
   Fs.fsync_dir (Filename.dirname (path t src));
   Fs.fsync_dir (Filename.dirname (path t dst));
   let p = path t dst and leaf = Names.leaf_of dst in
-  if Names.escape leaf <> leaf then write (name_marker p) leaf
+  if Local_name.is_handle p then write (name_marker p) leaf
   else Fs.unlink_quiet (name_marker p);
   Option.iter (fun id -> replace_folder t dst id) id
 
@@ -510,7 +519,7 @@ let move_file t ~src ~dst =
         remove_file t src
     | None -> (
         match Fs.lstat_opt (path t src) with
-          | Some _ -> Fs.rename (path t src) (path t dst)
+          | Some _ -> rename_into t ~src ~dst
           | None -> ()));
   clear_file_id t src
 
@@ -534,20 +543,10 @@ let list t rel =
                 | Some { st_kind = S_DIR; _ } ->
                     Option.map
                       (fun name -> { name; kind = `Dir (folder_id_at p) })
-                      (real_name dir local)
+                      (real_name t dir local)
                 | Some { st_kind = S_REG; _ } -> (
                     match Option.bind (Fs.read_file_opt p) Manifest.decode with
-                      | Some m ->
-                          Some
-                            {
-                              name =
-                                (if
-                                   String.starts_with
-                                     ~prefix:Names.escape_prefix local
-                                 then m.name
-                                 else local);
-                              kind = `File m;
-                            }
+                      | Some m -> Some { name = m.name; kind = `File m }
                       | None -> None)
                 | _ -> None))
           names
@@ -561,7 +560,7 @@ let names t rel =
           (fun local ->
             if Names.is_internal_local local || Names.is_temp_name local then
               None
-            else real_name dir local)
+            else real_name t dir local)
           locals
 
 let dir_times t rel =
@@ -626,9 +625,8 @@ let sweep_removed_records t ~older_than =
 (* 04 §4.10 step 8: one flush instead of a fsync per marker. *)
 let file_ids_record t = Filename.concat t.root "file-ids-complete"
 
-(* Names come from the directory, not from decoding every manifest: only an
-   escaped name is read back from its entry. Once a pass completed, every write
-   path gives an id, so later starts skip it (04 §4.10 step 8). *)
+(* Once a pass completed, every write path gives an id, so later starts skip it
+   (04 §4.10 step 8). *)
 let backfill_file_ids t =
   if Fs.exists (file_ids_record t) then 0
   else begin
@@ -640,7 +638,7 @@ let backfill_file_ids t =
           if not (Names.is_internal_local local || Names.is_temp_name local)
           then (
             match
-              (Fs.lstat_opt (Filename.concat dir local), real_name dir local)
+              (Fs.lstat_opt (Filename.concat dir local), real_name t dir local)
             with
               | Some { st_kind = S_DIR; _ }, Some name ->
                   walk (Names.join rel name)

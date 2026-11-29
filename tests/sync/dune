@@ -402,3 +402,26 @@
   (= %{system} macosx))
  (action
   (diff name_clash_test.expected name_clash_test.output)))
+
+(executable
+ (name name_matrix_test)
+ (modules name_matrix_test)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  name_matrix_test.output
+  (run ./name_matrix_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff name_matrix_test.expected name_matrix_test.output)))

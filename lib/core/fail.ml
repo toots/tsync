@@ -8,6 +8,7 @@ type kind =
   | Denied
   | Read_only
   | Refused
+  | Bad_name
   | Invalid
   | Corrupt
   | Missing_chunks of string list
@@ -48,6 +49,7 @@ let kind_name = function
   | Denied -> "refused/denied"
   | Read_only -> "refused/read_only"
   | Refused -> "refused/other"
+  | Bad_name -> "refused/name"
   | Invalid -> "invalid"
   | Corrupt -> "corrupt/other"
   | Missing_chunks _ -> "corrupt/missing_chunks"
@@ -74,10 +76,13 @@ let () =
     | E f -> Some (Printf.sprintf "%s [%s]" (to_string f) (kind_name f.kind))
     | _ -> None)
 
-external errno_numbers : unit -> int * int * int * int * int
+external errno_numbers : unit -> int * int * int * int * int * int
   = "tsync_errno_numbers"
 
-let estale, edquot, etxtbsy, enolink, eremoteio = errno_numbers ()
+let estale, edquot, etxtbsy, enolink, eremoteio, eilseq_number =
+  errno_numbers ()
+
+let eilseq = Unix.EUNKNOWNERR eilseq_number
 
 (* failure-model §4.1: one table for every local filesystem access. *)
 let kind_of_errno = function
@@ -95,6 +100,8 @@ let kind_of_errno = function
   | Unix.EROFS -> Read_only
   | Unix.EUNKNOWNERR n when n = estale || n = enolink || n = eremoteio -> Link
   | Unix.EUNKNOWNERR n when n = edquot || n = etxtbsy -> Local
+  | Unix.ENAMETOOLONG | Unix.EINVAL -> Bad_name
+  | Unix.EUNKNOWNERR n when n = eilseq_number -> Bad_name
   | _ -> Refused
 
 let of_unix ?(op = "") err fn arg =
@@ -145,7 +152,7 @@ let wire_kind = function
   | Not_empty -> Some "not_empty"
   | Denied -> Some "denied"
   | Read_only -> Some "read_only"
-  | Refused -> Some "other"
+  | Refused | Bad_name -> Some "other"
   | Invalid -> Some "invalid"
   | Corrupt -> Some "corrupt"
   | Missing_chunks _ -> Some "missing_chunks"
@@ -170,7 +177,7 @@ let errno = function
   | Not_empty -> Unix.ENOTEMPTY
   | Denied -> Unix.EACCES
   | Read_only -> Unix.EROFS
-  | Invalid -> Unix.EINVAL
+  | Invalid | Bad_name -> Unix.EINVAL
   | _ -> Unix.EIO
 
 let absent ?op fmt = raise_ ?op Absent fmt

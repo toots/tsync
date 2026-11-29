@@ -239,6 +239,11 @@ is at most `NAME_MAX_LOCAL` bytes, does not have the sentinel (§2.6), and conta
 
 - Characters illegal on FAT, exFAT or NTFS are escaped even where the local filesystem would
   accept them, so a mirror can be copied to such a volume.
+- A storable leaf the local filesystem refuses as itself (REFUSED/name,
+  [failure-model](algorithms/failure-model.md) §4.1: an encoding it does not take, a reserved
+  device name, a trailing dot, a shorter length limit) is filed under the same escape handle. A
+  lookup that does not find a storable leaf as itself tries its handle, so which names are
+  refused is learned from the filesystem, never listed in code.
 - The real name is recovered from the file's manifest (files) or from a `.tsync-name` record
   beside the escaped directory (folders); the layout of those records is owned by
   [04](04-checkout-cache.md).
@@ -252,7 +257,7 @@ is at most `NAME_MAX_LOCAL` bytes, does not have the sentinel (§2.6), and conta
     spelling a directory listing gives, since HFS+ rewrites a stored name to NFD. A folder with no
     valid marker has no record to compare: it is taken to hold the name it is filed under (its
     name marker when escaped), operations beneath it stay UNPREPARED (04 §2.3), and it is never
-    treated as free nor as a clash.
+    treated as free nor as a clash. A listing names each entry by its recorded name too.
   - A write never replaces an entry it did not look at. A new entry is linked into place with a
     no-replace rename or an exclusive create; a refusal is then checked against the recorded name
     of the entry the filesystem reached. The same name is an ordinary replacement. A different

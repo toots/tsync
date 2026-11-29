@@ -1,0 +1,3 @@
+(library
+ (name mock_fs)
+ (libraries tsync_core uunf uunf.string uucp uutf unix))

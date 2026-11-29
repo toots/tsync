@@ -1,0 +1,205 @@
+== ext4
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== ext4-casefold
+  a created; A reaches, then exists; listed a
+  caf\195\169 created; cafe\204\129 reaches, then exists; listed caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: refused refused/name; listed 
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== apfs
+  a created; A reaches, then exists; listed a
+  caf\195\169 created; cafe\204\129 reaches, then exists; listed caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: refused refused/name; listed 
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A reaches, then exists; listed a
+== apfs-cs
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 reaches, then exists; listed caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: refused refused/name; listed 
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== hfs+
+  a created; A reaches, then exists; listed a
+  caf\195\169 created; cafe\204\129 reaches, then exists; listed cafe\204\129
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: refused refused/name; listed 
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A reaches, then exists; listed a
+== ntfs
+  a created; A reaches, then exists; listed a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b refused refused/name; a\239\128\186b absent, then created; listed a\239\128\186b
+  caf\233: refused refused/name; listed 
+  CON: refused refused/name; listed 
+  trail.: refused refused/name; listed 
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A reaches, then exists; listed a
+== vowels-ignored
+  a created; A reaches, then exists; listed a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst reaches, then exists; listed test
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A reaches, then exists; listed a
+== 40-bytes
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== one-slot
+  a created; A reaches, then exists; listed a
+  caf\195\169 created; cafe\204\129 reaches, then exists; listed caf\195\169
+  test created; tst reaches, then exists; listed test
+  a:b created; a\239\128\186b reaches, then exists; listed a:b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A reaches, then exists; listed a
+== utf8-strict
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: refused refused/name; listed 
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== ascii-only
+  a created; A absent, then created; listed A,a
+  caf\195\169 refused refused/name; cafe\204\129 absent, then refused refused/name; listed 
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then refused refused/name; listed a:b
+  caf\233: refused refused/name; listed 
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: refused refused/name; listed 
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== latin1
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then refused refused/name; listed caf\233
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then refused refused/name; listed a:b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: refused refused/name; listed 
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== 40-utf16-units
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== lossy-utf8
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: created; listed caf\239\191\189
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== best-fit
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 reaches, then exists; listed cafe
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== colon-remap
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b reaches, then exists; listed a\239\128\186b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+== lists-latin1
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\233
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
+the profile of the disk under this test agrees with it: true

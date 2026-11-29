@@ -155,8 +155,8 @@ let storable leaf =
           (fun c -> Char.code c < 0x20 || String.contains "\"*:<>?\\|" c)
           leaf)
 
-let escape leaf =
-  if storable leaf then leaf else escape_prefix ^ Xxh.hex16 (Xxh.string leaf)
+let handle leaf = escape_prefix ^ Xxh.hex16 (Xxh.string leaf)
+let escape leaf = if storable leaf then leaf else handle leaf
 
 let escape_path p =
   if p = "" then ""
