@@ -658,7 +658,8 @@ not started while one runs, and restarted every `SERVICE_RESTART` on failure, up
 ## 15. Tray
 
 `tsync-tray` shows every configured domain as one notification-area icon with a menu, rendered by
-the menu model ([menu-model.md](menu-model.md)), which it evaluates itself.
+the menu model ([menu-model.md](menu-model.md)), which it evaluates itself. A left click on the
+icon toggles the popup ([windows-panel.md](windows-panel.md)); a right click opens the menu.
 
 - **One instance**: it holds the tray mutex (§4.1); a second tray finds it held and exits 0.
 - **Icon**: added at start, and added again when the taskbar is recreated (the shell broadcasts it

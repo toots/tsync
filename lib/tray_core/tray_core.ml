@@ -422,22 +422,10 @@ let copy_report t =
     | Ok () -> ()
     | Error reason -> t.platform.notify "The report was not copied" reason
 
-let ask t name request =
-  Option.bind (domain_named t name) (fun d ->
-      Ipc.ask ~deadline:pause_deadline d.socket request)
-
-let domain_names t = locked t (fun () -> List.map (fun d -> d.name) t.domains)
-
 let copied t ~what ~title result =
   match result with
     | Ok () -> t.platform.notify (what ^ " copied") "It is on the clipboard."
     | Error reason -> t.platform.notify title reason
-
-let copy t : M.action -> (unit, string) result = function
-  | Copy_password { domain; id } -> copy_password t domain id
-  | Copy_code { domain; id } -> copy_code t domain id
-  | Copy_setup_link domain -> Result.map ignore (copy_setup_link t domain)
-  | _ -> Error "not a copy"
 
 let run_action t : M.action -> unit = function
   | Nothing | Show_stats | Show_codes | Show_passwords -> ()
@@ -466,3 +454,40 @@ let run_action t : M.action -> unit = function
       Option.iter
         (fun m -> t.platform.show ~folder:false (Filename.concat m rel))
         (mount_point t domain)
+
+(* linux-tray §4: a secret never crosses to a view; a copy is made here. *)
+let view_requests =
+  ["status"; "stats"; "pause"; "retry"; "passwords_list"; "totp_list"]
+
+let view_state t menu =
+  `Assoc
+    [
+      ("menu", match menu with Some m -> M.to_json m | None -> `Null);
+      ( "domains",
+        `List
+          (locked t (fun () -> List.map (fun d -> `String d.name) t.domains)) );
+    ]
+
+let view_ask t name = function
+  | `Assoc fields as request -> (
+      match List.assoc_opt "action" fields with
+        | Some (`String action) when List.mem action view_requests ->
+            Ok
+              (fun () ->
+                Option.bind (domain_named t name) (fun d ->
+                    Ipc.ask ~deadline:pause_deadline d.socket request))
+        | _ -> Error `Denied)
+  | _ -> Error `Invalid
+
+let view_run t action =
+  let failed = function Ok () -> "" | Error reason -> reason in
+  match M.action_of_json action with
+    | Some (Copy_password { domain; id }) ->
+        Ok (failed (copy_password t domain id))
+    | Some (Copy_code { domain; id }) -> Ok (failed (copy_code t domain id))
+    | Some (Copy_setup_link domain) ->
+        Ok (failed (Result.map ignore (copy_setup_link t domain)))
+    | Some action ->
+        run_action t action;
+        Ok ""
+    | None -> Error ()

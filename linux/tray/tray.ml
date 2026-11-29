@@ -258,63 +258,42 @@ let item_call t member arguments =
     | ("Activate" | "SecondaryActivate" | "ContextMenu"), _ -> (invalid, ignore)
     | _ -> (Unknown_method, ignore)
 
-(* §8: what a view may ask an owner through the tray. Secrets never cross the
-   bus: a copy is made here, through [Run]. *)
-let view_requests =
-  ["status"; "stats"; "pause"; "retry"; "passwords_list"; "totp_list"]
-
 let json_string j = Yojson.Safe.to_string j
 
 let view_state t =
-  let menu = locked t (fun () -> t.menu) in
-  json_string
-    (`Assoc
-       [
-         ("menu", match menu with Some m -> M.to_json m | None -> `Null);
-         ( "domains",
-           `List
-             (List.map (fun n -> `String n) (Tray_core.domain_names (core t)))
-         );
-       ])
+  json_string (Tray_core.view_state (core t) (locked t (fun () -> t.menu)))
 
 let view_ask t domain request =
   match Yojson.Safe.from_string request with
-    | `Assoc fields as request -> (
-        match List.assoc_opt "action" fields with
-          | Some (`String action) when List.mem action view_requests ->
+    | request -> (
+        match Tray_core.view_ask (core t) domain request with
+          | Ok send ->
               Later
                 (fun () ->
                   Return
                     [
                       String
-                        (match Tray_core.ask (core t) domain request with
-                          | Some reply -> json_string reply
+                        (match send () with
+                          | Some r -> json_string r
                           | None -> "");
                     ])
-          | _ ->
+          | Error `Denied ->
               Refuse
                 ( error "AccessDenied",
-                  "only " ^ String.concat ", " view_requests ^ " are relayed" ))
-    | _ | (exception Yojson.Json_error _) -> invalid
+                  "only "
+                  ^ String.concat ", " Tray_core.view_requests
+                  ^ " are relayed" )
+          | Error `Invalid -> invalid)
+    | exception Yojson.Json_error _ -> invalid
 
 let view_run t action =
-  match M.action_of_json (Yojson.Safe.from_string action) with
-    | Some ((Copy_password _ | Copy_code _ | Copy_setup_link _) as copy) ->
+  match Yojson.Safe.from_string action with
+    | action ->
         Later
           (fun () ->
-            Return
-              [
-                String
-                  (match Tray_core.copy (core t) copy with
-                    | Ok () -> ""
-                    | Error reason -> reason);
-              ])
-    | Some action ->
-        Later
-          (fun () ->
-            Tray_core.run_action (core t) action;
-            Return [String ""])
-    | None -> invalid
+            match Tray_core.view_run (core t) action with
+              | Ok answer -> Return [String answer]
+              | Error () -> invalid)
     | exception Yojson.Json_error _ -> invalid
 
 let view_call t member arguments =

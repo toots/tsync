@@ -31,6 +31,47 @@ jobs:
       - name: Build
         run: opam exec -- dune build bin/tsync.exe bin/tsyncd.exe windows/tray/tsync_tray.exe
 
+      # windows-panel.md: the popup, on the .NET Framework the system ships.
+      - name: Build the popup
+        shell: pwsh
+        run: |
+          dotnet build windows\panel\TsyncPanel.csproj -c Release -o panel-build
+          if ($LASTEXITCODE -ne 0) { throw "the popup did not build" }
+          dotnet build windows\panel\tests\FakeTray\FakeTray.csproj -c Release -o fake-tray
+          if ($LASTEXITCODE -ne 0) { throw "the double of the tray did not build" }
+
+      # windows-panel §5: each page renders against linux-panel's fixtures and
+      # shows their rows; the pictures are kept to be looked at.
+      - name: The popup's pages render
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pages | Out-Null
+          $shows = [ordered]@{
+            overview = @('Pixel 8 can now unlock this vault', 'holiday.mov', 'home-nas', '2 uploads waiting to be retried', 'Copy setup link')
+            passwords = @('Example mail', 'me@example.org', 'bob')
+            codes = @('Example', '123456', '654321')
+            details = @('Versioning', 'Copy report')
+          }
+          $hides = @{ passwords = @('Wifi', 'example.com') }
+          $checked = 0
+          foreach ($page in $shows.Keys) {
+            $argv = @('linux\panel\tests\fixtures', 'panel-build\tsync-panel.exe', '--grab', "pages\$page.png")
+            if ($page -ne 'overview') { $argv += @('--page', $page) }
+            & fake-tray\fake-tray.exe @argv
+            if ($LASTEXITCODE -ne 0) { throw "the $page page exited $LASTEXITCODE" }
+            $text = Get-Content "pages\$page.png.txt" -Raw
+            foreach ($s in $shows[$page]) { if (-not $text.Contains($s)) { throw "the $page page lacks '$s'" }; $checked++ }
+            foreach ($s in @($hides[$page])) { if ($s -and $text.Contains($s)) { throw "the $page page shows '$s'" } }
+          }
+          if ($checked -ne 13) { throw "checked $checked rows, expected 13" }
+          Write-Host "4 pages rendered, $checked rows found"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tsync-panel-pages
+          path: pages/
+
       - name: The binary runs and has the native TLS implementation
         run: |
           opam exec -- ./_build/default/bin/tsync.exe --help > /dev/null
@@ -88,6 +129,7 @@ jobs:
           mkdir dist
           cp _build/default/bin/tsync.exe _build/default/bin/tsyncd.exe dist/
           cp _build/default/windows/tray/tsync_tray.exe dist/tsync-tray.exe
+          cp panel-build/tsync-panel.exe dist/
           # dune's outputs are read-only, and signing rewrites the file.
           chmod u+w dist/*.exe
           toolchain="$(opam exec -- x86_64-w64-mingw32-gcc -print-sysroot)/mingw/bin"

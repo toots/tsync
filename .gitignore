@@ -63,3 +63,7 @@ __pycache__/
 .pytest_cache/
 
 dist/
+
+# windows-panel: dotnet build output
+windows/panel/**/bin/
+windows/panel/**/obj/

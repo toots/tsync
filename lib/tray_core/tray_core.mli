@@ -41,16 +41,33 @@ val opened : t -> unit
 
 val run_action : t -> Menu_model.action -> unit
 
-(** A [Copy_password] or [Copy_code] action without its notices, for a view that
-    shows the outcome itself. *)
-val copy : t -> Menu_model.action -> (unit, string) result
+(** {1 The view interface (linux-tray §4)}
 
-(** The configured domains at the last refresh, in configuration order. *)
-val domain_names : t -> string list
+    What a popup drawn by another process reads and does through the tray: the
+    Linux tray serves it on D-Bus, the Windows tray on its popup's pipe.
+    {!view_requests} are the owner requests a view may relay; none answers a
+    secret. *)
 
-(** One request to the named domain's owner, as JSON; [None] for no answer or no
-    such domain. *)
-val ask : t -> string -> Yojson.Safe.t -> Yojson.Safe.t option
+val view_requests : string list
+
+(** [{"menu", "domains"}]: [menu] as last drawn, the configured domains in
+    configuration order. *)
+val view_state : t -> Menu_model.t option -> Yojson.Safe.t
+
+(** One request to the named domain's owner, checked at once and sent when the
+    returned function runs, which waits on the owner; it answers [None] for no
+    answer or no such domain. [Error `Denied] for a request not in
+    {!view_requests}, [Error `Invalid] for one that is not a JSON object. *)
+val view_ask :
+  t ->
+  string ->
+  Yojson.Safe.t ->
+  (unit -> Yojson.Safe.t option, [ `Denied | `Invalid ]) result
+
+(** Runs an action of menu-model §8's JSON form once it is done: [Ok ""], or for
+    a copy that failed [Ok reason], with no notice, the view showing the outcome
+    itself. [Error ()] for JSON that is no action. *)
+val view_run : t -> Yojson.Safe.t -> (string, unit) result
 
 (** Resolved with the exit status when the menu's Quit is chosen. *)
 val finished : t -> int Tsync_core.Rt.Promise.t

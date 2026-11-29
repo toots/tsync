@@ -82,6 +82,7 @@ begin
   if FileExists(ExpandConstant('{app}\tsync.exe')) then
     Exec(ExpandConstant('{app}\tsync.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec('taskkill.exe', '/IM tsync-tray.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec('taskkill.exe', '/IM tsync-panel.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;
 
