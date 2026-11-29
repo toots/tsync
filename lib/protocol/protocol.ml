@@ -31,6 +31,7 @@ type page = {
       (** pulled tree: when the pull the rows reflect completed (android §3.2)
       *)
   outdated : bool;  (** pulled tree: the rows are not from a fresh pull *)
+  offline : bool;  (** pulled tree: the store is held unreachable *)
 }
 
 (** android §3.2 rule 1: pull unless fresh, pull even when fresh, or answer the
@@ -132,6 +133,7 @@ type totp_listing = {
   rows : totp_row list;
   corrupt : string list;  (** record ids that do not open *)
   outdated : bool;  (** extensions README §4.1: answered from the last view *)
+  offline : bool;  (** android §3.2: the store is held unreachable *)
   pulled_at : float option;
 }
 
@@ -213,6 +215,7 @@ type vault_status = {
   keystore_error : string option;  (** why the keystore was not used *)
   enrolled : bool;  (** this machine holds the secret key of a slot *)
   outdated : bool;  (** extensions README §4.1: answered from the last view *)
+  offline : bool;  (** android §3.2: the store is held unreachable *)
   pulled_at : float option;  (** of that view *)
   appearance : appearance option;  (** vault §8.1; none without a keyring *)
   auto_lock : auto_lock option;  (** none without a policy *)
@@ -726,7 +729,11 @@ let request_fields : type a. a request -> (string * Yojson.Safe.t) list =
         | Some (`Version b) -> [("dstBase", `String b)]
         | Some `Nothing -> [("aside", `Bool true)]
         | None -> [])
-  | Restore r -> target_fields r.item @ opt "keep" (fun k -> `Float k) r.keep
+  | Restore r ->
+      target_fields r.item
+      @ opt "keep"
+          (fun k -> if k = Float.infinity then `String "forever" else `Float k)
+          r.keep
   | Revert r ->
       target_fields r.item
       @ [
@@ -838,7 +845,12 @@ let decode j =
     | "rmdir" -> Request (Rmdir (target_of j))
     | "evict" -> Request (Evict (target_of j))
     | "restore" ->
-        Request (Restore { item = target_of j; keep = number j "keep" })
+        let keep =
+          match member j "keep" with
+            | Some (`String "forever") -> Some Float.infinity
+            | _ -> number j "keep"
+        in
+        Request (Restore { item = target_of j; keep })
     | "revert" ->
         let version =
           match str j "arg" with
@@ -1052,6 +1064,8 @@ let row_fields r =
     | None -> []
     | Some Online_only -> [("availability", `String "online-only")]
     | Some Cached -> [("availability", `String "cached")]
+    | Some (Pinned until) when until = Float.infinity ->
+        [("availability", `String "pinned")]
     | Some (Pinned until) ->
         [("availability", `String "pinned"); ("pinnedUntil", `Float until)]
 
@@ -1077,7 +1091,9 @@ let row_of_fields j =
         | Some "online-only" -> Some Online_only
         | Some "cached" -> Some Cached
         | Some "pinned" ->
-            Some (Pinned (Option.value ~default:0. (number j "pinnedUntil")))
+            Some
+              (Pinned
+                 (Option.value ~default:Float.infinity (number j "pinnedUntil")))
         | _ -> None);
   }
 
@@ -1165,7 +1181,8 @@ let page_fields (pg : page) =
   @ opt "next" (fun n -> `String n) pg.next
   @ (if pg.unnamed > 0 then [("unnamed", `Int pg.unnamed)] else [])
   @ opt "pulledAt" (fun at -> `Int (int_of_float at)) pg.pulled_at
-  @ if pg.outdated then [("outdated", `Bool true)] else []
+  @ (if pg.outdated then [("outdated", `Bool true)] else [])
+  @ if pg.offline then [("offline", `Bool true)] else []
 
 let secret_fields s =
   [("secretKey", `String s.secret_key); ("keyId", `String s.key_id)]
@@ -1258,6 +1275,7 @@ let encode_reply : type a. a request -> a -> Yojson.Safe.t =
              ("corrupt", `List (List.map (fun c -> `String c) reply.corrupt));
            ]
           @ (if reply.outdated then [("outdated", `Bool true)] else [])
+          @ (if reply.offline then [("offline", `Bool true)] else [])
           @ opt "pulledAt" (fun at -> `Int (int_of_float at)) reply.pulled_at)
     | Vault_init _ -> ok (secret_fields reply)
     | Vault_kit _ -> ok (secret_fields reply)
@@ -1355,6 +1373,7 @@ let encode_reply : type a. a request -> a -> Yojson.Safe.t =
                     | `Age -> "age"))
               reply.locked_by
           @ (if reply.outdated then [("outdated", `Bool true)] else [])
+          @ (if reply.offline then [("offline", `Bool true)] else [])
           @ opt "pulledAt" (fun at -> `Int (int_of_float at)) reply.pulled_at
           @ opt "appearance"
               (fun (a : appearance) ->
@@ -1516,6 +1535,7 @@ let page_of j =
     unnamed = count "unnamed" j;
     pulled_at = Option.map float_of_int (int j "pulledAt");
     outdated = flag j "outdated";
+    offline = flag j "offline";
   }
 
 let decode_reply : type a. a request -> Yojson.Safe.t -> a =
@@ -1586,6 +1606,7 @@ let decode_reply : type a. a request -> Yojson.Safe.t -> a =
               (function `String s -> Some s | _ -> None)
               (strings "corrupt");
           outdated = flag j "outdated";
+          offline = flag j "offline";
           pulled_at = Option.map float_of_int (int j "pulledAt");
         }
     | Vault_init _ -> secret_of j
@@ -1690,6 +1711,7 @@ let decode_reply : type a. a request -> Yojson.Safe.t -> a =
               | Some "age" -> Some `Age
               | _ -> None);
           outdated = flag j "outdated";
+          offline = flag j "offline";
           pulled_at = Option.map float_of_int (int j "pulledAt");
           appearance =
             Option.map

@@ -503,3 +503,32 @@
  (alias runtest)
  (action
   (diff setup_link_test.expected setup_link_test.output)))
+
+(executable
+ (name keep_offline_owner_test)
+ (modules keep_offline_owner_test)
+ (libraries
+  tsync_core
+  tsync_config
+  tsync_catalog
+  tsync_ipc
+  tsync_owner
+  tsync_protocol
+  tsync_vault_verbs
+  unix
+  yojson))
+
+(rule
+ (with-stdout-to
+  keep_offline_owner_test.output
+  (run ./keep_offline_owner_test.exe)))
+
+(rule
+ (alias runtest-serial)
+ (action
+  (diff keep_offline_owner_test.expected keep_offline_owner_test.output)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff keep_offline_owner_test.expected keep_offline_owner_test.output)))

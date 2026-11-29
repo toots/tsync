@@ -191,10 +191,17 @@ let stats_reply reports report : Tsync_status.Status_report.answer =
 (* 04 §4.11: the daily tasks run on the first pass after a day went by. *)
 let housekeeping (domain : Domain.t) (module E : Tsync_sync.Engine.S) =
   let daily = ref (Unix.gettimeofday ()) in
+  let kept_whole = ref false in
   let rearmed = ref (Unix.gettimeofday ()) in
   let pass () =
     E.poll ();
     E.trim_cache ();
+    (* 04 §4.11: the first pass stands for the keep pass at owner start; changes
+       are recorded from before its walk. *)
+    E.keep_changed ();
+    if not !kept_whole then (
+      kept_whole := true;
+      E.keep_whole ());
     if Unix.gettimeofday () -. !rearmed >= Dqueue.rearm_interval then (
       rearmed := Unix.gettimeofday ();
       let n = E.rearm () in
@@ -208,7 +215,8 @@ let housekeeping (domain : Domain.t) (module E : Tsync_sync.Engine.S) =
       if n > 0 then Log.info "removed %d stale export records" n;
       let n = E.prune_applied () in
       if n > 0 then Log.info "pruned %d applied-log shards" n;
-      E.daily_maintenance ());
+      E.daily_maintenance ();
+      E.keep_whole ());
     Usage.release_if_fragmented ()
   in
   try

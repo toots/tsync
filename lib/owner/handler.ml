@@ -34,7 +34,6 @@ type t = {
   formats : Format_merge.t;
 }
 
-let default_pin_keep = 10. *. 86400.
 let page_limit = 1000
 let feed_limit = 512
 let event_ids = Atomic.make 0
@@ -127,7 +126,7 @@ let vault_reads pulls =
     Vault.for_listing =
       (fun ~pull dir ->
         let v = Pulls.for_listing pulls ~pull dir in
-        { pulled_at = v.pulled_at; outdated = v.outdated });
+        { pulled_at = v.pulled_at; outdated = v.outdated; offline = v.offline });
     before_mutation = Pulls.before_mutation pulls;
   }
 
@@ -338,6 +337,13 @@ let row_of t path =
   row t.engine ~root_name:(domain_name t) ~read_only:t.domain.domain.read_only
     path
 
+(* 08 §3.6 step 7, §3.7: an item gone or unreadable since its name was read is
+   reported apart from one that cannot be named, never as a failed request. *)
+let readable_row t path =
+  match row_of t path with
+    | row -> `Row row
+    | exception e when not (Rt.is_cancelled e) -> `Unreadable e
+
 let row_or_unnamed t path =
   match row_of t path with
     | Some r -> r
@@ -511,9 +517,9 @@ let each_file t path f =
 (* 08 §3.7: [None] skips a child gone or unreadable since its name was read;
    [Some None] is one that cannot be named. *)
 let served_row t dir name =
-  match row_of t (Names.join dir name) with
-    | row -> Some row
-    | exception Fail.E { kind = Absent | Corrupt; _ } -> None
+  match readable_row t (Names.join dir name) with
+    | `Row row -> Some row
+    | `Unreadable _ -> None
 
 let list_dir t dir ~after ~limit ~pull : Protocol.page =
   let (module E : Engine.S) = t.engine in
@@ -548,12 +554,16 @@ let list_dir t dir ~after ~limit ~pull : Protocol.page =
     pulled_at = Option.bind view (fun (v : Pulls.view) -> v.pulled_at);
     outdated =
       (match view with Some (v : Pulls.view) -> v.outdated | None -> false);
+    offline =
+      (match view with Some (v : Pulls.view) -> v.offline | None -> false);
   }
+
+exception Unreadable_item
 
 (* 08 §3.6 step 6: names come from the folder-id index, which keeps an id after
    its marker went, and from the file id the applied log recorded, so an op
    names its item even after it moved or went; [None] counts as unnamed. *)
-let feed_op t (o : Applied.op) : Protocol.feed_op option =
+let render_feed_op t (o : Applied.op) : Protocol.feed_op option =
   let (module E : Engine.S) = t.engine in
   let module M = Tsync_checkout.Mirror in
   let dir_ref id =
@@ -565,8 +575,16 @@ let feed_op t (o : Applied.op) : Protocol.feed_op option =
   let file_ref path =
     match o.fid with Some id -> Some id | None -> M.file_id E.mirror path
   in
-  let file_item fid = Option.bind (M.path_of_file_id E.mirror fid) (row_of t) in
-  let dir_item id = Option.bind (M.key_of_id E.mirror id) (row_of t) in
+  let item_at path =
+    match readable_row t path with
+      | `Row row -> row
+      | `Unreadable e ->
+          Log.warn "%s: %s cannot be read for the change feed: %s"
+            (domain_name t) path (Printexc.to_string e);
+          raise Unreadable_item
+  in
+  let file_item fid = Option.bind (M.path_of_file_id E.mirror fid) item_at in
+  let dir_item id = Option.bind (M.key_of_id E.mirror id) item_at in
   let folder_id path given =
     match given with
       | Some id -> Some id
@@ -641,6 +659,11 @@ let feed_op t (o : Applied.op) : Protocol.feed_op option =
                name = leaf dst;
                item;
              })
+
+(* An item resolved but unreadable drops its op into [unnamed] (§3.6 step 7):
+   failing the page would make the consumer retry it forever. An item gone since
+   keeps its op, which a later op completes. *)
+let feed_op t o = try render_feed_op t o with Unreadable_item -> None
 
 let changes t ~anchor ~limit : Protocol.changes =
   let (module E : Engine.S) = t.engine in
@@ -748,7 +771,12 @@ let list_all t ~after ~limit : Protocol.listing =
           | `Stale -> Walk_stale
           | `Page (paths, next) ->
               let rows =
-                List.map (fun p -> try row_of t p with _ -> None) paths
+                List.map
+                  (fun p ->
+                    match readable_row t p with
+                      | `Row row -> row
+                      | `Unreadable _ -> None)
+                  paths
               in
               Listed
                 {
@@ -757,6 +785,7 @@ let list_all t ~after ~limit : Protocol.listing =
                   unnamed = note_unnamed t unnamed;
                   pulled_at = None;
                   outdated = false;
+                  offline = false;
                 })
 
 let event_json t ev = event t (Protocol.event_name ev) []
@@ -1225,11 +1254,39 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
           | None -> Inactive)
     | Evict item ->
         let path = target t item in
+        (* 08 §3.4: the next keep pass would fetch it back. *)
+        (match E.kept_above path with
+          | Some "" ->
+              invalid
+                "%s is kept offline with the whole domain; make the domain \
+                 online only"
+                path
+          | Some k ->
+              invalid "%s is kept offline with %s; make that folder online only"
+                path k
+          | None -> ());
+        E.unkeep path;
         let succeeded, failed = each_file t path E.evict in
         state_changed t path;
         { Protocol.succeeded; failed }
+    | Restore { item; keep = Some k } when k = Float.infinity ->
+        if t.pulls <> None then
+          invalid "this device cannot keep files offline forever";
+        let path = target t item in
+        E.keep_offline path;
+        (* A staged-only file is kept once it is uploaded; it is counted now. *)
+        let files =
+          match E.kept_files path with [] -> [path] | files -> files
+        in
+        let succeeded, failed =
+          each_item (List.map (fun p -> `File p) files) E.hold_kept
+        in
+        state_changed t path;
+        { Protocol.succeeded; failed }
     | Restore r ->
-        let keep = Option.value ~default:default_pin_keep r.keep in
+        let keep =
+          Option.value ~default:Tsync_checkout.Cache.default_pin_keep r.keep
+        in
         let path = target t r.item in
         let succeeded, failed =
           match t.pulls with
