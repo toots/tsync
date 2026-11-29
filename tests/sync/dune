@@ -404,8 +404,31 @@
   (diff name_clash_test.expected name_clash_test.output)))
 
 (executable
+ (name name_concurrent_test)
+ (modules name_concurrent_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  name_concurrent_test.output
+  (run ./name_concurrent_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff name_concurrent_test.expected name_concurrent_test.output)))
+
+(executable
  (name name_matrix_test)
- (modules name_matrix_test)
+ (modules name_matrix_test name_machines)
  (libraries
   test_support
   mock_fs

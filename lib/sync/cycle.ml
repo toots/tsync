@@ -349,6 +349,54 @@ module Make (C : Engine_ctx.S) = struct
       :: !diverted;
     [(Op.Put { path = dst; size = m.size }, Some fid)]
 
+  (* conflict-resolution §4.1: the least name of a clash keeps it, whatever
+     order the arrival placed the clash in. [Algebra.order] may place a greater
+     name first when the folder appears in the same arrival, so the least one
+     moves it to its clash name on arrival, as the pre-pass would have.
+     ponytail: the clash name is not among the arrival's key locks, as a
+     clash between two of its own placements is not known when it is decided. *)
+  let greater_placed ~placed path held =
+    String.compare (Names.leaf_of path) held < 0
+    && List.mem (Names.join (Names.parent_of path) held) placed
+
+  let yield_placed diverted ~placed ~is_dir (p : Algebra.place) path held =
+    let holder = Names.join (Names.parent_of path) held in
+    let aside = clash_path ~placed ~is_dir holder in
+    Log.warn "%s: the filesystem takes it for %s; %s moved to %s" path held
+      holder aside;
+    let held_place = { p with name = held } in
+    if is_dir then (
+      match Mirror.folder_id mirror holder with
+        | Some id ->
+            diverted :=
+              (`Folder id, Sync_state.Before_folder (Some held_place))
+              :: !diverted;
+            repost_moved (rename_local ~src:holder ~dst:aside ~is_dir:true);
+            forget_dirs ();
+            [
+              ( Op.Rename
+                  {
+                    dst = aside;
+                    src = holder;
+                    is_dir = true;
+                    size = None;
+                    id = Some id;
+                  },
+                None );
+            ]
+        | None -> [])
+    else (
+      match Mirror.manifest mirror holder with
+        | Some m ->
+            diverted :=
+              ( `File held_place,
+                Sync_state.Before_file (Some (Log_entry.Known m)) )
+              :: ( `File { p with name = Names.leaf_of aside },
+                   Sync_state.Before_file None )
+              :: !diverted;
+            move_file ~src:holder ~dst:aside
+        | None -> [])
+
   (* An edit staged after an arrival's decision was recorded, which only a
      record completed later can meet: it is kept beside the main's value, with
      the entry it inherits from. *)
@@ -359,9 +407,27 @@ module Make (C : Engine_ctx.S) = struct
 
   (* conflict-resolution §4, one step: idempotent, under the metadata lock and
      the key locks of the files it names. *)
+  (* [placed]: the paths the arrival places, as they resolve now; a folder it
+     creates gives its contents a path only once it is there. *)
   let apply_step ?(recovered = false) ~placed parked diverted :
       Sync_state.step -> (Op.t * string option) list =
     let late path = recovered && Staged.edit staged path <> None in
+    let place_file path m =
+      let aside = if late path then keep_aside path else [] in
+      (match Staged.edit staged path with
+        | Some { state = Uploaded mine; _ }
+          when Log_entry.identity_of mine = Log_entry.identity_of m ->
+            (* The same bytes: its bodies become the cache's. *)
+            promote_held path
+        | Some _ ->
+            ignore (discard_edit path);
+            cancel_upload path
+        | None -> ());
+      end_lineage path;
+      Mirror.write_file ~durable:false mirror path m;
+      let fid = Mirror.ensure_file_id ~durable:false mirror path in
+      aside @ [(Op.Put { path; size = m.size }, Some fid)]
+    in
     function
     | Reidentify (i, j) -> (
         (* A replay finds the folder under [j] and does each part again. *)
@@ -407,7 +473,7 @@ module Make (C : Engine_ctx.S) = struct
                  clash name, as a divert does. *)
                 match Mirror.manifest mirror s with
                 | Some m ->
-                    let aside = file_aside ~placed d m in
+                    let aside = file_aside ~placed:(placed ()) d m in
                     Log.warn "%s: the filesystem takes it for %s; kept as %s" d
                       (Option.value ~default:"" (clash_of ~moving_from:s d))
                       aside;
@@ -425,23 +491,17 @@ module Make (C : Engine_ctx.S) = struct
     | File (p, Some m) -> (
         match path_of p with
           | None -> []
-          | Some path when clash_of path <> None ->
-              divert_file diverted ~placed p path m (Option.get (clash_of path))
-          | Some path ->
-              let aside = if late path then keep_aside path else [] in
-              (match Staged.edit staged path with
-                | Some { state = Uploaded mine; _ }
-                  when Log_entry.identity_of mine = Log_entry.identity_of m ->
-                    (* The same bytes: its bodies become the cache's. *)
-                    promote_held path
-                | Some _ ->
-                    ignore (discard_edit path);
-                    cancel_upload path
-                | None -> ());
-              end_lineage path;
-              Mirror.write_file ~durable:false mirror path m;
-              let fid = Mirror.ensure_file_id ~durable:false mirror path in
-              aside @ [(Op.Put { path; size = m.size }, Some fid)])
+          | Some path -> (
+              match clash_of path with
+                | Some held when greater_placed ~placed:(placed ()) path held ->
+                    let yielded =
+                      yield_placed diverted ~placed:(placed ()) ~is_dir:false p
+                        path held
+                    in
+                    yielded @ place_file path m
+                | Some held ->
+                    divert_file diverted ~placed:(placed ()) p path m held
+                | None -> place_file path m))
     | File (p, None) -> (
         match path_of p with
           | Some path when late path -> keep_aside path
@@ -462,22 +522,32 @@ module Make (C : Engine_ctx.S) = struct
                     [(Op.Rmdir { path = here; id = Some i }, None)]
                 | _ -> [])
           | Some target -> (
-              let target =
-                match clash_of target with
+              (* A case-only move reaches the folder itself, done in place. *)
+              let moving_from = Mirror.key_of_id mirror i in
+              let yielded, target =
+                match clash_of ?moving_from target with
+                  | Some held
+                    when place.name <> park_name i
+                         && greater_placed ~placed:(placed ()) target held ->
+                      ( yield_placed diverted ~placed:(placed ()) ~is_dir:true
+                          place target held,
+                        target )
                   | Some held when place.name <> park_name i ->
                       let same q = Mirror.key_of_id mirror i = Some q in
                       let aside =
-                        clash_path ~same ~placed ~is_dir:true target
+                        clash_path ~same ~placed:(placed ()) ~is_dir:true target
                       in
                       Log.warn "%s: the filesystem takes it for %S; kept as %s"
                         target held aside;
                       diverted :=
                         (`Folder i, Sync_state.Before_folder (Some place))
                         :: !diverted;
-                      aside
-                  | _ -> target
+                      ([], aside)
+                  | _ -> ([], target)
               in
-              match Mirror.key_of_id mirror i with
+              yielded
+              @
+                match Mirror.key_of_id mirror i with
                 | Some here when here = target -> []
                 | Some here ->
                     repost_moved
@@ -523,7 +593,13 @@ module Make (C : Engine_ctx.S) = struct
      so it invalidates the feed's anchors instead. *)
   let run_arrival ?(recovered = false) (a : Sync_state.arrival) =
     let parked = Hashtbl.create 2 and diverted = ref [] in
-    let placed = placements a.steps in
+    (* Resolving every step caches the folders this arrival has not made yet
+       as absent, which the steps that make them do not undo. *)
+    let placed () =
+      let paths = placements a.steps in
+      forget_dirs ();
+      paths
+    in
     let ops =
       List.concat_map (apply_step ~recovered ~placed parked diverted) a.steps
     in

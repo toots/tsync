@@ -73,7 +73,8 @@ finding numbers to [the 2026-10-01 review](../review/2026-10-01-rewrite.md).
   filesystem under `at`: every `Fs` call below it goes to the backend, and a call that needs a real
   descriptor raises `Invalid_argument`. `tests/support/mock_fs` holds the in-memory one (`Mock`) and
   its profiles (`Profiles.real`, `Profiles.synthetic`); `mock_fs_test` checks them, the disk's own
-  included, and `name_matrix_test` syncs a peer with clients on each.
+  included, `name_matrix_test` syncs a peer with clients on each, and `name_concurrent_test` has two
+  machines change conflated names at once.
 
 ## T.3 The store contract
 

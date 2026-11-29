@@ -206,7 +206,8 @@ let check_handle t rel = check_handle_at t rel (path t rel)
 (* Without [durable], a new directory waits for the caller's syncfs where that
    is a barrier. *)
 (* [id]: the leaf is that folder, whose marker may still record the name a
-   move took it from. *)
+   move took it from; any folder its reverse entry puts here is too, as
+   {!locate} takes it. *)
 let make_dirs ?(durable = true) ?id t rel =
   let durable = durable || not Fs.syncfs_is_barrier in
   let rec go ?id rel =
@@ -218,7 +219,10 @@ let make_dirs ?(durable = true) ?id t rel =
             match recorded p st with
               | Some held
                 when held <> Names.leaf_of rel
-                     && (id = None || folder_id_at p <> id) ->
+                     && (id = None || folder_id_at p <> id)
+                     && not
+                          (st.st_kind = S_DIR
+                          && reverse_leaf t p = Some (Names.leaf_of rel)) ->
                   clash_error rel held
               | _ ->
                   if st.st_kind <> S_DIR then
