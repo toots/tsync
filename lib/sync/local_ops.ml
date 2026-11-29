@@ -777,10 +777,12 @@ module Make (C : Engine_ctx.S) = struct
   let release = close_read
 
   (* 04 §4.7: every step idempotent; bodies go last so a reader of either
-     representation still finds its bytes. *)
+     representation still finds its bytes. An edit whose place the filesystem
+     takes for another key's name stays staged (01 §2.8). *)
   let promote_held path =
     match Staged.edit staged path with
-      | Some ({ state = Uploaded m; _ } as e) ->
+      | Some ({ state = Uploaded m; _ } as e)
+        when Mirror.clash mirror path = None ->
           (match e.content with
             | Slots slots ->
                 let cc = Cache.cc cache in
@@ -1309,7 +1311,9 @@ module Make (C : Engine_ctx.S) = struct
     let parent = Names.parent_of path in
     Names.join parent
       (Conflict.free ~client:C.client_name ~is_dir
-         ~taken:(fun leaf -> kind (Names.join parent leaf) <> `Absent)
+         ~taken:(fun leaf ->
+           let q = Names.join parent leaf in
+           kind q <> `Absent || clash_of q <> None)
          (Names.leaf_of path))
 
   (* security-model §7.3: a file handed over from another filesystem is read a

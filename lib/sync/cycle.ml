@@ -1293,12 +1293,7 @@ module Make (C : Engine_ctx.S) = struct
             List.iter
               (function
                 | `File (p, _, after) when alike_file (l_base.file p) after ->
-                    (* A name the filesystem now takes for another's keeps
-                       its edit staged rather than fail every completion. *)
-                    Option.iter
-                      (fun path ->
-                        if clash_of path = None then promote_held path)
-                      (path_of p)
+                    Option.iter promote_held (path_of p)
                 | _ -> ())
               batch;
             List.iter

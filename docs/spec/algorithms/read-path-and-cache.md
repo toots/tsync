@@ -302,8 +302,8 @@ TRANSIENT and never served. Promotion installs a group by hard link instead
      gone is skipped, and a kept file whose manifest cannot be read holds nothing (it is logged).
      When no keep marker is left, a staged-only file's included, the pass removes the keep
      record.
-  The walk reads names and keep markers, decoding a manifest only for a kept file or behind an
-  escape handle. The pass runs at the times of
+  The walk names each entry by its recorded name ([01 §2.8](../01-core.md#28-mirror-escaping-local-names-for-real-paths)), as a keep marker is keyed by it and
+  a listing may spell it otherwise (HFS+ lists NFD). The pass runs at the times of
   [04 §4.11](../04-checkout-cache.md#411-periodic-maintenance), one at a time per domain, and a
   pass asked for while one runs is folded into the next.
 - **`assemble_to`** fetches the plan whole, then reads the content through one read handle into

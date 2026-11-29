@@ -32,6 +32,9 @@
   c11: two folders in case pair, made in a folder that was there
     all: c11/Photos/  c11/Photos/a.jpg=a:a  c11/photos/  c11/photos/b.jpg=a:b
     converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
+    converged true, nothing lost true
   A failed 2 times, first: c6/report (name clash).txt: no such file [absent]
 == A ext4, B apfs
   c1: both edit one side of a case pair
@@ -66,6 +69,9 @@
     converged true, nothing lost true
   c11: two folders in case pair, made in a folder that was there
     all: c11/Photos/  c11/Photos/a.jpg=a:a  c11/photos (name clash)/  c11/photos (name clash)/b.jpg=a:b
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy 2 from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
     converged true, nothing lost true
   A failed 1 times, first: c7/report.txt: no such file [absent]
   B failed 3 times, first: c1/report.txt: the filesystem takes it for \"Report.txt\" [exists/exists]
@@ -103,6 +109,9 @@
   c11: two folders in case pair, made in a folder that was there
     all: c11/Photos/  c11/Photos/a.jpg=a:a
     converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B) (name clash).txt=seed-c
+    converged true, nothing lost true
   A failed 2 times, first: c7/report.txt: no such file [absent]
   B failed 1 times, first: c9/photos/b.jpg: no such file or folder [absent]
 == A apfs, B ntfs
@@ -138,6 +147,9 @@
     converged true, nothing lost true
   c11: two folders in case pair, made in a folder that was there
     all: c11/Photos/  c11/Photos/a.jpg=a:a
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy 2 from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
     converged true, nothing lost true
   A failed 2 times, first: c7/report.txt: no such file [absent]
   B failed 3 times, first: c1/report.txt: the filesystem takes it for \"Report.txt\" [exists/exists]
@@ -175,6 +187,9 @@
   c11: two folders in case pair, made in a folder that was there
     all: c11/Photos/  c11/Photos/a.jpg=a:a  c11/photos (name clash)/  c11/photos (name clash)/b.jpg=a:b
     converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy 2 from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
+    converged true, nothing lost true
   A failed 1 times, first: c7/report.txt: no such file [absent]
   B failed 3 times, first: c1/report.txt: the filesystem takes it for \"Report.txt\" [exists/exists]
 == A latin1, B apfs
@@ -210,6 +225,9 @@
     converged true, nothing lost true
   c11: two folders in case pair, made in a folder that was there
     all: c11/Photos/  c11/Photos/a.jpg=a:a  c11/photos (name clash)/  c11/photos (name clash)/b.jpg=a:b
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy 2 from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
     converged true, nothing lost true
   A failed 1 times, first: c7/report.txt: no such file [absent]
   B failed 3 times, first: c1/report.txt: the filesystem takes it for \"Report.txt\" [exists/exists]

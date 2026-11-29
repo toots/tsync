@@ -154,6 +154,26 @@ let cases =
           write m "c11/photos/b.jpg" "a:b");
       b = (fun _ -> ());
     };
+    {
+      title =
+        "a handed-over file on a stale base, its copy's name in another case";
+      dir = "c12";
+      replaced = [];
+      seed =
+        (fun m ->
+          write m "c12/Notes.txt" "seed-N";
+          write m "c12/notes (conflicted copy from B).txt" "seed-c");
+      a = (fun _ -> ());
+      b =
+        (fun (module E : Engine.S) ->
+          (* A handed-over file is never refused, so it counts as written. *)
+          wrote := ("c12", "b:whole") :: !wrote;
+          let src = Filename.temp_file "tsync-whole" "" in
+          Out_channel.with_open_bin src (fun oc -> output_string oc "b:whole");
+          ignore
+            (E.write_whole "c12/Notes.txt" ~src ~base:"stale" ~exclusive:false
+               ()));
+    };
   ]
 
 let show t =

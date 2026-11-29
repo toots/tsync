@@ -266,7 +266,9 @@ Siblings whose presented names are equal under the volume's case mapping (ordina
 ignoring case, as NTFS compares names) form a **case group**. One member of a group is presented:
 the one the sync root already holds, else the least by bytewise order of its leaf. The others are
 **unpresented**. The choice is stable: a peer adding a name that differs only in case never
-replaces what the user has on disk.
+replaces what the user has on disk. Where the cache root conflates the group too, the owner resolves it as a
+name clash ([01 §2.8](../01-core.md#28-mirror-escaping-local-names-for-real-paths), [conflict-resolution §4.1](../algorithms/conflict-resolution.md)), and the group lasts only
+until that change lands; a cache root on a case-sensitive folder keeps it.
 
 ### 7.3 What is not presented
 

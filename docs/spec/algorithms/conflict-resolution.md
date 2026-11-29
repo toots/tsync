@@ -217,6 +217,10 @@ with the keys concerned and the three values of each.
 in $N$ as computed so far and in $L$ (staged edits included), so that moving a file aside is
 always possible as the first step of an enactment (§4.3). Once a folder is merged into another
 (§4.2), $L$ is read as re-identified: what the folder held counts under the main's folder.
+A local operation that sets its own item aside (a stale handed-over file, a take) also skips a
+name the local filesystem takes for one it holds ([01](../01-core.md) §2.8), as the copy must
+land; the merge cannot see the filesystem, so a fresh name of its that clashes is set aside again
+on enactment, by §4.1.
 
 - File `name.ext` → `name (conflicted copy from C).ext`, where the extension starts at the **last**
   `.` of the leaf; a leaf with no `.`, or whose only `.` is its first character, has no extension.
