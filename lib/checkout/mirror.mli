@@ -119,6 +119,31 @@ val whereabouts :
   | `Removed of Folder_id.t
   | `Unknown ]
 
+(** 04 §2.3 keep markers. [set_keep] marks a folder or a file; [clear_keeps]
+    removes the markers at and beneath a path, saying whether there were any;
+    [kept_above] is the nearest folder strictly above a path that keeps it;
+    [kept_files] lists the kept files at or beneath a path. *)
+val set_keep : t -> string -> unit
+
+(** The keep record (04 §2.3): absent means no keep marker exists. *)
+val keeps_recorded : t -> bool
+
+val clear_keep_record : t -> unit
+val clear_keeps : t -> string -> bool
+
+(** Whether any keep marker exists at or beneath a folder, a staged-only file's
+    included. *)
+val any_keep_marker : t -> string -> bool
+
+val kept_above : t -> string -> string option
+val is_kept : t -> string -> bool
+val kept_files : t -> string -> string list
+
+(** The paths written, or moved into, since the last call: what the keep pass
+    looks at after a change. Recording starts at the first call, which answers
+    nothing. *)
+val take_touched : t -> string list
+
 (** Re-derive the reverse entries from the markers. *)
 val rebuild_index : t -> unit
 

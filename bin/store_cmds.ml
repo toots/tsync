@@ -745,7 +745,9 @@ let cache evict fetch keep paths name verbose =
                 | (r : Tsync_protocol.Protocol.counted) ->
                     say "%s: %s %s%s" (shown rel)
                       (Narrate.count r.succeeded "file")
-                      (if evict then "online only" else "available offline")
+                      (if evict then "online only"
+                       else if keep = Some Float.infinity then "kept offline"
+                       else "available offline")
                       (if r.failed > 0 then
                          Printf.sprintf ", %d failed" r.failed
                        else "");
@@ -756,6 +758,14 @@ let cache evict fetch keep paths name verbose =
                     false
             in
             if List.for_all Fun.id (List.map one rels) then 0 else 1)
+
+let keep_duration =
+  let parse, print = Arg.(conv_parser duration, conv_printer duration) in
+  Arg.conv
+    ( (function "forever" -> Ok Float.infinity | s -> parse s),
+      fun f k ->
+        if k = Float.infinity then Format.pp_print_string f "forever"
+        else print f k )
 
 let cache_cmd =
   let evict =
@@ -773,9 +783,12 @@ let cache_cmd =
   and keep =
     Arg.(
       value
-      & opt (some duration) None
+      & opt (some keep_duration) None
       & info ["keep"] ~docv:"DUR"
-          ~doc:"With --fetch, how long the content is kept (10d by default).")
+          ~doc:
+            "With --fetch, how long the content is kept (10d by default); \
+             $(b,forever) keeps it, and files that arrive beneath it later, \
+             until it is evicted.")
   and paths =
     Arg.(
       non_empty & pos_all string []

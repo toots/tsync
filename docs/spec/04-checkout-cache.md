@@ -61,6 +61,8 @@ requires rewriting a valid existing file into another form.
   manifests/<escaped dir>/.tsync-dir           folder marker
   manifests/<escaped dir>/.tsync-name          name marker (only when the dir's leaf is escaped)
   manifests/<escaped dir>/.tsync-fid-<hex16>   file-id marker of a file entry (§2.3)
+  manifests/<escaped dir>/.tsync-keep          keep marker of the folder (§2.3)
+  manifests/<escaped dir>/.tsync-keep-<hex16>  keep marker of a file entry (§2.3)
   scratch/<escaped path>                       frontend scratch; wiped by `full_resync` ([07](07-daemon-cli.md))
   file-ids-complete                            file-id record: a backfill pass completed (§4.10)
   file-ids-index                               file-id index snapshot, only between a clean stop and the next start (§2.3)
@@ -68,6 +70,8 @@ requires rewriting a valid existing file into another form.
   chunks/<shard>/<group key>                   whole cache body
   chunks/<shard>/<group key>.partial           partial cache body
   chunks/<shard>/<group key>.pin               pin
+  chunks/<shard>/<group key>.kept              keep mark
+  keeps                                        keep record (§2.3)
   staged/manifests/<escaped path>              staged manifest
   staged/manifests/<dir>/.tsync-bad-<leaf>     set-aside staged manifest (or `.tsync-bad-<n>-<leaf>`)
   staged/chunks/<body id>                      staged group body
@@ -133,6 +137,18 @@ requires rewriting a valid existing file into another form.
   The marker is written, durably, with the entry that first occupies a path (create, merge,
   pull). An entry found without a valid marker gets a fresh one at owner start (§4.10);
   nothing on a read path writes a marker.
+- **Keep marker.** `.tsync-keep`, an empty file in a folder entry or the mirror's root, keeps the
+  folder's subtree offline; `.tsync-keep-<hex16(XXH3-64(l, 0))>`, whose body is `l`'s bytes, keeps the
+  file entry with real leaf `l` and is paired with the entry as its file-id marker is (kept on
+  replacement, moved by a rename, deleted after a removal). A file is **kept** iff it has a keep
+  marker or one of its folders has. A folder marker moves with its directory, so a keep follows
+  renames, local or arriving, and ends when its folder or file is removed. Keep markers are local:
+  they never reach a store or another client. Written durably by `keep`, removed by `unkeep`
+  (§3.4); full tree only. A staged-only file is kept by its marker as well: the marker needs only
+  the parent folder, a rename moves it, and promotion keeps it with the entry.
+- **Keep record** `keeps`, an empty file at the domain root, exists whenever a keep marker may:
+  `keep` writes it durably before its marker, and only a whole keep pass that found no keep
+  marker, a staged-only file's included, removes it. Without it there is no keep marker, and a keep pass walks nothing.
 - **Pull marker** (lazy tree only) `.tsync-pulled`, in a folder entry and in the mirror's root: the
   wall-clock time of the last completed pull of that folder, decimal epoch milliseconds. Written
   atomically after the pull's entries. Absent means never pulled. The folder's last pull is the
@@ -249,10 +265,14 @@ SHOULD accept more (the extra ones are ignored) or fewer (the missing ones mean 
   records it, and every partial body is removed at owner start (§4.10).
 - **Pin** `<group key>.pin`: an empty file whose modification time, in seconds since the epoch,
   is the pin's deadline. A pin may exist without a body.
+- **Keep mark** `<group key>.kept`: an empty file; its existence holds the group for a kept file
+  (§2.3), with no deadline. It is written and removed only by the keep pass and by `evict` of a
+  kept target ([read-path-and-cache](algorithms/read-path-and-cache.md) §4.8). A keep mark may
+  exist without a body.
 - **Other files.** Writers MUST NOT produce any other file in the cache tree besides
   temporaries. Readers SHOULD accept other files, meaning "not a whole body": a file with another
   suffix, and a body `<group key>` that has any companion `<group key>.<suffix>` other than
-  `.pin`. At owner start the owner removes them, a body before its companions (§4.10).
+  `.pin` and `.kept`. At owner start the owner removes them, a body before its companions (§4.10).
 
 ### 2.8 Upload records and local intents
 
@@ -400,9 +420,11 @@ also the **read stream id** of sequential detection
 | `rename(src, dst, exclusive)` | §4.5 | durable; UNPREPARED for folders whose parent has no id |
 | `symlink(key, target, exclusive)` | §4.5; REFUSED unless the domain's symlink policy keeps links; with `exclusive`, EXISTS if the key exists | durable |
 | `retain(key)`, `release(retention)` | §3.3 | — |
-| `evict(key)` | removes every cache body of the key's mirror entry and their pins; never touches staged content or the mirror entry | visible; reference-blind: a body another file shares goes too and is refetched on demand |
+| `evict(key)` | removes every cache body of the key's mirror entry and their pins, except groups with a keep mark; never touches staged content or the mirror entry | visible; reference-blind: a body another file shares goes too and is refetched on demand |
 | `pin(key, keep)` ("make available offline") | [read-path-and-cache](algorithms/read-path-and-cache.md) §4.8 | durable; *network* |
 | `unpin(key)` | removes the pins of the key's groups | visible; reference-blind, like `evict` |
+| `keep(key)` ("always keep offline") | under the keep lock, durably writes the keep record and the key's keep marker (§2.3) and the keep marks of the kept files at and beneath the key; then fetches them whole ([read-path-and-cache](algorithms/read-path-and-cache.md) §4.8) | durable; *network*; full tree only, REFUSED on a lazy tree |
+| `unkeep(key)` | without a keep record, nothing. Else, under the keep lock, removes the keep markers at and beneath the key and, when it removed any, the keep marks no remaining kept file uses (step 2 of the keep pass), so content another kept file shares stays held | visible |
 | `assemble_to(key, dst)` | the whole content into `dst` through one read handle, then `dst`'s mtime set to the content's mtime. `dst` MUST NOT exist: it is created exclusively, without following links, mode 0600 ([security-model](algorithms/security-model.md) §7.3) | *network*; EXISTS if `dst` exists |
 | `fetch_range(key, dst, off, len)` | the bytes `[off, off+len)` into a new file `dst` (created as for `assemble_to`) at the same offsets, with a hole before them; the file ends where the bytes end (short at end of content; a range wholly past the end yields an empty file). Staged edits and holes are served from staged state; only the chunks covering the range are fetched | *network* |
 | `revert(key, version)` | §4.6 | durable; *network*; ABSENT if no such version |
@@ -460,8 +482,9 @@ What a pull does, and what a push requires of the folders held, is
   0644. Owner and group are the owner process's; ctime equals mtime.
 - **availability** of a file:
   - `cached` if a staged edit exists;
-  - else, over the mirror entry's groups: `pinned` if every group has a whole body and a
-    live pin (deadline ≥ now), reporting the earliest deadline; `cached` if every group has a
+  - else, over the mirror entry's groups: `pinned(forever)` if every group has a whole body
+    and a keep mark; `pinned` if every group has a whole body and a live pin (deadline ≥ now)
+    or a keep mark, reporting the earliest deadline; `cached` if every group has a
     whole body; otherwise `online-only` (a partly cached file is online-only);
   - an undecodable entry is `online-only`.
   Availability is computed from files the owner replaces atomically, so a non-owner MAY compute
@@ -717,7 +740,7 @@ brings the checkout to a consistent state:
 
 1. Remove temporary files in the domain's local areas whose owning process is not alive
    ([01](01-core.md) §2.9).
-2. Remove every cache file that is not a whole body or a pin (§2.7), each body before its
+2. Remove every cache file that is not a whole body, a pin or a keep mark (§2.7), each body before its
    companions.
 3. Read every file of the staged manifest tree. Rename each one that does not decode and whose
    name is not already a set-aside name to its set-aside name (§2.5); report every
@@ -764,6 +787,7 @@ not stop the others.
 | Export-record sweep | daily | [05](05-ops-config.md) |
 | Removed-id records | daily, the retention rule of §4.9 | this file |
 | Temporary files | daily, §4.10 step 1 | [01](01-core.md) §2.9 |
+| Keep pass | over every kept file at the first housekeeping pass after owner start and daily; over the keys a merge, promotion or rename changed, at the next housekeeping pass (`HOUSEKEEPING_INTERVAL`) | [read-path-and-cache](algorithms/read-path-and-cache.md) §4.8 |
 
 ---
 

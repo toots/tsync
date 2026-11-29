@@ -1,0 +1,12 @@
+== restore forever
+restore notes forever        {"ok":true,"restored":2,"failed":0}
+notes/a.txt                  availability=pinned pinnedUntil=false
+other.txt                    availability=online-only pinnedUntil=false
+== evict under a kept folder
+evict notes/a.txt            {"ok":false,"error":"notes/a.txt is kept offline with notes; make that folder online only"}
+notes/a.txt                  availability=pinned pinnedUntil=false
+== evict the kept folder
+evict notes                  {"ok":true,"evicted":2,"failed":0}
+notes/a.txt                  availability=online-only pinnedUntil=false
+evict notes/a.txt again      {"ok":true,"evicted":1,"failed":0}
+exit status 0

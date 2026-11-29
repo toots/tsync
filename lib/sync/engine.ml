@@ -185,6 +185,147 @@ module Make (C : Engine_ctx.S) = struct
     sweep_local_temps ();
     Mirror.sweep_removed_records mirror ~older_than:feed_retention
 
+  (* read-path §4.8: what decides which groups are kept, never a fetch. *)
+  let keep_lock = Rt.Fmutex.create ()
+  let kept_above path = Mirror.kept_above mirror path
+  let kept_files path = Mirror.kept_files mirror path
+
+  let kept_manifest path =
+    match resolve path with
+      | Some (Published m) -> Some m
+      | Some (Staged_edit _) -> base_of path
+      | None -> None
+
+  let keep_offline path =
+    Rt.Fmutex.with_lock keep_lock (fun () -> Mirror.set_keep mirror path)
+
+  let hold_kept path =
+    let marked =
+      Rt.Fmutex.with_lock keep_lock (fun () ->
+          if Mirror.is_kept mirror path then (
+            let m = kept_manifest path in
+            Option.iter (Cache.mark_kept cache) m;
+            m)
+          else None)
+    in
+    Option.iter
+      (fun (m : Manifest.t) ->
+        if Cache.availability cache m = `Online_only then unless_paused ();
+        downloading path ~size:m.size (fun fetched ->
+            Cache.fetch ~fetched cache m))
+      marked
+
+  let hold_all files =
+    let failed = ref 0 in
+    List.iter
+      (fun p ->
+        try hold_kept p with
+          | (Stop.Stopping | Rt.Cancelled) as e -> raise e
+          | e ->
+              incr failed;
+              Log.debug "keep %s: %s" p (Printexc.to_string e))
+      files;
+    if !failed > 0 then
+      Log.info "%d kept files are not offline yet; the next keep pass retries"
+        !failed
+
+  (* A file whose manifest cannot be read holds nothing: one corrupt entry
+     must not stop the marks of every other file from being dropped. *)
+  let readable_kept_manifest path =
+    try kept_manifest path
+    with Fail.E _ as e ->
+      Log.info "keep %s: %s" path (Printexc.to_string e);
+      None
+
+  (* read-path §4.8 step 2, holding the keep lock: the list is taken again, so
+     a keep made during the fetches is not undone. *)
+  let drop_unkept_locked () =
+    let files = kept_files "" in
+    if files = [] && not (Mirror.any_keep_marker mirror "") then
+      Mirror.clear_keep_record mirror;
+    let kept = Hashtbl.create 1024 in
+    List.iter
+      (fun p ->
+        Option.iter
+          (fun m ->
+            List.iter
+              (fun g -> Hashtbl.replace kept g ())
+              (Cache.group_keys cache m))
+          (readable_kept_manifest p))
+      files;
+    Cache.drop_unkept_marks cache ~kept
+
+  let drop_unkept () = Rt.Fmutex.with_lock keep_lock drop_unkept_locked
+
+  (* 04 §3.4: the marks no remaining kept file uses go, as in a whole pass, so
+     content another kept file shares stays held. *)
+  let unkeep path =
+    if Mirror.keeps_recorded mirror then
+      Rt.Fmutex.with_lock keep_lock (fun () ->
+          if Mirror.clear_keeps mirror path then ignore (drop_unkept_locked ()))
+
+  let run_keep_pass request =
+    if Mirror.keeps_recorded mirror then (
+      match request with
+        | `Keys paths ->
+            hold_all (List.sort_uniq compare (List.concat_map kept_files paths))
+        | `Whole ->
+            hold_all (kept_files "");
+            let n = drop_unkept () in
+            if n > 0 then Log.info "%d cache groups are no longer kept" n)
+
+  let keep_m = Mutex.create ()
+
+  (* [`Running next]: a pass runs, and [next] is what was asked meanwhile. *)
+  let keep_state = ref `Idle
+
+  let fold_request asked request =
+    match (asked, request) with
+      | Some `Whole, _ | _, `Whole -> `Whole
+      | Some (`Keys a), `Keys b -> `Keys (a @ b)
+      | None, r -> r
+
+  let next_keep_request () =
+    Mutex.protect keep_m (fun () ->
+        match !keep_state with
+          | `Running (Some r) ->
+              keep_state := `Running None;
+              Some r
+          | `Running None | `Idle ->
+              keep_state := `Idle;
+              None)
+
+  let rec keep_loop request =
+    (match run_keep_pass request with
+      | () -> ()
+      | exception ((Stop.Stopping | Rt.Cancelled) as e) ->
+          Mutex.protect keep_m (fun () -> keep_state := `Idle);
+          raise e
+      | exception e -> Log.warn "keep pass: %s" (Printexc.to_string e));
+    Option.iter keep_loop (next_keep_request ())
+
+  (* One pass at a time per domain; what is asked meanwhile folds into the
+     next. *)
+  let ask_keep_pass request =
+    let start =
+      Mutex.protect keep_m (fun () ->
+          match !keep_state with
+            | `Idle ->
+                keep_state := `Running None;
+                true
+            | `Running asked ->
+                keep_state := `Running (Some (fold_request asked request));
+                false)
+    in
+    if start then Rt.spawn ~name:"keep pass" (fun () -> keep_loop request)
+
+  let keep_changed () =
+    match Mirror.take_touched mirror with
+      | [] -> ()
+      | paths -> ask_keep_pass (`Keys paths)
+
+  let keep_whole () = ask_keep_pass `Whole
+
   (* 04 §4.10, before anything is served. *)
   let recover () =
     let root = Mirror.root mirror in
