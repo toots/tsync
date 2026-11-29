@@ -283,8 +283,12 @@ namespace Tsync.Panel
             Draw();
         }
 
-        static UIElement Field(string label, string value) =>
-            Ui.Row(1, 12, Ui.Text(label, 14, "SubtleBrush"), Ui.Text(value, wrap: true));
+        static UIElement Field(string label, string value)
+        {
+            var row = Ui.Row(1, 12, Ui.Text(label, 14, "SubtleBrush"), Ui.Text(value, wrap: true));
+            row.ColumnDefinitions[0].SharedSizeGroup = "Label";
+            return row;
+        }
 
         void Draw()
         {
@@ -307,7 +311,9 @@ namespace Tsync.Panel
                 Draw();
             });
             button.HorizontalAlignment = HorizontalAlignment.Left;
-            body.Content = Ui.Stack(18, Ui.Section("Settings in force", Glyphs.Settings, fields.Where(f => f != null).ToArray()), button);
+            var content = Ui.Stack(18, Ui.Section("Settings in force", Glyphs.Settings, fields.Where(f => f != null).ToArray()), button);
+            Grid.SetIsSharedSizeScope(content, true);
+            body.Content = content;
         }
 
         // linux-panel §4.3: both replies as indented JSON.
