@@ -72,7 +72,7 @@ jobs:
             dbus-devel cmake extra-cmake-modules qt6-qtbase-devel \
             kf6-kcoreaddons-devel kf6-kio-devel \
             qt6-qtdeclarative-devel layer-shell-qt-devel kf6-kirigami-devel \
-            kf6-qqc2-desktop-style dbus-daemon
+            kf6-qqc2-desktop-style kf6-breeze-icons dbus-daemon
 
       - uses: actions/checkout@v4
         with:
