@@ -19,6 +19,8 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The markup compiler loads System.Web.Extensions, which needs System.Web. -->
+    <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 </Project>

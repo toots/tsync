@@ -18,16 +18,18 @@
 
 static const QString serviceName = QStringLiteral("org.tsync.Panel");
 
-// With --grab, every Qt warning is counted: a page that loads with one is a
-// page that does not work as written.
+// With --grab, a page that loads with a Qt warning does not work as written,
+// except for KIconThemes' warnings about icon themes the distribution lacks.
 static int warnings = 0;
 
 static void countWarnings(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
-    if (type != QtDebugMsg && type != QtInfoMsg) {
-        warnings++;
-        fprintf(stderr, "%s:%d: %s\n", context.file ? context.file : "", context.line, qPrintable(message));
-    }
+    const QLatin1String category(context.category ? context.category : "");
+    if (type == QtDebugMsg || type == QtInfoMsg || category == QLatin1String("kf.iconthemes"))
+        return;
+    warnings++;
+    fprintf(stderr, "%s:%d: [%s] %s\n", context.file ? context.file : "", context.line, context.category ? context.category : "",
+            qPrintable(message));
 }
 
 static QPoint parsePoint(const QString &text)

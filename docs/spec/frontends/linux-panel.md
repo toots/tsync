@@ -136,7 +136,8 @@ popup's clipboard.
 
 - **Pages render.** `tsync-panel --grab <file> [--page passwords|codes|details]` opens beside any
   running popup, renders off screen, saves the window and exits 1 if Qt printed any warning while
-  loading or drawing. With a double of the tray's view interface answering fixed replies, each
+  loading or drawing, other than KIconThemes' (`kf.iconthemes`) about icon themes the distribution
+  lacks. With a double of the tray's view interface answering fixed replies, each
   page renders without a warning, and its picture is looked at when a page changes.
   **Binding:** no warning on any page.
 - **Secrets.** No request the popup sends through `Ask` is one the tray refuses, and no reply it
