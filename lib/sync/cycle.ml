@@ -397,6 +397,16 @@ module Make (C : Engine_ctx.S) = struct
             move_file ~src:holder ~dst:aside
         | None -> [])
 
+  (* A greater name made here after the pre-pass, by a local write the folder's
+     name lock let through before the arrival took it, moves aside as the
+     pre-pass would have moved it. *)
+  let yield_held ~placed path held =
+    let holder = Names.join (Names.parent_of path) held in
+    let aside = clash_path ~placed ~is_dir:false holder in
+    Log.warn "%s: the filesystem takes it for %s; %s moved to %s" path held
+      holder aside;
+    with_keys [holder; aside] (fun () -> move_file_held ~src:holder ~dst:aside)
+
   (* An edit staged after an arrival's decision was recorded, which only a
      record completed later can meet: it is kept beside the main's value, with
      the entry it inherits from. *)
@@ -499,6 +509,9 @@ module Make (C : Engine_ctx.S) = struct
                         path held
                     in
                     yielded @ place_file path m
+                | Some held when String.compare (Names.leaf_of path) held < 0 ->
+                    yield_held ~placed:(placed ()) path held;
+                    place_file path m
                 | Some held ->
                     divert_file diverted ~placed:(placed ()) p path m held
                 | None -> place_file path m))
@@ -875,7 +888,14 @@ module Make (C : Engine_ctx.S) = struct
          a.steps
       @ List.concat_map
           (function `File p, _ -> Option.to_list (path_of p) | _ -> [])
-          a.before)
+          a.before
+      @ List.filter_map
+          (function
+            | Sync_state.File (p, Some _) | Move (_, p) ->
+                Option.map names_lock (path_of p)
+            | Folder (_, Some place) -> Option.map names_lock (path_of place)
+            | _ -> None)
+          a.steps)
 
   let describe_clash (merged : Log_entry.value Algebra.merged) =
     let key : Algebra.key -> string = function
@@ -939,7 +959,7 @@ module Make (C : Engine_ctx.S) = struct
                     (match (is_dir, Mirror.folder_id mirror holder) with
                       | true, Some id ->
                           with_keys
-                            ([holder; aside]
+                            ([holder; aside; names_lock aside]
                             @ List.map fst (Staged.edits_under staged holder))
                             (fun () ->
                               note_folder id;
@@ -948,8 +968,9 @@ module Make (C : Engine_ctx.S) = struct
                                    ~is_dir:true);
                               settle_folder id)
                       | _ ->
-                          with_keys [holder; aside] (fun () ->
-                              move_file_held ~src:holder ~dst:aside));
+                          with_keys
+                            [holder; aside; names_lock aside]
+                            (fun () -> move_file_held ~src:holder ~dst:aside));
                     true
                 | _ -> false))
       steps
@@ -1272,7 +1293,12 @@ module Make (C : Engine_ctx.S) = struct
             List.iter
               (function
                 | `File (p, _, after) when alike_file (l_base.file p) after ->
-                    Option.iter promote_held (path_of p)
+                    (* A name the filesystem now takes for another's keeps
+                       its edit staged rather than fail every completion. *)
+                    Option.iter
+                      (fun path ->
+                        if clash_of path = None then promote_held path)
+                      (path_of p)
                 | _ -> ())
               batch;
             List.iter

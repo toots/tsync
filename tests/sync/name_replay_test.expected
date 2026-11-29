@@ -1,0 +1,9 @@
+== the Mac sets the arriving folder aside
+  seed: r/Photos/  r/Photos/a.jpg  r/photos (name clash)/  r/photos (name clash)/b.jpg
+  mac: r/Photos/  r/Photos/a.jpg  r/photos (name clash)/  r/photos (name clash)/b.jpg
+== the Mac restarts and completes the record
+  mac: r/Photos/  r/Photos/a.jpg  r/photos (name clash)/  r/photos (name clash)/b.jpg
+== after a cycle
+  seed: r/Photos/  r/Photos/a.jpg  r/photos (name clash)/  r/photos (name clash)/b.jpg
+  mac: r/Photos/  r/Photos/a.jpg  r/photos (name clash)/  r/photos (name clash)/b.jpg
+  the folder kept its clash name: true

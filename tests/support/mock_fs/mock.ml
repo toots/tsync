@@ -133,6 +133,10 @@ let rename t ~at ~noreplace a b =
           | File _, Dir _ -> fail Unix.EISDIR "rename" b
           | Dir _, File _ -> fail Unix.ENOTDIR "rename" b)
 
+(* Called with a rename's destination before it is done, outside the
+   filesystem's lock, so a test can hold the rename there. *)
+let before_rename : (string -> unit) ref = ref ignore
+
 let backend t ~at : Fs.backend =
   let locked f = Mutex.protect t.m f in
   {
@@ -149,9 +153,14 @@ let backend t ~at : Fs.backend =
         locked (fun () ->
             let e, dir, leaf = parent t ~at "open" p in
             insert t ~dir "open" p e leaf (mk (File data))));
-    rename = (fun a b -> locked (fun () -> rename t ~at ~noreplace:false a b));
+    rename =
+      (fun a b ->
+        !before_rename b;
+        locked (fun () -> rename t ~at ~noreplace:false a b));
     rename_noreplace =
-      (fun a b -> locked (fun () -> rename t ~at ~noreplace:true a b));
+      (fun a b ->
+        !before_rename b;
+        locked (fun () -> rename t ~at ~noreplace:true a b));
     link =
       (fun a b ->
         locked (fun () ->

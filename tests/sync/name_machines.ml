@@ -19,12 +19,15 @@ let knowledge =
 
 let failed : (string, string list) Hashtbl.t = Hashtbl.create 8
 
-let client ~store_dir ~under (profile : Mock.profile) name : (module Engine.S) =
+(* Without [fresh], a restart: the machine keeps the filesystems it had. *)
+let client ?(fresh = true) ~store_dir ~under (profile : Mock.profile) name :
+    (module Engine.S) =
   let base = Filename.concat under name in
   let cache_root = Filename.concat base "cache" in
   let domain = Filename.concat cache_root (Domain_name.to_string d) in
-  Mock.mount profile ~at:(Filename.concat domain "manifests");
-  Mock.mount profile ~at:(Filename.concat domain "staged/manifests");
+  if fresh then (
+    Mock.mount profile ~at:(Filename.concat domain "manifests");
+    Mock.mount profile ~at:(Filename.concat domain "staged/manifests"));
   let data_dir = Filename.concat base "data" in
   let store = Local.create ~name:"main" store_dir in
   let composite =

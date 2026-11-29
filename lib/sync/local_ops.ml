@@ -177,6 +177,11 @@ module Make (C : Engine_ctx.S) = struct
       (List.sort_uniq compare paths)
       f ()
 
+  (* 01 §2.8: two names the filesystem takes for one have two key locks, so
+     whatever makes a name also takes its folder's [names_lock]. No path ends
+     in "/", so it is no key's lock. *)
+  let names_lock path = Names.parent_of path ^ "/"
+  let with_new_name path f = with_keys [path; names_lock path] f
   let generation = Keyed_locks.generation klocks
   let bump = Keyed_locks.bump klocks
   let meta_holder = Atomic.make None
@@ -1112,9 +1117,27 @@ module Make (C : Engine_ctx.S) = struct
   let refuse_clash ?moving_from path =
     Option.iter (Names.name_clash path) (clash_of ?moving_from path)
 
+  (* A write with nothing to extend makes the file, as a handle whose file was
+     moved away does. The folder's lock sorts before the key's, so a write that
+     finds it makes the file only once it holds the key starts again with both. *)
+  let makes path =
+    Staged.edit staged path = None && Mirror.kind mirror path = `Absent
+
+  let rec with_write_lock path f =
+    if makes path then
+      with_new_name path (fun () ->
+          refuse_clash path;
+          f ())
+    else (
+      match
+        with_key path (fun () -> if makes path then None else Some (f ()))
+      with
+        | Some v -> v
+        | None -> with_write_lock path f)
+
   let write path ~off data =
     check_writable ();
-    with_key path (fun () ->
+    with_write_lock path (fun () ->
         changing ~durable:false path @@ fun () ->
         let before = Staged.edit staged path in
         let e0 = staged_for path in
@@ -1161,7 +1184,7 @@ module Make (C : Engine_ctx.S) = struct
 
   let truncate path size =
     check_writable ();
-    with_key path (fun () ->
+    with_write_lock path (fun () ->
         changing ~durable:false path @@ fun () ->
         let before = Staged.edit staged path in
         let e = staged_for path in
@@ -1222,7 +1245,7 @@ module Make (C : Engine_ctx.S) = struct
 
   let create path ~exclusive =
     check_writable ();
-    with_key path (fun () ->
+    with_new_name path (fun () ->
         if exclusive && exists path then
           Fail.raise_ Fail.Exists "%s exists" path;
         if Mirror.kind mirror path = `Dir then
@@ -1387,7 +1410,7 @@ module Make (C : Engine_ctx.S) = struct
       match base with Some b -> content_id path <> Some b | None -> false
     in
     let path = if stale then aside_name path ~is_dir:false else path in
-    with_key path (fun () ->
+    with_new_name path (fun () ->
         if Mirror.kind mirror path = `Dir then
           Fail.raise_ Fail.Exists "%s is a folder" path;
         refuse_clash path;

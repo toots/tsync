@@ -266,6 +266,11 @@ is at most `NAME_MAX_LOCAL` bytes, does not have the sentinel (§2.6), and conta
     merge keeps the bytewise least name and sets the others aside under a name every client
     computes alike ([conflict-resolution](algorithms/conflict-resolution.md) §4.1). The entry a change itself moves away does not count: a move between two names the
     filesystem conflates (a case-only rename) is done in place.
+  - Two names the filesystem takes for one have different key locks, so anything that makes a
+    name (a create, a write that makes its file, an arrival's placement, a clash move) MUST also
+    hold the lock on the names of its folder; otherwise two names can each pass their clash check
+    and land on one entry. A published edit whose place now holds another key's name stays staged
+    when its push completes, instead of failing every completion.
 - The escape handle is a 64-bit hash, so two distinct unstorable leaves in one folder can map
   to one handle. A writer that finds the handle already taken by a different real name MUST
   refuse the second item locally as EXISTS rather than overwrite the first; the conflict policy
