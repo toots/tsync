@@ -55,6 +55,7 @@ A command acts on one domain: paths naming two, or one that differs from `--doma
 | Command | Does |
 |---|---|
 | `tsync cache --fetch [--keep DUR] PATH…` | Make files or folders available offline |
+| `tsync cache --fetch --keep forever PATH…` | Keep them offline until evicted, new and changed files included |
 | `tsync cache --evict PATH…` | Make them online only |
 | `tsync import DIR [--only GLOB] [--exclude GLOB] [--force-rehash]` | Upload a directory into the domain |
 | `tsync import --map FILE [DIR] [--force-rehash]` | Upload the files a map lists, each at its own domain path: one `LOCAL_PATH<TAB>DOMAIN_PATH[<TAB>MTIME_NS<TAB>CREATED_NS]` per line, relative local paths from DIR |

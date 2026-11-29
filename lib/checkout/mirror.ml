@@ -9,6 +9,10 @@ type t = {
   by_fid : fid_index ref;
   by_fid_m : Mutex.t;
   folders_moved : int Atomic.t;  (** folders moved or removed *)
+  mutable touched : (string, unit) Hashtbl.t option;
+      (** paths written or moved into since the last {!take_touched}; [None]
+          until a first call, so a process that never drains keeps nothing *)
+  touched_m : Mutex.t;
 }
 
 (** File id → path (04 §2.3). *)
@@ -36,9 +40,27 @@ let create ~cache_root domain =
     by_fid = ref Unbuilt;
     by_fid_m = Mutex.create ();
     folders_moved = Atomic.make 0;
+    touched = None;
+    touched_m = Mutex.create ();
   }
 
 let folders_moved t = Atomic.get t.folders_moved
+
+let touch t rel =
+  Mutex.protect t.touched_m (fun () ->
+      Option.iter (fun h -> Hashtbl.replace h rel ()) t.touched)
+
+let take_touched t =
+  Mutex.protect t.touched_m (fun () ->
+      match t.touched with
+        | None ->
+            t.touched <- Some (Hashtbl.create 64);
+            []
+        | Some h ->
+            let l = Hashtbl.fold (fun p () acc -> p :: acc) h [] in
+            Hashtbl.reset h;
+            l)
+
 let fid_snapshot t = Filename.concat t.root "file-ids-index"
 
 let with_fid_index t f =
@@ -59,6 +81,11 @@ let name_marker = Local_name.name_marker
 
 let own_marker dir leaf =
   Filename.concat dir (".tsync-own-" ^ Xxh.hex16 (Xxh.string leaf))
+
+let keep_marker dir leaf =
+  Filename.concat dir (".tsync-keep-" ^ Xxh.hex16 (Xxh.string leaf))
+
+let folder_keep_marker dir = Filename.concat dir ".tsync-keep"
 
 (* 04 §2.3: the file-id marker of a file entry with leaf [leaf]. *)
 let fid_marker dir leaf =
@@ -252,6 +279,45 @@ let set_own t rel =
   let leaf = Names.leaf_of rel in
   write (own_marker (path t (Names.parent_of rel)) leaf) leaf
 
+let keeps_file t rel =
+  let leaf = Names.leaf_of rel in
+  Fs.read_file_opt (keep_marker (path t (Names.parent_of rel)) leaf) = Some leaf
+
+let clear_file_keep t rel =
+  let dir = path t (Names.parent_of rel) in
+  if Fs.release (keep_marker dir (Names.leaf_of rel)) then Fs.fsync_dir dir
+
+let set_file_keep t rel =
+  let leaf = Names.leaf_of rel in
+  write (keep_marker (path t (Names.parent_of rel)) leaf) leaf
+
+let rec kept_above t rel =
+  if rel = "" then None
+  else (
+    let parent = Names.parent_of rel in
+    if Fs.exists (folder_keep_marker (path t parent)) then Some parent
+    else kept_above t parent)
+
+let is_kept t rel =
+  kept_above t rel <> None
+  || (kind t rel = `Dir && Fs.exists (folder_keep_marker (path t rel)))
+  || (kind t rel <> `Dir && keeps_file t rel)
+
+let keep_record t = Filename.concat t.root "keeps"
+let keeps_recorded t = Fs.exists (keep_record t)
+let clear_keep_record t = Fs.unlink_quiet (keep_record t)
+
+(* 04 §2.3: the record goes first, so no marker exists without it; a
+   staged-only file has no entry, and its marker waits for the promotion. *)
+let set_keep t rel =
+  let kind = kind t rel in
+  if kind = `Absent && not (Fs.is_dir (path t (Names.parent_of rel))) then
+    Fail.absent "%s: no such file or folder" rel;
+  if not (keeps_recorded t) then Fs.durable_replace (keep_record t) "";
+  match kind with
+    | `Dir -> write (folder_keep_marker (path t rel)) ""
+    | `File | `Absent -> set_file_keep t rel
+
 (* The marker belongs to the entry only when it records the entry's leaf. *)
 let file_id t rel =
   let leaf = Names.leaf_of rel in
@@ -342,7 +408,8 @@ let write_entry ?(durable = true) ?moving ?(own = false) t rel (m : Manifest.t)
   if not own then clear_own t rel;
   place ~durable ?moving t rel m.body;
   ignore (ensure_file_id ~durable t rel);
-  if own then set_own t rel
+  if own then set_own t rel;
+  touch t rel
 
 let write_file ?durable ?own t rel m = write_entry ?durable ?own t rel m
 
@@ -350,6 +417,7 @@ let write_file ?durable ?own t rel m = write_entry ?durable ?own t rel m
    for (pitfall A-8.10). *)
 let remove_file t rel =
   clear_own t rel;
+  clear_file_keep t rel;
   (match locate t rel with
     | `Found p -> if Fs.release p then Fs.fsync_dir (Filename.dirname p)
     | `Absent | `Clash _ -> ());
@@ -500,7 +568,8 @@ let move_folder t ~src ~dst =
   let p = path t dst and leaf = Names.leaf_of dst in
   if Local_name.is_handle p then write (name_marker p) leaf
   else Fs.unlink_quiet (name_marker p);
-  Option.iter (fun id -> replace_folder t dst id) id
+  Option.iter (fun id -> replace_folder t dst id) id;
+  touch t dst
 
 (* The file id goes first, so the destination entry is never written under
    another id; a staged-only file has a marker and no entry. *)
@@ -518,10 +587,13 @@ let move_file t ~src ~dst =
         write_entry ~own ~moving:(Names.leaf_of src) t dst m;
         clear_own t src
     | Some m ->
-        let own = is_own t src in
+        let own = is_own t src and kept = keeps_file t src in
         write_file ~own t dst m;
+        if kept then set_file_keep t dst else clear_file_keep t dst;
         remove_file t src
     | None -> (
+        if keeps_file t src then set_file_keep t dst;
+        clear_file_keep t src;
         match Fs.lstat_opt (path t src) with
           | Some _ -> rename_into t ~src ~dst
           | None -> ()));
@@ -566,6 +638,64 @@ let names t rel =
               None
             else real_name t dir local)
           locals
+
+let is_keep_marker local =
+  local = ".tsync-keep" || String.starts_with ~prefix:".tsync-keep-" local
+
+(* Whether it removed any marker. *)
+let rec clear_keeps t rel =
+  match kind t rel with
+    | `File | `Absent ->
+        let had = keeps_file t rel in
+        clear_file_keep t rel;
+        had
+    | `Dir ->
+        let dir = path t rel in
+        let markers =
+          List.filter is_keep_marker
+            (Option.value ~default:[] (Fs.readdir_opt dir))
+        in
+        List.iter (fun n -> Fs.unlink_quiet (Filename.concat dir n)) markers;
+        if markers <> [] then Fs.fsync_dir dir;
+        List.fold_left
+          (fun removed name ->
+            let p = Names.join rel name in
+            (kind t p = `Dir && clear_keeps t p) || removed)
+          (markers <> []) (names t rel)
+
+(* A staged-only file's marker counts: it has no entry for {!kept_files}. *)
+let rec any_keep_marker t rel =
+  let locals = Option.value ~default:[] (Fs.readdir_opt (path t rel)) in
+  List.exists is_keep_marker locals
+  || List.exists
+       (fun name ->
+         let p = Names.join rel name in
+         kind t p = `Dir && any_keep_marker t p)
+       (names t rel)
+
+(* 04 §2.3: a folder's marker keeps every file beneath it. Only names are read,
+   and a file's marker only in a folder that holds some. *)
+let kept_files t rel =
+  let rec walk rel inherited acc =
+    let dir = path t rel in
+    let locals = Option.value ~default:[] (Fs.readdir_opt dir) in
+    let inherited = inherited || List.mem ".tsync-keep" locals in
+    let file_markers =
+      List.exists (String.starts_with ~prefix:".tsync-keep-") locals
+    in
+    List.fold_left
+      (fun acc name ->
+        let p = Names.join rel name in
+        match kind t p with
+          | `Dir -> walk p inherited acc
+          | `File when inherited || (file_markers && keeps_file t p) -> p :: acc
+          | `File | `Absent -> acc)
+      acc (names t rel)
+  in
+  match kind t rel with
+    | `Dir -> walk rel (kept_above t rel <> None) []
+    | `File -> if is_kept t rel then [rel] else []
+    | `Absent -> []
 
 let dir_times t rel =
   try Fs.times (path t rel)

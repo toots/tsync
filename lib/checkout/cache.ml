@@ -103,6 +103,8 @@ let shard_dir t gkey = Filename.concat t.dir (Names.shard gkey)
 let whole_path t gkey = Filename.concat (shard_dir t gkey) gkey
 let partial_path t gkey = whole_path t gkey ^ ".partial"
 let pin_path t gkey = whole_path t gkey ^ ".pin"
+let kept_path t gkey = whole_path t gkey ^ ".kept"
+let has_kept t gkey = Fs.exists (kept_path t gkey)
 let is_whole t gkey = Fs.exists (whole_path t gkey)
 
 (* A group's state says what its partial body holds: one with nothing to say
@@ -400,6 +402,8 @@ let live_pin t gkey ~now =
     | Some ps -> ps.st_mtime >= now
     | None -> false
 
+let held t gkey ~now = live_pin t gkey ~now || has_kept t gkey
+
 (* Holding the group's body lock. *)
 let remove_bodies t s gkey =
   Fs.unlink_quiet (whole_path t gkey);
@@ -413,14 +417,15 @@ let drop_body t gkey ~now =
   if Rt.Fmutex.is_locked s.lock then false
   else
     Rt.Fmutex.with_lock s.lock (fun () ->
-        if live_pin t gkey ~now:(max now (Unix.gettimeofday ())) then false
+        if held t gkey ~now:(max now (Unix.gettimeofday ())) then false
         else (
           remove_bodies t s gkey;
           true))
 
+(* 04 §3.4: a group another kept file holds is not the evicted file's to drop. *)
 let evict_group t gkey =
   using t gkey @@ fun s ->
-  if Rt.Fmutex.is_locked s.lock then false
+  if Rt.Fmutex.is_locked s.lock || has_kept t gkey then false
   else
     Rt.Fmutex.with_lock s.lock (fun () ->
         remove_bodies t s gkey;
@@ -433,22 +438,39 @@ let evict t (m : Manifest.t) =
 let unpin t (m : Manifest.t) =
   List.iter (fun g -> Fs.unlink_quiet (pin_path t g.gkey)) (groups ~cc:t.cc m)
 
-(* read-path §4.8: pins are durable before the fetch, so the cap cannot take a
-   group between its fetch and its pin. *)
-let pin ?(fetched = ignore) t (m : Manifest.t) ~until =
-  let gs = groups ~cc:t.cc m in
-  List.iter
-    (fun g ->
-      Fs.mkdir_p (shard_dir t g.gkey);
-      let p = pin_path t g.gkey in
-      if not (Fs.exists p) then Fs.durable_replace p "";
-      Unix.utimes p until until)
-    gs;
+let fetch ?(fetched = ignore) t (m : Manifest.t) =
   List.iter
     (fun g ->
       ensure_whole t g;
       fetched g.gsize)
-    gs
+    (groups ~cc:t.cc m)
+
+(* read-path §4.8: pins are durable before the fetch, so the cap cannot take a
+   group between its fetch and its pin; a later deadline is never lowered. *)
+let pin ?fetched t (m : Manifest.t) ~until =
+  List.iter
+    (fun g ->
+      Fs.mkdir_p (shard_dir t g.gkey);
+      let p = pin_path t g.gkey in
+      match Fs.stat_opt p with
+        | Some st when st.st_mtime >= until -> ()
+        | Some _ -> Unix.utimes p until until
+        | None ->
+            Fs.durable_replace p "";
+            Unix.utimes p until until)
+    (groups ~cc:t.cc m);
+  fetch ?fetched t m
+
+let mark_kept t (m : Manifest.t) =
+  List.iter
+    (fun g ->
+      Fs.mkdir_p (shard_dir t g.gkey);
+      let p = kept_path t g.gkey in
+      if not (Fs.exists p) then Fs.durable_replace p "")
+    (groups ~cc:t.cc m)
+
+let unmark_kept t (m : Manifest.t) =
+  List.iter (fun g -> Fs.unlink_quiet (kept_path t g.gkey)) (groups ~cc:t.cc m)
 
 let availability t (m : Manifest.t) =
   let gs = groups ~cc:t.cc m in
@@ -459,9 +481,11 @@ let availability t (m : Manifest.t) =
     let pins =
       List.map
         (fun g ->
-          match Fs.stat_opt (pin_path t g.gkey) with
-            | Some st when st.st_mtime >= now -> Some st.st_mtime
-            | _ -> None)
+          if has_kept t g.gkey then Some Float.infinity
+          else (
+            match Fs.stat_opt (pin_path t g.gkey) with
+              | Some st when st.st_mtime >= now -> Some st.st_mtime
+              | _ -> None))
         gs
     in
     if List.for_all Option.is_some pins then
@@ -524,17 +548,19 @@ let sweep_at_start t =
           if
             List.exists
               (fun n ->
-                String.starts_with ~prefix:(b ^ ".") n && n <> b ^ ".pin")
+                String.starts_with ~prefix:(b ^ ".") n
+                && n <> b ^ ".pin"
+                && n <> b ^ ".kept")
               names
           then Fs.unlink_quiet (Filename.concat dir b))
         bodies;
       List.iter
         (fun n ->
-          let keep =
-            is_group_key n
-            || String.ends_with ~suffix:".pin" n
-               && is_group_key (Filename.chop_suffix n ".pin")
+          let companion suffix =
+            String.ends_with ~suffix n
+            && is_group_key (Filename.chop_suffix n suffix)
           in
+          let keep = is_group_key n || companion ".pin" || companion ".kept" in
           if not keep then Fs.rm_rf (Filename.concat dir n))
         (Fs.readdir dir))
     (Fs.readdir t.dir)
@@ -555,6 +581,7 @@ let enforce_cap t =
             match Fs.stat_opt p with
               | Some st when st.st_mtime < now -> Fs.unlink_quiet p
               | _ -> ())
+          else if String.ends_with ~suffix:".kept" n then ()
           else (
             match Fs.lstat_opt p with
               | Some st when st.st_kind = S_REG ->
@@ -564,10 +591,10 @@ let enforce_cap t =
                     else n
                   in
                   let bytes = Int64.to_int st.st_size in
-                  let live_pin = live_pin t gkey ~now in
+                  let held = held t gkey ~now in
                   total := !total + bytes;
                   incr count;
-                  if live_pin then pinned := !pinned + bytes
+                  if held then pinned := !pinned + bytes
                   else bodies := (st.st_mtime, gkey, bytes) :: !bodies
               | _ -> ()))
         (Fs.readdir dir))
@@ -586,6 +613,27 @@ let enforce_cap t =
   let counts = { bytes = !total; pinned = !pinned; bodies = !count } in
   Atomic.set t.last (Some counts);
   counts
+
+let default_pin_keep = 10. *. 86400.
+let group_keys t m = List.map (fun g -> g.gkey) (groups ~cc:t.cc m)
+
+(* read-path §4.8, keep pass step 2: only a whole pass knows [kept] in full. *)
+let drop_unkept_marks t ~kept =
+  let dropped = ref 0 in
+  List.iter
+    (fun shard ->
+      let dir = Filename.concat t.dir shard in
+      List.iter
+        (fun n ->
+          if
+            String.ends_with ~suffix:".kept" n
+            && not (Hashtbl.mem kept (Filename.chop_suffix n ".kept"))
+          then (
+            Fs.unlink_quiet (Filename.concat dir n);
+            incr dropped))
+        (Fs.readdir dir))
+    (Fs.readdir t.dir);
+  !dropped
 
 let last_counts t = Atomic.get t.last
 let cap t = t.cap

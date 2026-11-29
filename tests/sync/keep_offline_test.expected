@@ -1,0 +1,32 @@
+  keep record before any keep: false
+== keeping a folder pins what it holds
+  B notes/a.txt      pinned forever
+  B other.txt        online-only
+  B long.txt         pinned for a while
+== identical content elsewhere neither lowers nor drops it
+  B notes/a.txt      pinned forever
+  B copy.txt         pinned forever
+== a staged file can be kept
+  B solo.txt         pinned forever
+== a file arriving beneath it, and a remote edit, are kept too
+  B notes/a.txt      pinned forever
+  B notes/new.txt    pinned forever
+== the keep follows a remote rename
+  B papers/a.txt     pinned forever
+  B papers/later.txt pinned forever
+  kept above papers/later.txt: papers
+== unkeeping releases the files; a whole pass finds nothing kept
+  B papers/a.txt     cached
+  B papers/later.txt cached
+  B long.txt         pinned for a while
+  kept files left: 0
+  keep record: false
+== a staged file kept before a whole pass, then renamed
+  keep record after the pass: true
+  B final.txt        pinned forever
+  draft.txt still kept: false
+== unkeeping one of two kept files that share content
+  B x/one.txt        pinned forever
+  B two.txt          pinned forever
+== an evict made while a pass runs is not undone by it
+  files held after the pass: 0

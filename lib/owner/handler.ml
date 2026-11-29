@@ -34,7 +34,6 @@ type t = {
   formats : Format_merge.t;
 }
 
-let default_pin_keep = 10. *. 86400.
 let page_limit = 1000
 let feed_limit = 512
 let event_ids = Atomic.make 0
@@ -1218,11 +1217,39 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
           | None -> Inactive)
     | Evict item ->
         let path = target t item in
+        (* 08 §3.4: the next keep pass would fetch it back. *)
+        (match E.kept_above path with
+          | Some "" ->
+              invalid
+                "%s is kept offline with the whole domain; make the domain \
+                 online only"
+                path
+          | Some k ->
+              invalid "%s is kept offline with %s; make that folder online only"
+                path k
+          | None -> ());
+        E.unkeep path;
         let succeeded, failed = each_file t path E.evict in
         state_changed t path;
         { Protocol.succeeded; failed }
+    | Restore { item; keep = Some k } when k = Float.infinity ->
+        if t.pulls <> None then
+          invalid "this device cannot keep files offline forever";
+        let path = target t item in
+        E.keep_offline path;
+        (* A staged-only file is kept once it is uploaded; it is counted now. *)
+        let files =
+          match E.kept_files path with [] -> [path] | files -> files
+        in
+        let succeeded, failed =
+          each_item (List.map (fun p -> `File p) files) E.hold_kept
+        in
+        state_changed t path;
+        { Protocol.succeeded; failed }
     | Restore r ->
-        let keep = Option.value ~default:default_pin_keep r.keep in
+        let keep =
+          Option.value ~default:Tsync_checkout.Cache.default_pin_keep r.keep
+        in
         let path = target t r.item in
         let succeeded, failed =
           match t.pulls with

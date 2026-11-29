@@ -118,7 +118,11 @@ let rec follow_pin t path (st : Cf.state) =
       | `Unpinned, false -> (
           Cf.dehydrate path;
           match Identity.decode st.identity with
-            | Some id -> ignore (call t (Evict (Ref id.ref_)))
+            | Some id -> (
+                (* 08 §3.4: a file a kept folder holds stays in the chunk cache. *)
+                try ignore (call t (Evict (Ref id.ref_)))
+                with Fail.E e when e.kind = Invalid ->
+                  Log.info "cloud_files: %s stays cached: %s" path e.reason)
             | None -> ())
       | _ -> ())
 
