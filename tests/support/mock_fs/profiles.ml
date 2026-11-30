@@ -39,8 +39,8 @@ let id x = x
 let plain ~dir:_ x = x
 
 let profile ?(slot = plain) ?(store = id) ?(list = id)
-    ?(refuse = fun ~dir:_ _ -> None) name =
-  { name; slot; store; refuse; list }
+    ?(refuse = fun ~dir:_ _ -> None) ?(rename_excl = true) name =
+  { name; slot; store; refuse; list; rename_excl }
 
 let ext4 = profile "ext4" ~refuse:(fun ~dir:_ n -> bytes_over 255 n)
 
@@ -165,8 +165,15 @@ let remap_colon =
 let lists_latin1 =
   profile "lists-latin1" ~slot:(fun ~dir:_ n -> to_latin1 n) ~list:to_latin1
 
+(* NFS, CIFS and some FUSE filesystems have no rename that refuses to
+   replace. *)
+let no_rename_excl =
+  profile "no-rename-excl" ~rename_excl:false ~refuse:(fun ~dir:_ n ->
+      bytes_over 255 n)
+
 let synthetic =
   [
+    no_rename_excl;
     vowels;
     short;
     one_slot;

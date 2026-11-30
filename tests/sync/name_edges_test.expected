@@ -1,0 +1,17 @@
+== a file and a folder in one arrival
+  seed: f/Report=file  f/report (name clash)/=  f/report (name clash)/a.txt=a
+  mac: f/Report=file  f/report (name clash)/=  f/report (name clash)/a.txt=a
+  seed: g/Report/=  g/Report/b.txt=b  g/report (name clash)=file
+  mac: g/Report/=  g/Report/b.txt=b  g/report (name clash)=file
+== a kept file renamed in another case
+  Notes.txt kept: true, notes.txt kept: false
+== a rename and a create onto conflated names at once
+  the create finished while the rename was held: false
+  seed: c/report.txt=a
+  mac: c/report.txt=a
+  create failed 1 times, first: c/Report.txt: the filesystem takes it for \"report.txt\" [exists/exists]
+== staged edits after a folder move stopped before its marker
+  staged: B/x.txt
+== a folder move whose rename fails
+  the rename failed: true
+  the folder's id resolves to P

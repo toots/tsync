@@ -127,17 +127,7 @@ let folder_id_at p =
 
 (* The leaf the reverse entry gives folder [id], which a move writes before it
    renames the directory. *)
-let reverse_leaf t p =
-  Option.bind (folder_id_at p) (fun id ->
-      Option.bind
-        (Fs.read_file_opt (Filename.concat t.folders (Folder_id.to_string id)))
-        (fun b ->
-          match Yojson.Safe.from_string b with
-            | `Assoc f -> (
-                match List.assoc_opt "name" f with
-                  | Some (`String n) -> Some n
-                  | _ -> None)
-            | _ | (exception _) -> None))
+let reverse_leaf t p = Local_name.reverse_leaf ~folders:t.folders p
 
 (* 01 §2.8: every component is checked against its record, so a name the
    filesystem takes for another's is absent. A folder whose marker still names
@@ -231,10 +221,11 @@ let check_handle_at t rel p =
 let check_handle t rel = check_handle_at t rel (path t rel)
 
 (* Without [durable], a new directory waits for the caller's syncfs where that
-   is a barrier. *)
-(* [id]: the leaf is that folder, whose marker may still record the name a
-   move took it from; any folder its reverse entry puts here is too, as
-   {!locate} takes it. *)
+   is a barrier.
+
+   [id]: the leaf is that folder, whose marker may still record the name a move
+   took it from; any folder its reverse entry puts here is too, as {!locate}
+   takes it. *)
 let make_dirs ?(durable = true) ?id t rel =
   let durable = durable || not Fs.syncfs_is_barrier in
   let rec go ?id rel =
@@ -561,7 +552,11 @@ let move_folder t ~src ~dst =
       write_removed t dst id;
       write_reverse t dst id)
     id;
-  rename_into t ~src ~dst;
+  (try rename_into t ~src ~dst
+   with e ->
+     let bt = Printexc.get_raw_backtrace () in
+     Option.iter (write_reverse t src) id;
+     Printexc.raise_with_backtrace e bt);
   move_fid_subtree t ~src ~dst:(Some dst);
   Fs.fsync_dir (Filename.dirname (path t src));
   Fs.fsync_dir (Filename.dirname (path t dst));
@@ -582,10 +577,13 @@ let move_file t ~src ~dst =
   (match manifest t src with
     | Some m when Fs.same_entry (path t src) (path t dst) ->
         (* A case-only rename: the entry is renamed in place. *)
-        let own = is_own t src in
+        let own = is_own t src and kept = keeps_file t src in
         Fs.rename (path t src) (path t dst);
         write_entry ~own ~moving:(Names.leaf_of src) t dst m;
-        clear_own t src
+        clear_own t src;
+        if kept then (
+          set_file_keep t dst;
+          clear_file_keep t src)
     | Some m ->
         let own = is_own t src and kept = keeps_file t src in
         write_file ~own t dst m;

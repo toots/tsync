@@ -516,3 +516,26 @@
  (alias runtest)
  (action
   (diff keep_offline_test.expected keep_offline_test.output)))
+
+(executable
+ (name name_edges_test)
+ (modules name_edges_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  name_edges_test.output
+  (run ./name_edges_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff name_edges_test.expected name_edges_test.output)))

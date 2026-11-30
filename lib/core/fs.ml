@@ -129,8 +129,33 @@ let sys_mkdir p perm =
 let sys_rename = both ~op:"rename" ~sys:unix_rename ~mock:(fun b -> b.rename)
 let sys_link = both ~op:"link" ~sys:Unix.link ~mock:(fun b -> b.link)
 
-let sys_rename_noreplace =
-  both ~op:"rename" ~sys:rename_noreplace_ ~mock:(fun b -> b.rename_noreplace)
+let rename_if_absent a b =
+  match lstat_opt b with
+    | Some _ -> raise (Unix.Unix_error (Unix.EEXIST, "rename", b))
+    | None -> sys_rename a b
+
+(* NFS, CIFS and some FUSE filesystems refuse a no-replace rename as an
+   invalid or unsupported call: a file is linked then, which never replaces.
+   ponytail: a directory, or a file on a filesystem without links, is renamed
+   after a check that races other writers, which tsync's key locks exclude. *)
+let sys_rename_noreplace a b =
+  try
+    both ~op:"rename" ~sys:rename_noreplace_
+      ~mock:(fun b -> b.rename_noreplace)
+      a b
+  with
+  | Unix.Unix_error
+      ((Unix.EINVAL | Unix.ENOSYS | Unix.EOPNOTSUPP | Unix.EUNKNOWNERR _), _, _)
+  -> (
+    match lstat_opt a with
+      | Some { st_kind = S_DIR; _ } -> rename_if_absent a b
+      | _ -> (
+          match sys_link a b with
+            | () -> sys_unlink a
+            | exception
+                Unix.Unix_error
+                  ((Unix.EPERM | Unix.EOPNOTSUPP | Unix.EMLINK), _, _) ->
+                rename_if_absent a b))
 
 let exists p = stat_opt p <> None
 

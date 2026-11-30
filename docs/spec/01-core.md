@@ -260,7 +260,9 @@ is at most `NAME_MAX_LOCAL` bytes, does not have the sentinel (§2.6), and conta
     treated as free nor as a clash. A listing names each entry by its recorded name too.
   - A write never replaces an entry it did not look at. A new entry is linked into place with a
     no-replace rename or an exclusive create; a refusal is then checked against the recorded name
-    of the entry the filesystem reached. The same name is an ordinary replacement. A different
+    of the entry the filesystem reached. A filesystem with no no-replace rename (NFS, CIFS, some
+    FUSE ones), which refuses the call as invalid or unsupported, links a file instead, and renames
+    a directory after checking its place is free. The same name is an ordinary replacement. A different
     name is a **name clash**: the filesystem holds another key's entry at that place.
   - A name clash is handled by the conflict rules: a local operation is refused as EXISTS, and a
     merge keeps the bytewise least name and sets the others aside under a name every client

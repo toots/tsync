@@ -161,6 +161,7 @@ type t = {
   chunks : string;
   whole : string;
   mirror_manifests : string;
+  mirror_folders : string;
 }
 
 let create ~cache_root domain =
@@ -179,6 +180,10 @@ let create ~cache_root domain =
            (Filename.concat cache_root (Domain_name.to_string domain))
            "manifests")
         "";
+    mirror_folders =
+      Filename.concat
+        (Filename.concat cache_root (Domain_name.to_string domain))
+        "folders";
   }
 
 let manifest_path t rel = Local_name.path t.manifests rel
@@ -186,9 +191,10 @@ let body_path t id = Filename.concat t.chunks id
 let whole_path t id = Filename.concat t.whole id
 
 (* Staged manifests mirror the tree, so a path with edits beneath it is a
-   directory here: that path itself has no edit. *)
-(* 01 §2.8: an edit another name records, which the filesystem takes this
-   name for, is not this name's. *)
+   directory here: that path itself has no edit.
+
+   01 §2.8: an edit another name records, which the filesystem takes this name
+   for, is not this name's. *)
 let read t rel =
   let p = manifest_path t rel in
   if Fs.is_dir p then `Absent
@@ -265,13 +271,19 @@ let fold t f acc =
                     (String.length t.manifests + 1)
                     (String.length p - String.length t.manifests - 1)
                 in
+                let mirror_dir = Filename.concat t.mirror_manifests rel_local in
                 let name =
                   match Fs.read_file_opt (Local_name.name_marker p) with
                     | Some n -> n
-                    | None ->
-                        Option.value ~default:local
-                          (Local_name.folder_name
-                             (Filename.concat t.mirror_manifests rel_local))
+                    | None -> (
+                        match
+                          Local_name.reverse_leaf ~folders:t.mirror_folders
+                            mirror_dir
+                        with
+                          | Some n -> n
+                          | None ->
+                              Option.value ~default:local
+                                (Local_name.folder_name mirror_dir))
                 in
                 walk p (Names.join rel name) acc
             | Some { st_kind = S_REG; _ } -> (

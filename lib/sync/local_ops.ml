@@ -1572,6 +1572,7 @@ module Make (C : Engine_ctx.S) = struct
           | `Dir -> if exclusive then Fail.raise_ Fail.Exists "%s exists" path
           | `File -> Fail.raise_ Fail.Exists "%s is a file" path
           | `Absent ->
+              with_new_name path @@ fun () ->
               if Staged.edit staged path <> None then
                 Fail.raise_ Fail.Exists "%s is a file" path;
               refuse_clash path;
@@ -1755,6 +1756,11 @@ module Make (C : Engine_ctx.S) = struct
           if sk = `Absent then Fail.absent "%s: no such file or folder" src;
           if exclusive && dk <> `Absent then
             Fail.raise_ Fail.Exists "%s exists" dst;
+          let is_dir = sk = `Dir in
+          let edits =
+            if is_dir then List.map fst (Staged.edits_under staged src) else []
+          in
+          with_keys ([src; dst; names_lock dst] @ edits) @@ fun () ->
           refuse_clash ~moving_from:src dst;
           (match (sk, dk) with
             | `Dir, `Dir ->
@@ -1766,36 +1772,31 @@ module Make (C : Engine_ctx.S) = struct
             | `Dir, `File -> Fail.raise_ Fail.Exists "%s is a file" dst
             | _ -> ());
           ignore (require_parent dst);
-          let is_dir = sk = `Dir in
           if is_dir then (
             ignore (require_parent src);
             let id = require_id src in
             let replaced = if dk = `Dir then Some (require_id dst) else None in
-            let locked =
-              [src; dst] @ List.map fst (Staged.edits_under staged src)
-            in
             namespace_op
               (Op.Rename { dst; src; is_dir; size = None; id = Some id })
               (fun () ->
-                with_keys locked (fun () ->
-                    Option.iter (rmdir_held dst) replaced;
-                    note_folder id;
-                    repost_moved (rename_local ~src ~dst ~is_dir:true);
-                    settle_folder id)))
+                Option.iter (rmdir_held dst) replaced;
+                note_folder id;
+                repost_moved (rename_local ~src ~dst ~is_dir:true);
+                settle_folder id))
           else
             namespace_op
               (Op.Rename
                  { dst; src; is_dir; size = Some (size_of src); id = None })
               (fun () ->
-                with_keys [src; dst] (fun () ->
-                    if dk = `File then delete_held dst;
-                    move_file_held ~src ~dst))))
+                if dk = `File then delete_held dst;
+                move_file_held ~src ~dst)))
 
   (* A manifest whose chunks the main holds becomes the key's local value, as
      one local operation (publication §4.12); under the metadata lock. *)
-  let install path (m : Manifest.t) =
+  let install ?(check = ignore) path (m : Manifest.t) =
     let m = Manifest.rename m (Names.leaf_of path) in
-    with_key path (fun () ->
+    with_new_name path (fun () ->
+        check ();
         let m = Manifest.with_times m (carried path (Manifest.times m)) in
         begin_change path;
         ignore (discard_edit path);
@@ -1816,8 +1817,9 @@ module Make (C : Engine_ctx.S) = struct
     with_meta (fun () ->
         if exclusive && exists path then
           Fail.raise_ Fail.Exists "%s exists" path;
-        refuse_clash path;
-        install path
+        install
+          ~check:(fun () -> refuse_clash path)
+          path
           (Manifest.symlink ~name:(Names.leaf_of path) ~times:(new_times ())
              target))
 

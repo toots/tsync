@@ -12,6 +12,7 @@ type profile = {
   store : string -> string;  (** the spelling kept when a name is created *)
   refuse : dir:string -> string -> Unix.error option;
   list : string -> string;  (** the spelling a listing gives for a stored one *)
+  rename_excl : bool;  (** whether a rename can refuse to replace *)
 }
 
 type node = { ino : int; mutable content : content; mutable mtime : int }
@@ -160,6 +161,7 @@ let backend t ~at : Fs.backend =
     rename_noreplace =
       (fun a b ->
         !before_rename b;
+        if not t.profile.rename_excl then fail Unix.EINVAL "rename" b;
         locked (fun () -> rename t ~at ~noreplace:true a b));
     link =
       (fun a b ->

@@ -70,6 +70,18 @@
   \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
   case-only rename: listed Notes
   a created; A reaches, then exists; listed a
+== no-rename-excl
+  a created; A absent, then created; listed A,a
+  caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169
+  test created; tst absent, then created; listed test,tst
+  a:b created; a\239\128\186b absent, then created; listed a:b,a\239\128\186b
+  caf\233: created; listed caf\233
+  CON: created; listed CON
+  trail.: created; listed trail.
+  xxxxxxxxxxxxx: created; listed xxxxxxxxxxxxx
+  \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128: created; listed \240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128\240\159\152\128
+  case-only rename: listed Notes
+  a created; A absent, then created; listed A,a
 == vowels-ignored
   a created; A reaches, then exists; listed a
   caf\195\169 created; cafe\204\129 absent, then created; listed cafe\204\129,caf\195\169

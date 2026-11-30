@@ -40,16 +40,31 @@ let create p c f =
 let name_marker dir = Filename.concat dir ".tsync-name"
 let dir_marker dir = Filename.concat dir ".tsync-dir"
 
+let marker p =
+  Option.bind
+    (Fs.read_file_opt (dir_marker p))
+    (fun b ->
+      match Folder.classify_marker b with `Marker m -> Some m | _ -> None)
+
+(* The leaf the mirror's reverse entry under [folders] gives the folder at
+   [p], which a move writes before it renames the directory. *)
+let reverse_leaf ~folders p =
+  Option.bind (marker p) (fun (m : Folder.marker) ->
+      Option.bind
+        (Fs.read_file_opt (Filename.concat folders (Folder_id.to_string m.id)))
+        (fun b ->
+          match Yojson.Safe.from_string b with
+            | `Assoc f -> (
+                match List.assoc_opt "name" f with
+                  | Some (`String n) -> Some n
+                  | _ -> None)
+            | _ | (exception _) -> None))
+
 (* The real leaf a folder at [p] records: its marker's name, else its name
    marker. *)
 let folder_name p =
-  match
-    Option.bind
-      (Fs.read_file_opt (dir_marker p))
-      (fun b ->
-        match Folder.classify_marker b with `Marker m -> Some m | _ -> None)
-  with
-    | Some (m : Folder.marker) -> Some m.name
+  match marker p with
+    | Some m -> Some m.name
     | None -> Fs.read_file_opt (name_marker p)
 
 (* Each missing directory of [rel] below [root], a handle one with its name

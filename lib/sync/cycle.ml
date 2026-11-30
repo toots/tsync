@@ -292,7 +292,6 @@ module Make (C : Engine_ctx.S) = struct
         Mirror.file_id mirror dst );
     ]
 
-  (* conflict-resolution §5: free here and clashing with nothing. *)
   (* The paths an arrival's steps take away. *)
   let leaving (steps : Sync_state.step list) =
     List.concat_map
@@ -359,8 +358,9 @@ module Make (C : Engine_ctx.S) = struct
     String.compare (Names.leaf_of path) held < 0
     && List.mem (Names.join (Names.parent_of path) held) placed
 
-  let yield_placed diverted ~placed ~is_dir (p : Algebra.place) path held =
+  let yield_placed diverted ~placed (p : Algebra.place) path held =
     let holder = Names.join (Names.parent_of path) held in
+    let is_dir = kind holder = `Dir in
     let aside = clash_path ~placed ~is_dir holder in
     Log.warn "%s: the filesystem takes it for %s; %s moved to %s" path held
       holder aside;
@@ -397,15 +397,31 @@ module Make (C : Engine_ctx.S) = struct
             move_file ~src:holder ~dst:aside
         | None -> [])
 
+  (* A held name moves to its clash name as a local change, under its key
+     locks and [extra]; a folder with no id here cannot. *)
+  let move_aside ~extra ~holder ~aside =
+    if kind holder = `Dir then (
+      let id = require_id holder in
+      with_keys
+        ((holder :: aside :: extra)
+        @ List.map fst (Staged.edits_under staged holder))
+        (fun () ->
+          note_folder id;
+          repost_moved (rename_local ~src:holder ~dst:aside ~is_dir:true);
+          settle_folder id))
+    else
+      with_keys (holder :: aside :: extra) (fun () ->
+          move_file_held ~src:holder ~dst:aside)
+
   (* A greater name made here after the pre-pass, by a local write the folder's
      name lock let through before the arrival took it, moves aside as the
-     pre-pass would have moved it. *)
+     pre-pass would have moved it; the arrival holds the folder's names lock. *)
   let yield_held ~placed path held =
     let holder = Names.join (Names.parent_of path) held in
-    let aside = clash_path ~placed ~is_dir:false holder in
+    let aside = clash_path ~placed ~is_dir:(kind holder = `Dir) holder in
     Log.warn "%s: the filesystem takes it for %s; %s moved to %s" path held
       holder aside;
-    with_keys [holder; aside] (fun () -> move_file_held ~src:holder ~dst:aside)
+    move_aside ~extra:[] ~holder ~aside
 
   (* An edit staged after an arrival's decision was recorded, which only a
      record completed later can meet: it is kept beside the main's value, with
@@ -416,8 +432,9 @@ module Make (C : Engine_ctx.S) = struct
     move_file ~src:path ~dst
 
   (* conflict-resolution §4, one step: idempotent, under the metadata lock and
-     the key locks of the files it names. *)
-  (* [placed]: the paths the arrival places, as they resolve now; a folder it
+     the key locks of the files it names.
+
+     [placed]: the paths the arrival places, as they resolve now; a folder it
      creates gives its contents a path only once it is there. *)
   let apply_step ?(recovered = false) ~placed parked diverted :
       Sync_state.step -> (Op.t * string option) list =
@@ -505,8 +522,7 @@ module Make (C : Engine_ctx.S) = struct
               match clash_of path with
                 | Some held when greater_placed ~placed:(placed ()) path held ->
                     let yielded =
-                      yield_placed diverted ~placed:(placed ()) ~is_dir:false p
-                        path held
+                      yield_placed diverted ~placed:(placed ()) p path held
                     in
                     yielded @ place_file path m
                 | Some held when String.compare (Names.leaf_of path) held < 0 ->
@@ -542,8 +558,8 @@ module Make (C : Engine_ctx.S) = struct
                   | Some held
                     when place.name <> park_name i
                          && greater_placed ~placed:(placed ()) target held ->
-                      ( yield_placed diverted ~placed:(placed ()) ~is_dir:true
-                          place target held,
+                      ( yield_placed diverted ~placed:(placed ()) place target
+                          held,
                         target )
                   | Some held when place.name <> park_name i ->
                       let same q = Mirror.key_of_id mirror i = Some q in
@@ -956,21 +972,7 @@ module Make (C : Engine_ctx.S) = struct
                     Log.warn
                       "%s: the filesystem takes it for %s; %s moved to %s" path
                       held holder aside;
-                    (match (is_dir, Mirror.folder_id mirror holder) with
-                      | true, Some id ->
-                          with_keys
-                            ([holder; aside; names_lock aside]
-                            @ List.map fst (Staged.edits_under staged holder))
-                            (fun () ->
-                              note_folder id;
-                              repost_moved
-                                (rename_local ~src:holder ~dst:aside
-                                   ~is_dir:true);
-                              settle_folder id)
-                      | _ ->
-                          with_keys
-                            [holder; aside; names_lock aside]
-                            (fun () -> move_file_held ~src:holder ~dst:aside));
+                    move_aside ~extra:[names_lock aside] ~holder ~aside;
                     true
                 | _ -> false))
       steps
