@@ -129,7 +129,7 @@ struct CameraBackupSection: View {
                 if !backup.bySystem {
                     Toggle("Not when the battery is low", isOn: Binding(get: { backup.batteryOk }, set: { backup.batteryOk = $0 }))
                     Button(backup.running ? "Backing up…" : "Back up now") { backup.backUp(now: true) }
-                        .disabled(backup.running)
+                        .disabled(backup.backlog != nil)
                 }
             }
             Text(backup.status).font(.footnote).foregroundStyle(.secondary)
