@@ -208,6 +208,15 @@ jobs:
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           if ((Get-ItemProperty $run).'tsync-tray' -ne "`"$programs\tsync-tray.exe`"") { throw 'the tray does not start at logon' }
           if (-not (Get-Process -Name tsync-tray -ErrorAction SilentlyContinue)) { throw 'the tray is not running' }
+          # Setup over a running install stops every tsync process before replacing the programs.
+          $deadline = (Get-Date).AddSeconds(15)
+          while (-not (Get-Process -Name tsyncd -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+          if (-not (Get-Process -Name tsyncd -ErrorAction SilentlyContinue)) { throw 'the service is not running, so setup over it would test nothing' }
+          $p = Start-Process installer\tsync-setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/LOG=$env:RUNNER_TEMP\upgrade.log" -PassThru
+          $p.WaitForExit()
+          $inUse = Select-String -Path "$env:RUNNER_TEMP\upgrade.log" -Pattern 'RestartManager found|in use' -Quiet
+          if ($p.ExitCode -ne 0 -or $inUse) { Get-Content "$env:RUNNER_TEMP\upgrade.log"; throw "setup over a running install exited $($p.ExitCode), programs in use: $inUse" }
+          if (-not (Get-Process -Name tsync-tray -ErrorAction SilentlyContinue)) { throw 'the tray is not running after setup over it' }
           $p = Start-Process "$programs\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall exited $($p.ExitCode)" }
           if (Get-AppxPackage -Name org.feverdreamtv.tsync) { throw 'the identity package is still registered' }

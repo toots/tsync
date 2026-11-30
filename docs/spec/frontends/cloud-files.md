@@ -625,10 +625,11 @@ provider: purge, a domain removed from the config, a moved `syncRoot`.
 - Until the certificate chains to a root Windows trusts, the installer carries it and, before
   registering the identity package, adds it to the machine's `TrustedPeople` store when it is not
   there, through one elevated step the user consents to. Refused, nothing is registered.
-- Installing over an earlier install stops the service and the tray before replacing the
-  programs. Before registering the identity package again it waits up to 30 s for every
-  `tsyncd.exe` of the programs folder to exit, then ends any left: Windows refuses to update a
-  package one of its applications holds.
+- Installing over an earlier install, and uninstalling, first stop the tray, the popup and the
+  service (`tsync stop`), then wait up to 30 s for every `tsyncd.exe` and `tsync.exe` of the
+  programs folder to exit and end any left through the service's task, so it is not restarted as
+  a failure. Windows cannot close a process without a window for the installer, and refuses to
+  replace a program or update a package that a running process holds.
 - When registering fails, the installer says why, skips the setup-link page and exits non-zero; the
   programs stay, and running it again retries. Otherwise its last page shows `tsync config
   --summary`.

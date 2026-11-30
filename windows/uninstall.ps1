@@ -19,9 +19,7 @@ if (Test-Path $config) {
 }
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'tsync-tray' `
   -ErrorAction SilentlyContinue
-Stop-Process -Name 'tsync-tray' -ErrorAction SilentlyContinue
-Stop-Process -Name 'tsync-panel' -ErrorAction SilentlyContinue
-& (Join-Path $ProgramDir 'tsync.exe') stop 2>$null
+& (Join-Path $ProgramDir 'stop.ps1') -ProgramDir $ProgramDir
 Unregister-ScheduledTask -TaskPath '\tsync\' -TaskName 'service' -Confirm:$false `
   -ErrorAction SilentlyContinue
 Get-AppxPackage -Name 'org.feverdreamtv.tsync' | Remove-AppxPackage
