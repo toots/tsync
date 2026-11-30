@@ -421,8 +421,12 @@
   name_concurrent_test.output
   (run ./name_concurrent_test.exe)))
 
+; The test filesystems take '/' paths, which Windows does not give.
+
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff name_concurrent_test.expected name_concurrent_test.output)))
 
@@ -446,6 +450,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff name_replay_test.expected name_replay_test.output)))
 
@@ -469,6 +475,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff name_lock_test.expected name_lock_test.output)))
 
@@ -492,6 +500,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff name_matrix_test.expected name_matrix_test.output)))
 
@@ -537,5 +547,7 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff name_edges_test.expected name_edges_test.output)))

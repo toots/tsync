@@ -135,7 +135,9 @@ let rename_if_absent a b =
     | None -> sys_rename a b
 
 (* NFS, CIFS and some FUSE filesystems refuse a no-replace rename as an
-   invalid or unsupported call: a file is linked then, which never replaces.
+   invalid or unsupported call (macOS's ENOTSUP is unknown to Unix): a file is
+   linked then, which never replaces. Windows's rename never replaces, so its
+   refusals stand.
    ponytail: a directory, or a file on a filesystem without links, is renamed
    after a check that races other writers, which tsync's key locks exclude. *)
 let sys_rename_noreplace a b =
@@ -146,6 +148,7 @@ let sys_rename_noreplace a b =
   with
   | Unix.Unix_error
       ((Unix.EINVAL | Unix.ENOSYS | Unix.EOPNOTSUPP | Unix.EUNKNOWNERR _), _, _)
+  when not Sys.win32
   -> (
     match lstat_opt a with
       | Some { st_kind = S_DIR; _ } -> rename_if_absent a b

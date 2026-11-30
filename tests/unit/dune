@@ -352,7 +352,11 @@
   mock_fs_test.output
   (run ./mock_fs_test.exe)))
 
+; The test filesystems take '/' paths, which Windows does not give.
+
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff mock_fs_test.expected mock_fs_test.output)))
