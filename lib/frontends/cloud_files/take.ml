@@ -61,6 +61,9 @@ let forget_commit t path =
 let commits_changed t =
   let now = Unix.gettimeofday () in
   Mutex.protect t.m (fun () ->
+      if Hashtbl.length t.awaiting_commit > 0 then
+        Log.info "cloud_files: a commit wakes %d files awaiting commit"
+          (Hashtbl.length t.awaiting_commit);
       Hashtbl.iter
         (* A settle or a backoff already due keeps its time. *)
         (fun path _ ->
@@ -236,20 +239,28 @@ and take_folder t path (st : Cf.state) parent_ref =
         `Done
 
 (* §9.3: a write superseded or gone in the domain is no longer awaited. *)
-and committed t (st : Cf.state) =
+and committed t path (st : Cf.state) =
   match Identity.decode st.identity with
     | None -> true
     | Some id -> (
         match call t (Stat (Ref id.ref_)) with
           | (row : Protocol.row) ->
-              row.is_uploaded || row.content_id <> Some id.content_id
+              let done_ =
+                row.is_uploaded || row.content_id <> Some id.content_id
+              in
+              if not done_ then
+                Log.info "cloud_files: %s awaits its commit (content %s)" path
+                  id.content_id;
+              done_
           | exception Fail.E { kind = Absent; _ } -> true)
 
 and settle t path st =
-  if not (committed t st) then `Done
+  if not (committed t path st) then `Done
   else (
     match Cf.hold path with
-      | None -> `Again
+      | None ->
+          Log.info "cloud_files: %s is committed but held open" path;
+          `Again
       | Some h ->
           let unchanged =
             Fun.protect
@@ -262,9 +273,12 @@ and settle t path st =
           in
           forget_commit t path;
           if unchanged then (
+            Log.info "cloud_files: %s is committed and in sync" path;
             Option.iter (follow_pin t path) (Cf.state path);
             `Done)
-          else take t path)
+          else (
+            Log.info "cloud_files: %s changed before its commit" path;
+            take t path))
 
 (* §9.3: settled is unchanged for TAKE_SETTLE and openable by no other writer;
    the bytes copied are marked in sync only if nothing changed them since. *)
