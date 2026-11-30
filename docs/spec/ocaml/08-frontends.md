@@ -30,9 +30,9 @@ host the handler are in [07-daemon-cli.md](07-daemon-cli.md).
 - **Descriptor.** `Frontend.t` has no availability function and no access class per verb. Kind,
   topology, serving and tree are read from `presenting`, `commands_only` and `pulled`. A verb gets
   the resolved domain and its arguments, and takes ownership or asks the owner itself.
-- **Hooks.** There is no `on_upload_done`, `status_fields`, `stats_fields` or `on_stop`. A frontend
-  describes itself through `hooks.frontend ()`, a typed `Status_report.frontend`, from which `status`
-  takes `mount`. `stop` is the `stop` function `Handler.create` is given, `Stop.request` in an owner.
+- **Hooks.** There is no `on_upload_done`: a commit is a `changed` of its paths. There is no
+  `status_fields`, `stats_fields` or `on_stop`. A frontend describes itself through
+  `hooks.frontend ()`, a typed `Status_report.frontend`, from which `status` takes `mount`. `stop` is the `stop` function `Handler.create` is given, `Stop.request` in an owner.
 - **Actions.** `prune` and `set_aside` do not exist. `stats` ignores its argument in an owner.
 - **Jobs.** One per domain at a time ([07](07-daemon-cli.md)).
 - **File-id index.** Every mutation waits for the index before the metadata hold, and `status`
