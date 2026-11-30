@@ -68,8 +68,8 @@ struct CameraBackupRow: View {
         Section("Camera backup") {
             Text(backup.status).font(.footnote)
             if backup.enabled && !backup.bySystem {
-                Button(backup.running ? "Backing up…" : "Back up now") { backup.request(now: true) }
-                    .disabled(backup.running)
+                Button(backup.running ? "Backing up…" : "Back up now") { backup.backUp(now: true) }
+                    .disabled(backup.backlog != nil)
             }
         }
         .onAppear { backup.refreshStatus() }

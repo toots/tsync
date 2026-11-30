@@ -355,8 +355,11 @@ name. A stem is taken when a record holds it in that domain or a file is at eith
   and writes nothing until one is picked.
 - **Schedule**. One pass at a time, process-wide; a pass asked for during one is run after it.
   - While the app is in front: at launch, on returning to the foreground, and `trigger_delay` after
-    the library's change observer last fired. Going to the background, the pass finishes the asset
-    it is on (`beginBackgroundTask`) and stops.
+    the library's change observer last fired. A budget hold (§8.4 step 2) does not stop the pass:
+    it waits, checking every `budget_poll`, since nothing else asks for a pass while the app stays
+    in front. Only the two budgets wait: a domain not answering stops the pass. After each wait the
+    pass checks again whether it is stopping, and the gate, before the asset. Going to the background, the pass finishes the asset it is on
+    (`beginBackgroundTask`) and stops.
   - In the background, two ways, since iOS wakes no app for a change to the photo library:
     - each background refresh run ([ios.md §5.2](ios.md#52-in-the-background)) also runs a pass,
       stopped between assets after `refresh_pass_budget`. Writing an asset is a local copy and the
@@ -364,7 +367,23 @@ name. A stem is taken when a record holds it in that domain or a file is at eith
     - a `BGProcessingTask`, asked for at the end of every pass that left work and on going to the
       background while work is left, which the system runs at a time of its choosing (often
       overnight on power). Its expiration cancels the pass between assets.
-  - **Back up now** runs a pass in front, ignoring the gate.
+  - **Back up now**, in Settings and in Activity, runs a pass in front, ignoring the gate.
+  - **Continued run**, on iOS 26 and later: "Back up now" and enabling "Everything" run their pass
+    as a `BGContinuedProcessingTask` (identifier `<bundle id>.backlog.<uuid>`, permitted as
+    `<bundle id>.backlog.*`), which keeps running in the background under the system's progress
+    UI, since a backlog is far more than the extension stages at once. It is not run with
+    uploads by the system (§8.7), nor for enabling "Everything" while the gate holds, and a
+    submission the system refuses runs the pass in front instead. A pass already under way, such
+    as one waiting out a budget hold in front, becomes the continued run's pass, so "Back up now"
+    is offered until a continued run starts. While it runs:
+    - its progress counts the assets processed, out of those processed plus those due after each
+      discovery, so it moves at the pace the extension uploads;
+    - a budget hold waits as in front;
+    - it ends as a success when no asset is due, even with failures in their backoff;
+    - going to the background, a background refresh run or a `BGProcessingTask` leaves the pass
+      running; the processing task completes at once;
+    - its expiration (the user's cancel, or the system's) stops the pass between assets; the
+      work left is scheduled as for any pass.
 - **Gate**, before each asset: "Only over wifi" set and the path expensive or absent (`NWPath`) →
   "waiting for wifi"; "Not when the battery is low" set, not charging, and the level below
   `battery_floor` or Low Power Mode on → "battery low".
@@ -378,6 +397,7 @@ name. A stem is taken when a record holds it in that domain or a file is at eith
 | `discovery_batch` | 200 assets | commits within a few seconds on the slowest supported iPhone |
 | `staged_bytes_budget` | 512 MiB | |
 | `free_space_floor` | 1 GiB | |
+| `budget_poll` | 5 s | no shorter than the owner's `pendingBytes` cache |
 | `retry_backoff(n)` | min(15 min × 2^(n−1), 6 h) | bounded |
 | `battery_floor` | 15 % | |
 | `max_name_attempts` | 1000 | |

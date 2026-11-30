@@ -11,11 +11,13 @@ import UIKit
 final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserver {
     static let shared = CameraBackup()
     nonisolated static let taskIdentifier = (Bundle.main.bundleIdentifier ?? "") + ".camera"
+    nonisolated static let backlogIdentifier = (Bundle.main.bundleIdentifier ?? "") + ".backlog"
     static let triggerDelay: UInt64 = 10_000_000_000
     static let refreshPassBudget: TimeInterval = 20
     static let stagedBytesBudget = 512 << 20
     static let freeSpaceFloor: Int64 = 1 << 30
     static let batteryFloor: Float = 0.15
+    static let budgetPoll: UInt64 = 5_000_000_000
 
     @Published private(set) var status = ""
     @Published private(set) var running = false
@@ -30,6 +32,9 @@ final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
     private var deadline: Date?
     private var trigger: Task<Void, Never>?
     private var observing = false
+    /// The continued run's progress (§8.6), nil outside one: while set, the
+    /// pass outlives the background and waits out budget holds.
+    @Published private(set) var backlog: Progress?
 
     var enabled: Bool { CameraPreferences.enabled }
     /// §8.7: the system sends the photos; the app runs no pass of its own.
@@ -65,6 +70,7 @@ final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
             Task { @MainActor in
                 let backup = CameraBackup.shared
+                guard backup.backlog == nil else { return task.setTaskCompleted(success: true) }
                 task.expirationHandler = { Task { @MainActor in backup.stopping = true } }
                 backup.request()
                 await backup.pass?.value
@@ -97,7 +103,7 @@ final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
         }
         CameraPreferences.enabled = true
         objectWillChange.send()
-        request()
+        if everything { backUp(now: false) } else { request() }
         return nil
     }
 
@@ -130,9 +136,44 @@ final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
         }
     }
 
+    /// §8.6 Continued run, from a user action while the app is in front.
+    func backUp(now: Bool) {
+        guard #available(iOS 26.0, *), !bySystem, now || gate() == nil else { return request(now: now) }
+        // Continued tasks register when submitted, each under its own identifier.
+        let identifier = Self.backlogIdentifier + "." + UUID().uuidString
+        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+            Task { @MainActor in await CameraBackup.shared.runBacklog(task as! BGContinuedProcessingTask, now: now) }
+        }
+        guard registered else {
+            Footprint.append("app: camera backup not continued: \(identifier) not registered")
+            return request(now: now)
+        }
+        let submission = BGContinuedProcessingTaskRequest(
+            identifier: identifier, title: "Backing up photos", subtitle: "\(pending) to back up")
+        submission.strategy = .fail
+        do {
+            try BGTaskScheduler.shared.submit(submission)
+        } catch {
+            Footprint.append("app: camera backup not continued: \(error.localizedDescription)")
+            request(now: now)
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func runBacklog(_ task: BGContinuedProcessingTask, now: Bool) async {
+        task.progress.totalUnitCount = max(pending, 1)
+        backlog = task.progress
+        task.expirationHandler = { Task { @MainActor in CameraBackup.shared.stopping = true } }
+        request(now: now)
+        await pass?.value
+        backlog = nil
+        let left = (try? CameraRecords().due(now: CameraLibrary.now()).isEmpty) == false
+        task.setTaskCompleted(success: !left)
+    }
+
     /// §8.6: a background refresh run's pass, within `refreshPassBudget`.
     func refreshPass() async {
-        guard enabled else { return }
+        guard enabled, backlog == nil else { return }
         request()
         deadline = Date(timeIntervalSinceNow: Self.refreshPassBudget)
         await withTaskCancellationHandler {
@@ -144,6 +185,7 @@ final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
 
     /// §8.6: the asset under way finishes in the background; the next does not start.
     func enteredBackground() {
+        guard backlog == nil else { return }
         stopping = true
         if pending > 0 && !bySystem { schedule() }
     }
@@ -186,19 +228,25 @@ final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
         guard let domain else { return outcome("choose a domain to back up to") }
         await decideUploads(domain)
         if bySystem { return refreshStatus() }
-        if !now, let hold = gate() { return outcome(hold) }
+        if !now, let hold = gate() {
+            if pending > 0 { schedule() }
+            return outcome(hold)
+        }
         let background = BackgroundTime()
-        background.begin { [weak self] in self?.stopping = true }
+        background.begin { [weak self] in if self?.backlog == nil { self?.stopping = true } }
         defer { background.end() }
         do {
             let records = try CameraRecords()
             try await discover(records, domain: domain, baseline: false)
             var uploaded = 0, failed = 0, more = false
             var hold: String?
-            for record in records.due(now: CameraLibrary.now()) {
+            let due = records.due(now: CameraLibrary.now())
+            if let backlog { backlog.totalUnitCount = backlog.completedUnitCount + Int64(due.count) }
+            for record in due {
                 if stopping || Task.isCancelled || deadline.map({ Date() > $0 }) == true { more = true; break }
                 if !now, let reason = gate() { more = true; hold = reason; break }
-                if let reason = await budget(record.domain) { more = true; hold = reason; break }
+                if let reason = await held(record.domain, now: now) { more = true; hold = reason; break }
+                defer { backlog?.completedUnitCount += 1 }
                 do {
                     guard let (written, modified) = try await Self.write(record) else {
                         try records.delete(record.id)
@@ -296,14 +344,28 @@ final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
     }
 
     /// §8.4 step 2: what the extension still stages, and the phone's free space.
-    private func budget(_ domain: String) async -> String? {
+    /// `waits` for the two budgets, which uploading lifts.
+    private func budget(_ domain: String) async -> (reason: String, waits: Bool)? {
         let free = (try? URL(fileURLWithPath: NSTemporaryDirectory())
             .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage) ?? 0
-        if free < Self.freeSpaceFloor { return "waiting for free space" }
-        guard let status = try? await FileStore.owner(domain, "status") else { return "\(domain) did not answer" }
-        if status["pendingBytes"] as? Int ?? 0 >= Self.stagedBytesBudget { return "waiting for uploads to finish" }
+        if free < Self.freeSpaceFloor { return ("waiting for free space", true) }
+        guard let status = try? await FileStore.owner(domain, "status") else { return ("\(domain) did not answer", false) }
+        if status["pendingBytes"] as? Int ?? 0 >= Self.stagedBytesBudget { return ("waiting for uploads to finish", true) }
         return nil
+    }
+
+    /// §8.6: a pass in front or in a continued run waits out a budget hold,
+    /// and checks the stop and the gate again after each wait.
+    private func held(_ domain: String, now: Bool) async -> String? {
+        while true {
+            guard let (reason, waits) = await budget(domain) else { return nil }
+            let mayWait = backlog != nil || UIApplication.shared.applicationState == .active
+            if !waits || !mayWait || stopping { return reason }
+            try? await Task.sleep(nanoseconds: Self.budgetPoll)
+            if stopping || Task.isCancelled { return reason }
+            if !now, let gated = gate() { return gated }
+        }
     }
 
     private func outcome(_ text: String) {
