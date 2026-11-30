@@ -365,6 +365,20 @@ name. A stem is taken when a record holds it in that domain or a file is at eith
       background while work is left, which the system runs at a time of its choosing (often
       overnight on power). Its expiration cancels the pass between assets.
   - **Back up now** runs a pass in front, ignoring the gate.
+  - **Continued run**, on iOS 26 and later: "Back up now" and enabling "Everything" run their pass
+    as a `BGContinuedProcessingTask` (identifier `<bundle id>.backlog.<uuid>`, permitted as
+    `<bundle id>.backlog.*`), which keeps running in the background under the system's progress
+    UI, since a backlog is far more than the extension stages at once. It is not run with
+    uploads by the system (§8.7), and a submission the system refuses runs the pass in front
+    instead. While it runs:
+    - its progress counts the assets processed, out of those due when it started, so it moves at
+      the pace the extension uploads;
+    - a budget hold (§8.4 step 2) does not stop the pass: it waits, checking every `budget_poll`,
+      and goes on when the hold lifts;
+    - going to the background, a background refresh run or a `BGProcessingTask` leaves the pass
+      running; the processing task completes at once;
+    - its expiration (the user's cancel, or the system's) stops the pass between assets; the
+      work left is scheduled as for any pass.
 - **Gate**, before each asset: "Only over wifi" set and the path expensive or absent (`NWPath`) →
   "waiting for wifi"; "Not when the battery is low" set, not charging, and the level below
   `battery_floor` or Low Power Mode on → "battery low".
@@ -378,6 +392,7 @@ name. A stem is taken when a record holds it in that domain or a file is at eith
 | `discovery_batch` | 200 assets | commits within a few seconds on the slowest supported iPhone |
 | `staged_bytes_budget` | 512 MiB | |
 | `free_space_floor` | 1 GiB | |
+| `budget_poll` | 5 s | no shorter than the owner's `pendingBytes` cache |
 | `retry_backoff(n)` | min(15 min × 2^(n−1), 6 h) | bounded |
 | `battery_floor` | 15 % | |
 | `max_name_attempts` | 1000 | |

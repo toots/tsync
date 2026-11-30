@@ -128,7 +128,7 @@ struct CameraBackupSection: View {
                 // ios-app §8.7: the system sends on its own power rules and schedule.
                 if !backup.bySystem {
                     Toggle("Not when the battery is low", isOn: Binding(get: { backup.batteryOk }, set: { backup.batteryOk = $0 }))
-                    Button(backup.running ? "Backing up…" : "Back up now") { backup.request(now: true) }
+                    Button(backup.running ? "Backing up…" : "Back up now") { backup.backUp(now: true) }
                         .disabled(backup.running)
                 }
             }

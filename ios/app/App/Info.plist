@@ -6,6 +6,7 @@
     <array>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).camera</string>
+        <string>$(PRODUCT_BUNDLE_IDENTIFIER).backlog.*</string>
     </array>
     <key>UIBackgroundModes</key>
     <array>
