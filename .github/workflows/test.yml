@@ -157,6 +157,19 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Gradle's distribution, plugins and dependencies, so a run does not
+      # depend on Maven being reachable.
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Robolectric fetches the platform jars itself, into ~/.m2 rather than
+      # Gradle's cache.
+      - name: Robolectric's platform jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: robolectric-
+
       # Each task fails when it executed no test, and :core:test when the wire
       # suite ran none against TSYNC_BIN.
       - name: App JVM suites
