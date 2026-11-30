@@ -1,3 +1,8 @@
+(* 01 §2.6: a private name, whatever its ASCII case, so no name reaches an
+   internal leaf on a filesystem that ignores case. *)
+let has_sentinel s =
+  String.length s >= 7 && String.lowercase_ascii (String.sub s 0 7) = ".tsync-"
+
 let is_hexlower c = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
 let all_hex s = s <> "" && String.for_all is_hexlower s
 
@@ -17,6 +22,10 @@ let valid_prefix s =
      && s.[String.length s - 1] = '/'
      && valid_key (String.sub s 0 (String.length s - 1))
 
+(* 01 §2.8: the filesystem takes [path] for [held], another key's name. *)
+let name_clash path held =
+  Fail.raise_ Fail.Exists "%s: the filesystem takes it for %S" path held
+
 let check_key ?(op = "") k =
   if not (valid_key k) then Fail.invalid ~op "invalid key %S" k
 
@@ -34,8 +43,7 @@ let domain_name_error ?(local_store = false) s =
       (fun c -> c = '/' || Char.code c < 0x20 || Char.code c = 0x7f)
       s
   then Some "a domain name cannot contain '/' or control characters"
-  else if String.starts_with ~prefix:".tsync-" s then
-    Some "a domain name cannot begin with .tsync-"
+  else if has_sentinel s then Some "a domain name cannot begin with .tsync-"
   else if List.mem s reserved_roots then
     Some (Printf.sprintf "%S is a reserved name" s)
   else if local_store && List.mem (String.lowercase_ascii s) reserved_roots then
@@ -141,14 +149,14 @@ let escape_prefix = ".tsync-esc-"
 
 let storable leaf =
   String.length leaf <= name_max_local
-  && (not (String.starts_with ~prefix:".tsync-" leaf))
+  && (not (has_sentinel leaf))
   && not
        (String.exists
           (fun c -> Char.code c < 0x20 || String.contains "\"*:<>?\\|" c)
           leaf)
 
-let escape leaf =
-  if storable leaf then leaf else escape_prefix ^ Xxh.hex16 (Xxh.string leaf)
+let handle leaf = escape_prefix ^ Xxh.hex16 (Xxh.string leaf)
+let escape leaf = if storable leaf then leaf else handle leaf
 
 let escape_path p =
   if p = "" then ""
@@ -156,8 +164,7 @@ let escape_path p =
 
 (* An internal leaf begins with the sentinel and is not an escape handle. *)
 let is_internal_local leaf =
-  String.starts_with ~prefix:".tsync-" leaf
-  && not (String.starts_with ~prefix:escape_prefix leaf)
+  has_sentinel leaf && not (String.starts_with ~prefix:escape_prefix leaf)
 
 let is_temp_name n =
   String.starts_with ~prefix:".tsync-tmp-" n

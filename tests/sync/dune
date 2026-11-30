@@ -373,6 +373,138 @@
  (action
   (diff rsync_times_test.expected rsync_times_test.output)))
 
+; A Mac's case- and normalisation-insensitive APFS against a case-sensitive
+; volume for the peer.
+
+(executable
+ (name name_clash_test)
+ (modules name_clash_test)
+ (libraries
+  test_support
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (enabled_if
+  (= %{system} macosx))
+ (action
+  (with-stdout-to
+   name_clash_test.output
+   (run ./name_clash_test.exe))))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (= %{system} macosx))
+ (action
+  (diff name_clash_test.expected name_clash_test.output)))
+
+(executable
+ (name name_concurrent_test)
+ (modules name_concurrent_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  name_concurrent_test.output
+  (run ./name_concurrent_test.exe)))
+
+; The test filesystems take '/' paths, which Windows does not give.
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff name_concurrent_test.expected name_concurrent_test.output)))
+
+(executable
+ (name name_replay_test)
+ (modules name_replay_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  name_replay_test.output
+  (run ./name_replay_test.exe)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff name_replay_test.expected name_replay_test.output)))
+
+(executable
+ (name name_lock_test)
+ (modules name_lock_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  name_lock_test.output
+  (run ./name_lock_test.exe)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff name_lock_test.expected name_lock_test.output)))
+
+(executable
+ (name name_matrix_test)
+ (modules name_matrix_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  name_matrix_test.output
+  (run ./name_matrix_test.exe)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff name_matrix_test.expected name_matrix_test.output)))
+
 (executable
  (name keep_offline_test)
  (modules keep_offline_test)
@@ -394,3 +526,28 @@
  (alias runtest)
  (action
   (diff keep_offline_test.expected keep_offline_test.output)))
+
+(executable
+ (name name_edges_test)
+ (modules name_edges_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  name_edges_test.output
+  (run ./name_edges_test.exe)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff name_edges_test.expected name_edges_test.output)))

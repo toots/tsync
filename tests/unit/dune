@@ -326,3 +326,37 @@
  (alias runtest)
  (action
   (diff rt_configure_test.expected rt_configure_test.output)))
+
+(executable
+ (name mirror_move_crash_test)
+ (modules mirror_move_crash_test)
+ (libraries tsync_core tsync_checkout yojson unix))
+
+(rule
+ (with-stdout-to
+  mirror_move_crash_test.output
+  (run ./mirror_move_crash_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff mirror_move_crash_test.expected mirror_move_crash_test.output)))
+
+(executable
+ (name mock_fs_test)
+ (modules mock_fs_test)
+ (libraries tsync_core mock_fs unix))
+
+(rule
+ (with-stdout-to
+  mock_fs_test.output
+  (run ./mock_fs_test.exe)))
+
+; The test filesystems take '/' paths, which Windows does not give.
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff mock_fs_test.expected mock_fs_test.output)))

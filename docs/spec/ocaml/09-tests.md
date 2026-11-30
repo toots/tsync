@@ -69,7 +69,12 @@ finding numbers to [the 2026-10-01 review](../review/2026-10-01-rewrite.md).
 - **Clock (§5.6).** The uplink budget, law and split, and `Gc_plan`, are pure and handed `now`;
   `Health.create ?now` takes a clock. The engine, the queues and the cursor debouncer have no clock
   seam: their tests run on the real clock.
-- **Filesystem (§5.7).** There is no filesystem capability to wrap.
+- **Filesystem (§5.7).** There is no filesystem capability to wrap. `Fs.mount ~at` puts a test
+  filesystem under `at`: every `Fs` call below it goes to the backend, and a call that needs a real
+  descriptor raises `Invalid_argument`. `tests/support/mock_fs` holds the in-memory one (`Mock`) and
+  its profiles (`Profiles.real`, `Profiles.synthetic`); `mock_fs_test` checks them, the disk's own
+  included, `name_matrix_test` syncs a peer with clients on each, and `name_concurrent_test` has two
+  machines change conflated names at once.
 
 ## T.3 The store contract
 

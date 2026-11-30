@@ -9,6 +9,7 @@ type kind =
   | Denied
   | Read_only
   | Refused  (** a permanent refusal of another kind *)
+  | Bad_name  (** the local filesystem cannot hold the name *)
   | Invalid  (** a malformed request on this side *)
   | Corrupt  (** an answer that contradicts what it must be *)
   | Missing_chunks of string list  (** the reference gate's refusal *)
@@ -66,6 +67,9 @@ val to_string : t -> string
 
 (** The local filesystem table of §4.1. *)
 val kind_of_errno : Unix.error -> kind
+
+(** OCaml's [Unix] has no EILSEQ: the host's number. *)
+val eilseq : Unix.error
 
 val of_unix : ?op:string -> Unix.error -> string -> string -> t
 

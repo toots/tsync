@@ -12,6 +12,10 @@ val valid_prefix : string -> bool
 (** Raise INVALID for a string outside the grammar. *)
 val check_key : ?op:string -> string -> unit
 
+(** EXISTS: the local filesystem takes the path for [held], the name another key
+    records (01 §2.8). *)
+val name_clash : string -> string -> 'a
+
 val check_prefix : ?op:string -> string -> unit
 
 (** {1 Domain names (§2.2)} *)
@@ -87,12 +91,19 @@ val dir_ref : string -> item_ref
 
 (** {1 Local names (§2.8, §2.9)} *)
 
+(** Begins with [.tsync-] in any ASCII case: a private name (01 §2.6). *)
+val has_sentinel : string -> bool
+
 val name_max_local : int
 
 (** Whether a leaf is filed under its own name in a local mirror. *)
 val storable : string -> bool
 
-(** The local name of a leaf: itself, or [.tsync-esc-<hex16>]. *)
+(** [.tsync-esc-<hex16>]: where a leaf the local filesystem cannot hold as
+    itself is filed. *)
+val handle : string -> string
+
+(** The local name of a leaf: itself if {!storable}, or its {!handle}. *)
 val escape : string -> string
 
 val escape_path : string -> string

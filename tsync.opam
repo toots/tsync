@@ -30,6 +30,10 @@ depends: [
   "conf-dbus" {os = "linux"}
   "memtrace" {>= "v0.18~preview"}
   "odoc" {with-doc}
+  # The test filesystems' Unicode rules (tests/support/mock_fs).
+  "uucp" {with-test}
+  "uunf" {with-test}
+  "uutf" {with-test}
   # One TLS implementation is required. Native comes first: it builds
   # anywhere, where OpenSSL is faster but wants a system libssl. With both,
   # OpenSSL is the default and `tsync start --tls` chooses.

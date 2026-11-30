@@ -220,6 +220,11 @@ Every durable local step goes through a filesystem capability the harness can wr
 fsync (file and directory), rename, link, unlink, mkdir. The wrapper labels each call site, counts steps,
 kills at a chosen step, and keeps the volatile overlay of §7.3.
 
+A harness can also put a test filesystem under a directory: one held in memory, whose rules for names
+(which names are one, what it stores, lists and refuses) are a profile of the test's choosing. Profiles
+SHOULD cover the filesystems tsync runs on and synthetic ones that push each rule further, and a test
+SHOULD check the profile of the disk it runs on against that disk.
+
 ### 5.8 Processes
 
 A harness can spawn real processes of the implementation (owners, one-shot commands, frontend hosts)

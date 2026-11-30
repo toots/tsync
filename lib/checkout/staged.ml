@@ -161,6 +161,7 @@ type t = {
   chunks : string;
   whole : string;
   mirror_manifests : string;
+  mirror_folders : string;
 }
 
 let create ~cache_root domain =
@@ -179,14 +180,21 @@ let create ~cache_root domain =
            (Filename.concat cache_root (Domain_name.to_string domain))
            "manifests")
         "";
+    mirror_folders =
+      Filename.concat
+        (Filename.concat cache_root (Domain_name.to_string domain))
+        "folders";
   }
 
-let manifest_path t rel = Filename.concat t.manifests (Names.escape_path rel)
+let manifest_path t rel = Local_name.path t.manifests rel
 let body_path t id = Filename.concat t.chunks id
 let whole_path t id = Filename.concat t.whole id
 
 (* Staged manifests mirror the tree, so a path with edits beneath it is a
-   directory here: that path itself has no edit. *)
+   directory here: that path itself has no edit.
+
+   01 §2.8: an edit another name records, which the filesystem takes this name
+   for, is not this name's. *)
 let read t rel =
   let p = manifest_path t rel in
   if Fs.is_dir p then `Absent
@@ -194,21 +202,39 @@ let read t rel =
     match Fs.read_file_opt p with
       | None -> `Absent
       | Some b -> (
-          match decode b with Some e -> `Edit e | None -> `Unparseable))
+          match decode b with
+            | Some e when e.name <> Names.leaf_of rel -> `Absent
+            | Some e -> `Edit e
+            | None -> `Unparseable))
+
+let clash t rel =
+  let p = manifest_path t rel in
+  if Fs.is_dir p then None
+  else (
+    match Option.bind (Fs.read_file_opt p) decode with
+      | Some e when e.name <> Names.leaf_of rel -> Some e.name
+      | _ -> None)
 
 let edit t rel = match read t rel with `Edit e -> Some e | _ -> None
 
 (* A folder whose edits are all gone leaves its directory here, in the way of
    a file taking its name. *)
-let write ?(durable = true) t rel e =
+let write_edit ?(durable = true) ?moving t rel e =
+  (match clash t rel with
+    | Some held when Some held <> moving -> Names.name_clash rel held
+    | _ -> ());
+  Local_name.mkdirs t.manifests (Names.parent_of rel);
   let p = manifest_path t rel in
-  Fs.mkdir_p (Filename.dirname p);
-  if Fs.is_dir p then Unix.rmdir p;
-  if durable then Fs.durable_replace p (encode e) else Fs.replace p (encode e)
+  if Fs.is_dir p then Fs.rmdir p;
+  Local_name.create p (Names.leaf_of rel) (fun p ->
+      if durable then Fs.durable_replace p (encode e)
+      else Fs.replace p (encode e))
+
+let write ?durable t rel e = write_edit ?durable t rel e
 
 let remove t rel =
   let p = manifest_path t rel in
-  if Fs.release p then Fs.fsync_dir (Filename.dirname p)
+  if clash t rel = None && Fs.release p then Fs.fsync_dir (Filename.dirname p)
 
 (* An internal leaf, which no user name escapes to (04 §2.5). *)
 let set_aside_prefix = ".tsync-bad-"
@@ -226,8 +252,8 @@ let set_aside_path p =
   in
   pick 1
 
-(* Every decodable file of the tree is an edit, whatever its name. An escaped
-   folder's real name is the mirror's, which files the same escaped path. *)
+(* Every decodable file of the tree is an edit, whatever its name. A folder's
+   real name is its name marker's, else the mirror's at the same local path. *)
 let fold t f acc =
   let rec walk dir rel acc =
     List.fold_left
@@ -240,30 +266,29 @@ let fold t f acc =
           let p = Filename.concat dir local in
           match Fs.lstat_opt p with
             | Some { st_kind = S_DIR; _ } ->
+                let rel_local =
+                  String.sub p
+                    (String.length t.manifests + 1)
+                    (String.length p - String.length t.manifests - 1)
+                in
+                let mirror_dir = Filename.concat t.mirror_manifests rel_local in
                 let name =
-                  if String.starts_with ~prefix:Names.escape_prefix local then (
-                    let rel_local =
-                      String.sub p
-                        (String.length t.manifests + 1)
-                        (String.length p - String.length t.manifests - 1)
-                    in
-                    Option.value ~default:local
-                      (Fs.read_file_opt
-                         (Filename.concat
-                            (Filename.concat t.mirror_manifests rel_local)
-                            ".tsync-name")))
-                  else local
+                  match Fs.read_file_opt (Local_name.name_marker p) with
+                    | Some n -> n
+                    | None -> (
+                        match
+                          Local_name.reverse_leaf ~folders:t.mirror_folders
+                            mirror_dir
+                        with
+                          | Some n -> n
+                          | None ->
+                              Option.value ~default:local
+                                (Local_name.folder_name mirror_dir))
                 in
                 walk p (Names.join rel name) acc
             | Some { st_kind = S_REG; _ } -> (
                 match Option.bind (Fs.read_file_opt p) decode with
-                  | Some e ->
-                      let leaf =
-                        if String.starts_with ~prefix:Names.escape_prefix local
-                        then e.name
-                        else local
-                      in
-                      f acc (`Edit (Names.join rel leaf, e))
+                  | Some e -> f acc (`Edit (Names.join rel e.name, e))
                   | None -> f acc (`Bad p))
             | _ -> acc))
       acc
@@ -282,8 +307,14 @@ let move t ~src ~dst =
   match edit t src with
     | None -> ()
     | Some e ->
-        write t dst { e with name = Names.leaf_of dst };
-        remove t src
+        let s = manifest_path t src and d = manifest_path t dst in
+        (* A case-only rename reaches its own manifest: renamed in place. *)
+        if Fs.same_entry s d then (
+          Fs.rename s d;
+          write_edit ~moving:e.name t dst { e with name = Names.leaf_of dst })
+        else (
+          write t dst { e with name = Names.leaf_of dst };
+          remove t src)
 
 let bodies_named e =
   match e.content with

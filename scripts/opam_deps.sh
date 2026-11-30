@@ -20,7 +20,7 @@ for pkg in ffmpeg-av ffmpeg-avcodec ffmpeg-avfilter ffmpeg-avutil ffmpeg-swscale
 done
 opam update
 opam upgrade -y
-opam install --deps-only -y "$@"
+opam install --deps-only --with-test -y "$@"
 
 # The gate's formatting check needs the formatter at the version the
 # repository pins.

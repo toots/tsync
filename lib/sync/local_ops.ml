@@ -177,6 +177,11 @@ module Make (C : Engine_ctx.S) = struct
       (List.sort_uniq compare paths)
       f ()
 
+  (* 01 §2.8: two names the filesystem takes for one have two key locks, so
+     whatever makes a name also takes its folder's [names_lock]. No path ends
+     in "/", so it is no key's lock. *)
+  let names_lock path = Names.parent_of path ^ "/"
+  let with_new_name path f = with_keys [path; names_lock path] f
   let generation = Keyed_locks.generation klocks
   let bump = Keyed_locks.bump klocks
   let meta_holder = Atomic.make None
@@ -772,10 +777,12 @@ module Make (C : Engine_ctx.S) = struct
   let release = close_read
 
   (* 04 §4.7: every step idempotent; bodies go last so a reader of either
-     representation still finds its bytes. *)
+     representation still finds its bytes. An edit whose place the filesystem
+     takes for another key's name stays staged (01 §2.8). *)
   let promote_held path =
     match Staged.edit staged path with
-      | Some ({ state = Uploaded m; _ } as e) ->
+      | Some ({ state = Uploaded m; _ } as e)
+        when Mirror.clash mirror path = None ->
           (match e.content with
             | Slots slots ->
                 let cc = Cache.cc cache in
@@ -1090,9 +1097,49 @@ module Make (C : Engine_ctx.S) = struct
   let check_writable () =
     if C.read_only then Fail.raise_ Fail.Read_only "this domain is read-only"
 
+  (* 01 §2.8: the name another key records at a path's place, mirror or
+     staged, when the filesystem takes the path for it. A move's own source,
+     [moving_from] in the same folder, is no clash: a case-only move is done in
+     place. *)
+  let clash_of ?moving_from path =
+    let held =
+      match Mirror.clash mirror path with
+        | Some _ as held -> held
+        | None -> Staged.clash staged path
+    in
+    match (held, moving_from) with
+      | Some h, Some src
+        when Names.parent_of src = Names.parent_of path && h = Names.leaf_of src
+        ->
+          None
+      | _ -> held
+
+  (* A local operation onto such a name is refused like one onto a taken
+     name. *)
+  let refuse_clash ?moving_from path =
+    Option.iter (Names.name_clash path) (clash_of ?moving_from path)
+
+  (* A write with nothing to extend makes the file, as a handle whose file was
+     moved away does. The folder's lock sorts before the key's, so a write that
+     finds it makes the file only once it holds the key starts again with both. *)
+  let makes path =
+    Staged.edit staged path = None && Mirror.kind mirror path = `Absent
+
+  let rec with_write_lock path f =
+    if makes path then
+      with_new_name path (fun () ->
+          refuse_clash path;
+          f ())
+    else (
+      match
+        with_key path (fun () -> if makes path then None else Some (f ()))
+      with
+        | Some v -> v
+        | None -> with_write_lock path f)
+
   let write path ~off data =
     check_writable ();
-    with_key path (fun () ->
+    with_write_lock path (fun () ->
         changing ~durable:false path @@ fun () ->
         let before = Staged.edit staged path in
         let e0 = staged_for path in
@@ -1139,7 +1186,7 @@ module Make (C : Engine_ctx.S) = struct
 
   let truncate path size =
     check_writable ();
-    with_key path (fun () ->
+    with_write_lock path (fun () ->
         changing ~durable:false path @@ fun () ->
         let before = Staged.edit staged path in
         let e = staged_for path in
@@ -1200,11 +1247,12 @@ module Make (C : Engine_ctx.S) = struct
 
   let create path ~exclusive =
     check_writable ();
-    with_key path (fun () ->
+    with_new_name path (fun () ->
         if exclusive && exists path then
           Fail.raise_ Fail.Exists "%s exists" path;
         if Mirror.kind mirror path = `Dir then
           Fail.raise_ Fail.Exists "%s is a folder" path;
+        refuse_clash path;
         changing ~durable:false path @@ fun () ->
         let before = Staged.edit staged path in
         let e =
@@ -1263,7 +1311,9 @@ module Make (C : Engine_ctx.S) = struct
     let parent = Names.parent_of path in
     Names.join parent
       (Conflict.free ~client:C.client_name ~is_dir
-         ~taken:(fun leaf -> kind (Names.join parent leaf) <> `Absent)
+         ~taken:(fun leaf ->
+           let q = Names.join parent leaf in
+           kind q <> `Absent || clash_of q <> None)
          (Names.leaf_of path))
 
   (* security-model §7.3: a file handed over from another filesystem is read a
@@ -1364,9 +1414,10 @@ module Make (C : Engine_ctx.S) = struct
       match base with Some b -> content_id path <> Some b | None -> false
     in
     let path = if stale then aside_name path ~is_dir:false else path in
-    with_key path (fun () ->
+    with_new_name path (fun () ->
         if Mirror.kind mirror path = `Dir then
           Fail.raise_ Fail.Exists "%s is a folder" path;
+        refuse_clash path;
         changing path @@ fun () ->
         let before = Staged.edit staged path in
         let current = content_id path in
@@ -1521,8 +1572,10 @@ module Make (C : Engine_ctx.S) = struct
           | `Dir -> if exclusive then Fail.raise_ Fail.Exists "%s exists" path
           | `File -> Fail.raise_ Fail.Exists "%s is a file" path
           | `Absent ->
+              with_new_name path @@ fun () ->
               if Staged.edit staged path <> None then
                 Fail.raise_ Fail.Exists "%s is a file" path;
+              refuse_clash path;
               ignore (require_parent path);
               let id = Identity.mint folder_minter in
               namespace_op
@@ -1703,6 +1756,12 @@ module Make (C : Engine_ctx.S) = struct
           if sk = `Absent then Fail.absent "%s: no such file or folder" src;
           if exclusive && dk <> `Absent then
             Fail.raise_ Fail.Exists "%s exists" dst;
+          let is_dir = sk = `Dir in
+          let edits =
+            if is_dir then List.map fst (Staged.edits_under staged src) else []
+          in
+          with_keys ([src; dst; names_lock dst] @ edits) @@ fun () ->
+          refuse_clash ~moving_from:src dst;
           (match (sk, dk) with
             | `Dir, `Dir ->
                 if
@@ -1713,36 +1772,31 @@ module Make (C : Engine_ctx.S) = struct
             | `Dir, `File -> Fail.raise_ Fail.Exists "%s is a file" dst
             | _ -> ());
           ignore (require_parent dst);
-          let is_dir = sk = `Dir in
           if is_dir then (
             ignore (require_parent src);
             let id = require_id src in
             let replaced = if dk = `Dir then Some (require_id dst) else None in
-            let locked =
-              [src; dst] @ List.map fst (Staged.edits_under staged src)
-            in
             namespace_op
               (Op.Rename { dst; src; is_dir; size = None; id = Some id })
               (fun () ->
-                with_keys locked (fun () ->
-                    Option.iter (rmdir_held dst) replaced;
-                    note_folder id;
-                    repost_moved (rename_local ~src ~dst ~is_dir:true);
-                    settle_folder id)))
+                Option.iter (rmdir_held dst) replaced;
+                note_folder id;
+                repost_moved (rename_local ~src ~dst ~is_dir:true);
+                settle_folder id))
           else
             namespace_op
               (Op.Rename
                  { dst; src; is_dir; size = Some (size_of src); id = None })
               (fun () ->
-                with_keys [src; dst] (fun () ->
-                    if dk = `File then delete_held dst;
-                    move_file_held ~src ~dst))))
+                if dk = `File then delete_held dst;
+                move_file_held ~src ~dst)))
 
   (* A manifest whose chunks the main holds becomes the key's local value, as
      one local operation (publication §4.12); under the metadata lock. *)
-  let install path (m : Manifest.t) =
+  let install ?(check = ignore) path (m : Manifest.t) =
     let m = Manifest.rename m (Names.leaf_of path) in
-    with_key path (fun () ->
+    with_new_name path (fun () ->
+        check ();
         let m = Manifest.with_times m (carried path (Manifest.times m)) in
         begin_change path;
         ignore (discard_edit path);
@@ -1763,7 +1817,9 @@ module Make (C : Engine_ctx.S) = struct
     with_meta (fun () ->
         if exclusive && exists path then
           Fail.raise_ Fail.Exists "%s exists" path;
-        install path
+        install
+          ~check:(fun () -> refuse_clash path)
+          path
           (Manifest.symlink ~name:(Names.leaf_of path) ~times:(new_times ())
              target))
 

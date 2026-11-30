@@ -70,7 +70,7 @@ decides it, and it travels upward as data.
 |---|---|---|---|
 | **ABSENT** | | An authority for the name was reachable and answered that the object does not exist. At domain level, the rules of §5.2 held. | no |
 | **EXISTS** | `exists`, `not_empty` | The name is held by something else: a lost conditional create, `EEXIST`, `ENOTEMPTY`. A considered answer about a name; conflict policy resolves it. | no |
-| **REFUSED** | `denied`, `read_only`, `other` | The authority answered and will answer the same: permissions or credentials (`denied`); a read-only store or domain (`read_only`); any other permanent refusal whose cause this side cannot name (`other`). | not until configuration changes |
+| **REFUSED** | `denied`, `read_only`, `name`, `other` | The authority answered and will answer the same: permissions or credentials (`denied`); a read-only store or domain (`read_only`); a name the local filesystem cannot hold, which a mirror files under its escape handle instead ([01 §2.8](../01-core.md#28-mirror-escaping-local-names-for-real-paths)) (`name`); any other permanent refusal whose cause this side cannot name (`other`). | not until configuration changes |
 | **INVALID** | | The request is malformed on this side: a bad argument, a malformed key or reference, an unknown action, bad JSON. | no |
 | **CORRUPT** | `missing_chunks`, `other` | An answer was obtained and contradicts what it must be: bytes that do not hash to their key, a length that disagrees with the manifest, a manifest with a hole, a range answer longer than asked, an undecodable object or local record, a dependency no member holds after all were asked. `missing_chunks` is a store refusing to take a log entry, a manifest or a version whose chunks it does not hold; it carries the missing chunk keys. The thing exists and is wrong. | no; only repair (for `missing_chunks`, the writer re-sends the named chunks) |
 | **UNPREPARED** | `paused`, `locked`, `other` | Local state cannot express the operation yet: the user paused the domain's remote work and the operation needs it (`paused`); the operation needs the domain's vault key and this machine does not hold it ([vault §6](../extensions/vault.md#6-unlocking-and-the-keystore)) (`locked`); the parent folder has no id here, or the log holds an entry of a version this client does not know (`other`). A user action (resume, sync) or convergence clears it. | not by itself |
@@ -140,7 +140,8 @@ files, staged data, the cache, durable records.
 | `EMFILE`, `ENFILE`, `ENOMEM`, `ENOBUFS`, `ENOSPC`, `EDQUOT`, `EIO`, `EAGAIN`, `EBUSY`, `ETXTBSY` | TRANSIENT/local |
 | `EACCES`, `EPERM` | REFUSED/denied |
 | `EROFS` | REFUSED/read_only |
-| any other errno (`ENAMETOOLONG`, `ELOOP`, `EINVAL`, `EISDIR`, `EXDEV`, `EFBIG`, …) | REFUSED/other |
+| `ENAMETOOLONG`, `EILSEQ`, `EINVAL` (a name the filesystem cannot hold) | REFUSED/name |
+| any other errno (`ELOOP`, `EISDIR`, `EXDEV`, `EFBIG`, …) | REFUSED/other |
 
 - The same errno has the same kind on every verb.
 - A local-filesystem store has its own breaker cell; TRANSIENT/link from it counts against it

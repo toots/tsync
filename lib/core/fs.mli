@@ -124,6 +124,8 @@ val unlink_quiet : string -> unit
     exists, which is never replaced. *)
 val create_new : ?perm:int -> string -> string -> unit
 
+val rmdir : string -> unit
+
 (** Remove a tree without following symbolic links. *)
 val rm_rf : string -> unit
 
@@ -169,6 +171,10 @@ val make_private : string -> unit
 (** EEXIST when the target exists. *)
 val rename_noreplace : string -> string -> unit
 
+(** Whether two paths reach one entry: a filesystem that takes two names for
+    one, or the same name twice. *)
+val same_entry : string -> string -> bool
+
 val link : string -> string -> unit
 
 (** A fresh temporary name in [dir]. *)
@@ -180,7 +186,7 @@ val write_temp_with :
   ?sync:bool -> ?perm:int -> string -> (Unix.file_descr -> unit) -> string
 
 (** Write [data] to a new temporary in [dir] and fsync it. *)
-val write_temp : ?perm:int -> string -> string -> string
+val write_temp : ?sync:bool -> ?perm:int -> string -> string -> string
 
 val write_temp_bigstring : ?perm:int -> string -> bigstring -> string
 
@@ -284,3 +290,28 @@ val syncfs : string -> unit
 
 (** Whether {!syncfs} returns once the files written before it are durable. *)
 val syncfs_is_barrier : bool
+
+(** {1 Test filesystems (spec 09 §5.7)} *)
+
+(** The path-based operations a mounted filesystem provides; each raises
+    [Unix_error] as the system call would. *)
+type backend = {
+  stat : string -> Unix.LargeFile.stats;
+  lstat : string -> Unix.LargeFile.stats;
+  read : string -> string;
+  create : string -> string -> unit;  (** exclusive, with its content *)
+  rename : string -> string -> unit;
+  rename_noreplace : string -> string -> unit;
+  link : string -> string -> unit;
+  unlink : string -> unit;
+  mkdir : string -> int -> unit;
+  rmdir : string -> unit;
+  readdir : string -> string list;
+  file_times : string -> int * int;  (** mtime and creation, in ns *)
+}
+
+(** Every path at or under [at] goes to the backend from now on. An operation
+    through a descriptor raises [Invalid_argument] there. *)
+val mount : at:string -> backend -> unit
+
+val unmount : at:string -> unit

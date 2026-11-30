@@ -1,0 +1,233 @@
+== A ext4, B ext4
+  c1: both edit one side of a case pair
+    all: c1/Report.txt=a:R  c1/report.txt=b:r
+    converged true, nothing lost true
+  c2: both create names differing in case
+    all: c2/Notes.txt=a:Notes  c2/notes.txt=b:notes
+    converged true, nothing lost true
+  c3: both create the NFC and NFD spellings
+    all: c3/cafe\204\129.txt=b:nfd  c3/caf\195\169.txt=a:nfc
+    converged true, nothing lost true
+  c4: a case-only rename against an edit
+    all: c4/Notes.txt=seed  c4/notes.txt=b:edit
+    converged true, nothing lost true
+  c5: a rename onto a name the other creates in another case
+    all: c5/B.txt=seed-a  c5/b.txt=b:new
+    converged true, nothing lost true
+  c6: a name-clash copy deleted against an edit
+    all: c6/Report.txt=seed-R  c6/report (name clash).txt=b:edit  c6/report.txt=seed-r
+    converged true, nothing lost true
+  c7: one side of a case pair deleted against an edit of the other
+    all: c7/Report.txt=b:edit
+    converged true, nothing lost true
+  c8: a folder's case-only rename against a file added in it
+    all: c8/Docs/  c8/Docs/new.txt=b:new  c8/Docs/x.txt=seed-x
+    converged true, nothing lost true
+  c9: a folder renamed onto its case pair against a move into it
+    all: c9/Photos/  c9/Photos/a.jpg=seed-a  c9/Photos/b.jpg=seed-b  c9/photos/
+    converged true, nothing lost true
+  c10: a folder removed against a file created in its other case
+    all: c10/Old/  c10/Old/y.txt=b:y
+    converged true, nothing lost true
+  c11: two folders in case pair, made in a folder that was there
+    all: c11/Photos/  c11/Photos/a.jpg=a:a  c11/photos/  c11/photos/b.jpg=a:b
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
+    converged true, nothing lost true
+  A failed 2 times, first: c6/report (name clash).txt: no such file [absent]
+== A ext4, B apfs
+  c1: both edit one side of a case pair
+    all: c1/Report.txt=a:R  c1/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c2: both create names differing in case
+    all: c2/Notes.txt=a:Notes  c2/notes (name clash).txt=b:notes
+    converged true, nothing lost true
+  c3: both create the NFC and NFD spellings
+    all: c3/cafe\204\129.txt=b:nfd  c3/caf\195\169 (name clash).txt=a:nfc
+    converged true, nothing lost true
+  c4: a case-only rename against an edit
+    all: c4/Notes.txt=seed  c4/notes (name clash).txt=b:edit
+    converged true, nothing lost true
+  c5: a rename onto a name the other creates in another case
+    all: c5/B.txt=seed-a  c5/b (name clash).txt=b:new
+    converged true, nothing lost true
+  c6: a name-clash copy deleted against an edit
+    all: c6/Report.txt=seed-R  c6/report (name clash).txt=b:edit
+    converged true, nothing lost true
+  c7: one side of a case pair deleted against an edit of the other
+    all: c7/Report.txt=b:edit  c7/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c8: a folder's case-only rename against a file added in it
+    all: c8/Docs/  c8/Docs/new.txt=b:new  c8/Docs/x.txt=seed-x
+    converged true, nothing lost true
+  c9: a folder renamed onto its case pair against a move into it
+    all: c9/photos (name clash)/  c9/photos (name clash)/b.jpg=seed-b  c9/photos/  c9/photos/a.jpg=seed-a
+    converged true, nothing lost true
+  c10: a folder removed against a file created in its other case
+    all: 
+    converged true, nothing lost true
+  c11: two folders in case pair, made in a folder that was there
+    all: c11/Photos/  c11/Photos/a.jpg=a:a  c11/photos (name clash)/  c11/photos (name clash)/b.jpg=a:b
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy 2 from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
+    converged true, nothing lost true
+  A failed 1 times, first: c7/report.txt: no such file [absent]
+  B failed 3 times, first: c1/report.txt: the filesystem takes it for \"Report.txt\" [exists/exists]
+== A apfs, B ext4
+  c1: both edit one side of a case pair
+    all: c1/Report.txt=a:R  c1/report (name clash 2).txt=b:r  c1/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c2: both create names differing in case
+    all: c2/Notes.txt=a:Notes  c2/notes (name clash).txt=b:notes
+    converged true, nothing lost true
+  c3: both create the NFC and NFD spellings
+    all: c3/cafe\204\129.txt=b:nfd  c3/caf\195\169 (name clash).txt=a:nfc
+    converged true, nothing lost true
+  c4: a case-only rename against an edit
+    all: c4/Notes.txt=seed  c4/notes (name clash).txt=b:edit
+    converged true, nothing lost true
+  c5: a rename onto a name the other creates in another case
+    all: c5/B.txt=seed-a  c5/b (name clash).txt=b:new
+    converged true, nothing lost true
+  c6: a name-clash copy deleted against an edit
+    all: c6/Report.txt=seed-R  c6/report (name clash).txt=b:edit
+    converged true, nothing lost true
+  c7: one side of a case pair deleted against an edit of the other
+    all: c7/Report.txt=b:edit  c7/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c8: a folder's case-only rename against a file added in it
+    all: c8/Docs/  c8/Docs/new.txt=b:new  c8/Docs/x.txt=seed-x
+    converged true, nothing lost true
+  c9: a folder renamed onto its case pair against a move into it
+    all: c9/photos (name clash)/  c9/photos (name clash)/b.jpg=seed-b  c9/photos/  c9/photos/a.jpg=seed-a
+    converged true, nothing lost true
+  c10: a folder removed against a file created in its other case
+    all: c10/Old/  c10/Old/y.txt=b:y
+    converged true, nothing lost true
+  c11: two folders in case pair, made in a folder that was there
+    all: c11/Photos/  c11/Photos/a.jpg=a:a
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B) (name clash).txt=seed-c
+    converged true, nothing lost true
+  A failed 2 times, first: c7/report.txt: no such file [absent]
+  B failed 1 times, first: c9/photos/b.jpg: no such file or folder [absent]
+== A apfs, B ntfs
+  c1: both edit one side of a case pair
+    all: c1/Report.txt=a:R  c1/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c2: both create names differing in case
+    all: c2/Notes.txt=a:Notes  c2/notes (name clash).txt=b:notes
+    converged true, nothing lost true
+  c3: both create the NFC and NFD spellings
+    all: c3/cafe\204\129.txt=b:nfd  c3/caf\195\169 (name clash).txt=a:nfc
+    converged true, nothing lost true
+  c4: a case-only rename against an edit
+    all: c4/Notes.txt=seed  c4/notes (name clash).txt=b:edit
+    converged true, nothing lost true
+  c5: a rename onto a name the other creates in another case
+    all: c5/B.txt=seed-a  c5/b (name clash).txt=b:new
+    converged true, nothing lost true
+  c6: a name-clash copy deleted against an edit
+    all: c6/Report.txt=seed-R  c6/report (name clash).txt=b:edit
+    converged true, nothing lost true
+  c7: one side of a case pair deleted against an edit of the other
+    all: c7/Report.txt=b:edit  c7/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c8: a folder's case-only rename against a file added in it
+    all: c8/Docs/  c8/Docs/new.txt=b:new  c8/Docs/x.txt=seed-x
+    converged true, nothing lost true
+  c9: a folder renamed onto its case pair against a move into it
+    all: c9/photos (name clash)/  c9/photos (name clash)/b.jpg=seed-b  c9/photos/  c9/photos/a.jpg=seed-a
+    converged true, nothing lost true
+  c10: a folder removed against a file created in its other case
+    all: 
+    converged true, nothing lost true
+  c11: two folders in case pair, made in a folder that was there
+    all: c11/Photos/  c11/Photos/a.jpg=a:a
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy 2 from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
+    converged true, nothing lost true
+  A failed 2 times, first: c7/report.txt: no such file [absent]
+  B failed 3 times, first: c1/report.txt: the filesystem takes it for \"Report.txt\" [exists/exists]
+== A ext4, B hfs+
+  c1: both edit one side of a case pair
+    all: c1/Report.txt=a:R  c1/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c2: both create names differing in case
+    all: c2/Notes.txt=a:Notes  c2/notes (name clash).txt=b:notes
+    converged true, nothing lost true
+  c3: both create the NFC and NFD spellings
+    all: c3/cafe\204\129.txt=b:nfd  c3/caf\195\169 (name clash).txt=a:nfc
+    converged true, nothing lost true
+  c4: a case-only rename against an edit
+    all: c4/Notes.txt=seed  c4/notes (name clash).txt=b:edit
+    converged true, nothing lost true
+  c5: a rename onto a name the other creates in another case
+    all: c5/B.txt=seed-a  c5/b (name clash).txt=b:new
+    converged true, nothing lost true
+  c6: a name-clash copy deleted against an edit
+    all: c6/Report.txt=seed-R  c6/report (name clash).txt=b:edit
+    converged true, nothing lost true
+  c7: one side of a case pair deleted against an edit of the other
+    all: c7/Report.txt=b:edit  c7/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c8: a folder's case-only rename against a file added in it
+    all: c8/Docs/  c8/Docs/new.txt=b:new  c8/Docs/x.txt=seed-x
+    converged true, nothing lost true
+  c9: a folder renamed onto its case pair against a move into it
+    all: c9/photos (name clash)/  c9/photos (name clash)/b.jpg=seed-b  c9/photos/  c9/photos/a.jpg=seed-a
+    converged true, nothing lost true
+  c10: a folder removed against a file created in its other case
+    all: 
+    converged true, nothing lost true
+  c11: two folders in case pair, made in a folder that was there
+    all: c11/Photos/  c11/Photos/a.jpg=a:a  c11/photos (name clash)/  c11/photos (name clash)/b.jpg=a:b
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy 2 from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
+    converged true, nothing lost true
+  A failed 1 times, first: c7/report.txt: no such file [absent]
+  B failed 3 times, first: c1/report.txt: the filesystem takes it for \"Report.txt\" [exists/exists]
+== A latin1, B apfs
+  c1: both edit one side of a case pair
+    all: c1/Report.txt=a:R  c1/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c2: both create names differing in case
+    all: c2/Notes.txt=a:Notes  c2/notes (name clash).txt=b:notes
+    converged true, nothing lost true
+  c3: both create the NFC and NFD spellings
+    all: c3/cafe\204\129.txt=b:nfd  c3/caf\195\169 (name clash).txt=a:nfc
+    converged true, nothing lost true
+  c4: a case-only rename against an edit
+    all: c4/Notes.txt=seed  c4/notes (name clash).txt=b:edit
+    converged true, nothing lost true
+  c5: a rename onto a name the other creates in another case
+    all: c5/B.txt=seed-a  c5/b (name clash).txt=b:new
+    converged true, nothing lost true
+  c6: a name-clash copy deleted against an edit
+    all: c6/Report.txt=seed-R  c6/report (name clash).txt=b:edit
+    converged true, nothing lost true
+  c7: one side of a case pair deleted against an edit of the other
+    all: c7/Report.txt=b:edit  c7/report (name clash).txt=seed-r
+    converged true, nothing lost true
+  c8: a folder's case-only rename against a file added in it
+    all: c8/Docs/  c8/Docs/new.txt=b:new  c8/Docs/x.txt=seed-x
+    converged true, nothing lost true
+  c9: a folder renamed onto its case pair against a move into it
+    all: c9/photos (name clash)/  c9/photos (name clash)/b.jpg=seed-b  c9/photos/  c9/photos/a.jpg=seed-a
+    converged true, nothing lost true
+  c10: a folder removed against a file created in its other case
+    all: 
+    converged true, nothing lost true
+  c11: two folders in case pair, made in a folder that was there
+    all: c11/Photos/  c11/Photos/a.jpg=a:a  c11/photos (name clash)/  c11/photos (name clash)/b.jpg=a:b
+    converged true, nothing lost true
+  c12: a handed-over file on a stale base, its copy's name in another case
+    all: c12/Notes (conflicted copy 2 from B).txt=b:whole  c12/Notes.txt=seed-N  c12/notes (conflicted copy from B).txt=seed-c
+    converged true, nothing lost true
+  A failed 1 times, first: c7/report.txt: no such file [absent]
+  B failed 3 times, first: c1/report.txt: the filesystem takes it for \"Report.txt\" [exists/exists]

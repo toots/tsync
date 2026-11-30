@@ -70,6 +70,8 @@ let () =
       ("a/b", false);
       ("..", false);
       (".tsync-x", false);
+      (".TSYNC-x", false);
+      (".Tsync-x", false);
       ("SHARES", true);
       ("SHARES", false);
       ("Family Photos", false);

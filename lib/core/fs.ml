@@ -67,8 +67,99 @@ let opt f =
     | exception Unix.Unix_error (e, fn, arg) ->
         raise (Fail.E (Fail.of_unix e fn arg))
 
-let stat_opt p = opt (fun () -> Unix.LargeFile.stat p)
-let lstat_opt p = opt (fun () -> Unix.LargeFile.lstat p)
+(* 09 §5.7: a test mounts a filesystem of its own at a path; every path-based
+   operation below goes to it. Each raises [Unix_error] as the system call
+   would. *)
+type backend = {
+  stat : string -> Unix.LargeFile.stats;
+  lstat : string -> Unix.LargeFile.stats;
+  read : string -> string;
+  create : string -> string -> unit;
+  rename : string -> string -> unit;
+  rename_noreplace : string -> string -> unit;
+  link : string -> string -> unit;
+  unlink : string -> unit;
+  mkdir : string -> int -> unit;
+  rmdir : string -> unit;
+  readdir : string -> string list;
+  file_times : string -> int * int;
+}
+
+let mounts : (string * backend) list Atomic.t = Atomic.make []
+let mount ~at b = Atomic.set mounts ((at, b) :: Atomic.get mounts)
+
+let unmount ~at =
+  Atomic.set mounts (List.filter (fun (a, _) -> a <> at) (Atomic.get mounts))
+
+let mounted p =
+  match Atomic.get mounts with
+    | [] -> None
+    | ms ->
+        List.find_map
+          (fun (at, b) ->
+            if p = at || String.starts_with ~prefix:(at ^ "/") p then Some b
+            else None)
+          ms
+
+(* A descriptor has no equivalent on a mounted filesystem. *)
+let unmounted ~op p =
+  if mounted p <> None then
+    invalid_arg (op ^ ": " ^ p ^ " is on a test filesystem")
+
+let both ~op a b ~sys ~mock =
+  match (mounted a, mounted b) with
+    | None, None -> sys a b
+    | Some x, Some _ -> mock x a b
+    | _ -> raise (Unix.Unix_error (Unix.EXDEV, op, a))
+
+let on p ~sys ~mock = match mounted p with Some b -> mock b p | None -> sys p
+
+let stat_opt p =
+  opt (fun () -> on p ~sys:Unix.LargeFile.stat ~mock:(fun b -> b.stat))
+
+let lstat_opt p =
+  opt (fun () -> on p ~sys:Unix.LargeFile.lstat ~mock:(fun b -> b.lstat))
+
+let sys_unlink p = on p ~sys:unix_unlink ~mock:(fun b -> b.unlink)
+let sys_rmdir p = on p ~sys:Unix.rmdir ~mock:(fun b -> b.rmdir)
+
+let sys_mkdir p perm =
+  match mounted p with Some b -> b.mkdir p perm | None -> Unix.mkdir p perm
+
+let sys_rename = both ~op:"rename" ~sys:unix_rename ~mock:(fun b -> b.rename)
+let sys_link = both ~op:"link" ~sys:Unix.link ~mock:(fun b -> b.link)
+
+let rename_if_absent a b =
+  match lstat_opt b with
+    | Some _ -> raise (Unix.Unix_error (Unix.EEXIST, "rename", b))
+    | None -> sys_rename a b
+
+(* NFS, CIFS and some FUSE filesystems refuse a no-replace rename as an
+   invalid or unsupported call (macOS's ENOTSUP is unknown to Unix): a file is
+   linked then, which never replaces. Windows's rename never replaces, so its
+   refusals stand.
+   ponytail: a directory, or a file on a filesystem without links, is renamed
+   after a check that races other writers, which tsync's key locks exclude. *)
+let sys_rename_noreplace a b =
+  try
+    both ~op:"rename" ~sys:rename_noreplace_
+      ~mock:(fun b -> b.rename_noreplace)
+      a b
+  with
+  | Unix.Unix_error
+      ((Unix.EINVAL | Unix.ENOSYS | Unix.EOPNOTSUPP | Unix.EUNKNOWNERR _), _, _)
+  when not Sys.win32
+  -> (
+    match lstat_opt a with
+      | Some { st_kind = S_DIR; _ } -> rename_if_absent a b
+      | _ -> (
+          match sys_link a b with
+            | () -> sys_unlink a
+            | exception
+                Unix.Unix_error
+                  ((Unix.EPERM | Unix.EOPNOTSUPP | Unix.EMLINK), _, _) ->
+                rename_if_absent a b))
+
 let exists p = stat_opt p <> None
 
 type times = { mtime : int; created : int }
@@ -82,9 +173,15 @@ let sets_created = Sys.win32 || is_macos
 let carried_over ~held t = { t with created = min held.created t.created }
 let now () = Int.of_float (Unix.gettimeofday () *. 1e9)
 let seconds ns = Float.of_int ns /. 1e9
-let times p = times_of (sys (fun () -> times_ p))
+
+let times p =
+  times_of (sys (fun () -> on p ~sys:times_ ~mock:(fun b -> b.file_times)))
+
 let ftimes fd = times_of (sys (fun () -> ftimes_ fd))
-let set_times p t = sys (fun () -> set_times_ p t.mtime t.created)
+
+let set_times p t =
+  unmounted ~op:"set_times" p;
+  sys (fun () -> set_times_ p t.mtime t.created)
 
 let kind p =
   match lstat_opt p with
@@ -100,6 +197,7 @@ let is_dir p =
   match stat_opt p with Some { st_kind = S_DIR; _ } -> true | _ -> false
 
 let unix_openfile p flags perm =
+  unmounted ~op:"open" p;
   Unix.openfile p (Unix.O_CLOEXEC :: Unix.O_SHARE_DELETE :: flags) perm
 
 let openfile ?(perm = 0o600) p flags =
@@ -127,9 +225,12 @@ let read_fd_all fd =
   Buffer.contents buf
 
 let read_file_opt p =
-  match opt (fun () -> unix_openfile p [O_RDONLY] 0) with
-    | None -> None
-    | Some fd -> Some (with_fd fd read_fd_all)
+  match mounted p with
+    | Some b -> opt (fun () -> b.read p)
+    | None -> (
+        match opt (fun () -> unix_openfile p [O_RDONLY] 0) with
+          | None -> None
+          | Some fd -> Some (with_fd fd read_fd_all))
 
 let read_file p =
   match read_file_opt p with
@@ -137,21 +238,24 @@ let read_file p =
     | None -> Fail.absent "%s: no such file" p
 
 let readdir_opt p =
-  match opt (fun () -> Unix.opendir p) with
-    | None -> None
-    | Some dh ->
-        Fun.protect
-          ~finally:(fun () -> try Unix.closedir dh with _ -> ())
-          (fun () ->
-            let rec go acc =
-              match eintr (fun () -> Unix.readdir dh) with
-                | "." | ".." -> go acc
-                | n -> go (n :: acc)
-                | exception End_of_file -> acc
-                | exception Unix.Unix_error (e, fn, a) ->
-                    raise (Fail.E (Fail.of_unix e fn a))
-            in
-            Some (List.sort compare (go [])))
+  match mounted p with
+    | Some b -> Option.map (List.sort compare) (opt (fun () -> b.readdir p))
+    | None -> (
+        match opt (fun () -> Unix.opendir p) with
+          | None -> None
+          | Some dh ->
+              Fun.protect
+                ~finally:(fun () -> try Unix.closedir dh with _ -> ())
+                (fun () ->
+                  let rec go acc =
+                    match eintr (fun () -> Unix.readdir dh) with
+                      | "." | ".." -> go acc
+                      | n -> go (n :: acc)
+                      | exception End_of_file -> acc
+                      | exception Unix.Unix_error (e, fn, a) ->
+                          raise (Fail.E (Fail.of_unix e fn a))
+                  in
+                  Some (List.sort compare (go []))))
 
 let readdir p = Option.value ~default:[] (readdir_opt p)
 
@@ -170,7 +274,7 @@ let fsync fd = sys (fun () -> fsync_ fd)
 (* Windows cannot open a directory to flush it, and has nothing to flush: NTFS
    journals metadata and renames are written through (cloud-files §5.1). *)
 let fsync_dir d =
-  if not Sys.win32 then (
+  if (not Sys.win32) && mounted d = None then (
     match opt (fun () -> Unix.openfile d [O_RDONLY; O_CLOEXEC] 0) with
       | None -> ()
       | Some fd -> with_fd fd fsync)
@@ -183,7 +287,7 @@ let mkdir_p ?(perm = 0o700) ?(durable = true) d =
         | Some _ -> ()
         | None -> (
             go (Filename.dirname d);
-            match eintr (fun () -> Unix.mkdir d perm) with
+            match eintr (fun () -> sys_mkdir d perm) with
               | () ->
                   (* Windows ignores the mode, so a private one is applied. *)
                   if Sys.win32 && perm land 0o077 = 0 then make_private d;
@@ -194,11 +298,11 @@ let mkdir_p ?(perm = 0o700) ?(durable = true) d =
   in
   go d
 
-let unlink_quiet p = try eintr (fun () -> unix_unlink p) with _ -> ()
+let unlink_quiet p = try eintr (fun () -> sys_unlink p) with _ -> ()
 
 (* Answers whether something was removed; any error but absence is raised. *)
 let release p =
-  match opt (fun () -> unix_unlink p) with Some () -> true | None -> false
+  match opt (fun () -> sys_unlink p) with Some () -> true | None -> false
 
 let temp_in dir = Filename.concat dir (Names.temp_name ())
 
@@ -216,10 +320,15 @@ let write_temp_with ?(sync = true) ?(perm = 0o600) dir write =
      raise e);
   tmp
 
-let write_temp ?perm dir data =
-  write_temp_with ?perm dir (fun fd -> write_all fd data)
+let write_temp ?sync ?perm dir data =
+  match mounted dir with
+    | Some b ->
+        let tmp = temp_in dir in
+        sys (fun () -> b.create tmp data);
+        tmp
+    | None -> write_temp_with ?sync ?perm dir (fun fd -> write_all fd data)
 
-let rename ?(op = "") a b = sys ~op (fun () -> unix_rename a b)
+let rename ?(op = "") a b = sys ~op (fun () -> sys_rename a b)
 
 (* Written aside and linked into place, so [p] is whole or absent, and a link
    never replaces a file. *)
@@ -228,13 +337,13 @@ let create_new ?perm p data =
   let tmp = write_temp ?perm dir data in
   Fun.protect
     ~finally:(fun () -> unlink_quiet tmp)
-    (fun () -> sys ~op:"link" (fun () -> Unix.link tmp p));
+    (fun () -> sys ~op:"link" (fun () -> sys_link tmp p));
   fsync_dir dir
 
 let replace_gen ?(sync = true) ~dir_sync ?perm p data =
   let dir = Filename.dirname p in
   mkdir_p dir;
-  let tmp = write_temp_with ~sync ?perm dir (fun fd -> write_all fd data) in
+  let tmp = write_temp ~sync ?perm dir data in
   (try rename tmp p
    with e ->
      unlink_quiet tmp;
@@ -247,7 +356,7 @@ let replace ?perm p data = replace_gen ~dir_sync:false ?perm p data
 let replace_unsynced ?perm p data =
   replace_gen ~sync:false ~dir_sync:false ?perm p data
 
-let link a b = sys (fun () -> Unix.link a b)
+let link a b = sys (fun () -> sys_link a b)
 
 (* Durable create-if-absent: the winner's body is whole the instant its name
    appears. *)
@@ -259,7 +368,7 @@ let create_if_absent_with ?perm ~on_temp p data =
     ~finally:(fun () -> unlink_quiet tmp)
     (fun () ->
       on_temp tmp;
-      match eintr (fun () -> Unix.link tmp p) with
+      match eintr (fun () -> sys_link tmp p) with
         | () ->
             fsync_dir dir;
             `Created
@@ -270,7 +379,7 @@ let create_if_absent_with ?perm ~on_temp p data =
           -> (
             (* Android's policy denies link(2) in app data with EACCES (pitfall
                B-8.11). *)
-              match eintr (fun () -> rename_noreplace_ tmp p) with
+              match eintr (fun () -> sys_rename_noreplace tmp p) with
               | () ->
                   fsync_dir dir;
                   `Created
@@ -292,12 +401,14 @@ let append_durable ?(perm = 0o600) p line =
       fsync fd);
   if not existed then fsync_dir (Filename.dirname p)
 
+let rmdir p = sys (fun () -> sys_rmdir p)
+
 let rec rm_rf p =
   match lstat_opt p with
     | None -> ()
     | Some { st_kind = S_DIR; _ } ->
         List.iter (fun n -> rm_rf (Filename.concat p n)) (readdir p);
-        ignore (opt (fun () -> Unix.rmdir p))
+        ignore (opt (fun () -> sys_rmdir p))
     | Some _ -> ignore (release p)
 
 let pread fd buf ~boff ~len ~off =
@@ -390,19 +501,29 @@ let lifetime_lock path =
 let ignore_sigpipe () =
   if not Sys.win32 then Sys.set_signal Sys.sigpipe Sys.Signal_ignore
 
-let rename_noreplace a b = sys (fun () -> rename_noreplace_ a b)
+let rename_noreplace a b = sys (fun () -> sys_rename_noreplace a b)
+
+let same_entry a b =
+  match (lstat_opt a, lstat_opt b) with
+    | Some x, Some y -> x.st_dev = y.st_dev && x.st_ino = y.st_ino
+    | _ -> false
+
 let clone a b = sys (fun () -> clone_ a b)
 
 (* A missing path will be made on its nearest existing ancestor's filesystem. *)
 let rec is_network_fs p =
-  match is_network_fs_ p with
-    | n -> n
-    | exception Unix.Unix_error (ENOENT, _, _) when Filename.dirname p <> p ->
-        is_network_fs (Filename.dirname p)
-    | exception _ -> true
+  if mounted p <> None then false
+  else (
+    match is_network_fs_ p with
+      | n -> n
+      | exception Unix.Unix_error (ENOENT, _, _) when Filename.dirname p <> p ->
+          is_network_fs (Filename.dirname p)
+      | exception _ -> true)
 
 (* ELOOP means the last component is a symbolic link. *)
-let open_nofollow p = opt (fun () -> open_nofollow_ p)
+let open_nofollow p =
+  unmounted ~op:"open" p;
+  opt (fun () -> open_nofollow_ p)
 
 (* A private read-only mapping: a file shorter than the mapping is an error,
    never extended. *)
@@ -481,7 +602,7 @@ let resolve_parent p =
 let syncfs_is_barrier = not Sys.win32
 
 let syncfs dir =
-  if not Sys.win32 then
+  if (not Sys.win32) && mounted dir = None then
     Option.iter
       (fun fd -> with_fd fd (fun fd -> sys (fun () -> syncfs_ fd)))
       (opt (fun () -> Unix.openfile dir [O_RDONLY; O_CLOEXEC] 0))

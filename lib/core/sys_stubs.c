@@ -33,7 +33,7 @@ CAMLprim value tsync_bigstring_blit_to_bytes(value src, value soff, value dst, v
 CAMLprim value tsync_errno_numbers(value unit) {
   CAMLparam1(unit);
   CAMLlocal1(res);
-  res = caml_alloc_tuple(5);
+  res = caml_alloc_tuple(6);
 #ifdef ESTALE
   Store_field(res, 0, Val_int(ESTALE));
 #else
@@ -58,6 +58,11 @@ CAMLprim value tsync_errno_numbers(value unit) {
   Store_field(res, 4, Val_int(EREMOTEIO));
 #else
   Store_field(res, 4, Val_int(-1));
+#endif
+#ifdef EILSEQ
+  Store_field(res, 5, Val_int(EILSEQ));
+#else
+  Store_field(res, 5, Val_int(-1));
 #endif
   CAMLreturn(res);
 }

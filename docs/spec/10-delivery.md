@@ -96,7 +96,8 @@ deliberate, never an accident of the checkout. The job fails when the reports co
 ### 4.1 Dependencies
 
 - One script, `scripts/opam_deps.sh <packages>`, installs tsync's OCaml dependencies: it pins the
-  checkout, updates and upgrades the switch, and installs the named packages' dependencies. Every
+  checkout, updates and upgrades the switch, and installs the named packages' dependencies, those
+  the tests need included. Every
   job that builds tsync calls it with its package list, the container release build included; the
   only exception is the gate's user-install job (§3.1 item 7), whose point is to not use it.
 - The Android and iOS cross switches are installed by the same script, from the cross-compilation
