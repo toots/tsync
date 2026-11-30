@@ -52,7 +52,14 @@ let awaited t path =
   match
     Mutex.protect t.m (fun () -> Hashtbl.find_opt t.awaiting_commit path)
   with
-    | Some mark -> written_mark path = mark
+    | Some ((mtime, size) as mark) ->
+        let ((now_mtime, now_size) as now) = written_mark path in
+        if now <> mark then
+          Log.info
+            "cloud_files: %s no longer matches its write (mtime %d size %Ld, \
+             then %d %Ld)"
+            path now_mtime now_size mtime size;
+        now = mark
     | None -> false
 
 let forget_commit t path =
@@ -295,9 +302,12 @@ and take_file t path (st : Cf.state) parent_ref =
             if Cf.held_usn h = st.usn then
               Cf.set_identity h ~placeholder:true st.identity ~in_sync:true);
         `Done
-    | None -> `Again
+    | None ->
+        Log.info "cloud_files: %s is held open; taken later" path;
+        `Again
     | Some h when Cf.held_usn h <> st.usn ->
         Cf.release h;
+        Log.info "cloud_files: %s changed since it was read; taken later" path;
         `Again
     | Some h -> (
         Cf.release h;
