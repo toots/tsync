@@ -250,8 +250,10 @@ and committed t path (st : Cf.state) =
   match Identity.decode st.identity with
     | None -> true
     | Some id -> (
+        Log.info "cloud_files: %s: asking whether it is committed" path;
         match call t (Stat (Ref id.ref_)) with
           | (row : Protocol.row) ->
+              Log.info "cloud_files: %s: uploaded %b" path row.is_uploaded;
               let done_ =
                 row.is_uploaded || row.content_id <> Some id.content_id
               in

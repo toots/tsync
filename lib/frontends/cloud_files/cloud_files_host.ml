@@ -365,7 +365,8 @@ let present root (domain : Domain.t) engine ~publish:_ =
   let hooks =
     {
       Handler.changed =
-        (fun _ ->
+        (fun keys ->
+          Log.info "cloud_files: changed: %s" (String.concat ", " keys);
           Option.iter
             (fun t ->
               Apply.wake t.apply;
