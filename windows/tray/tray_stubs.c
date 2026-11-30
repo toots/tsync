@@ -44,7 +44,7 @@ static int icon_state; /* 0 idle, 1 sync, 2 paused, 3 error */
 static wchar_t tooltip[128] = L"tsync";
 
 typedef struct event {
-  int kind; /* 0 opened, 1 clicked, 2 ended */
+  int kind; /* 0 opened, 1 clicked, 2 ended, 3 icon clicked */
   int index;
 } event;
 
@@ -213,7 +213,12 @@ static LRESULT CALLBACK window_proc(HWND w, UINT message, WPARAM wparam, LPARAM 
   }
   switch (message) {
   case WM_TRAY:
-    if (LOWORD(lparam) == WM_LBUTTONUP || LOWORD(lparam) == WM_RBUTTONUP)
+    if (LOWORD(lparam) == WM_LBUTTONUP) {
+      /* cloud-files §15: the popup is another process, which may take the
+         foreground only while the click that opens it is this one's. */
+      AllowSetForegroundWindow(ASFW_ANY);
+      push(3, 0);
+    } else if (LOWORD(lparam) == WM_RBUTTONUP)
       PostMessageW(w, WM_POPUP, 0, 0);
     return 0;
   case WM_POPUP:
@@ -276,7 +281,7 @@ CAMLprim value tsync_wtray_start(value _unit) {
   CAMLreturn(Val_unit);
 }
 
-/* (kind, row): 0 opened, 1 clicked, 2 ended. */
+/* (kind, row): 0 opened, 1 clicked, 2 ended, 3 icon clicked. */
 CAMLprim value tsync_wtray_next(value _unit) {
   CAMLparam1(_unit);
   CAMLlocal1(_event);

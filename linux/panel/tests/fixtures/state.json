@@ -1,0 +1,1 @@
+{"menu":{"icon":"tsync-sync-symbolic","tooltip":"tsync — Syncing: 2 to upload","entries":[{"label":"Pause syncing","enabled":true,"indent":0,"action":{"setPaused":true},"checked":false}]},"domains":["photos","work"]}

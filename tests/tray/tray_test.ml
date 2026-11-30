@@ -1,6 +1,6 @@
-(* The tray as a process on a private session bus, with a scripted host
-   (linux-tray.md §9). Scenarios run side by side, each on its own bus; a
-   scenario's lines are printed together, in a fixed order. *)
+(* The tray as a process on a private session bus, with a scripted host and a
+   popup double (linux-tray.md §9). Scenarios run side by side, each on its
+   own bus; a scenario's lines are printed together, in a fixed order. *)
 open Tsync_core
 open Tsync_dbus
 open Tsync_tray_lib
@@ -9,14 +9,10 @@ let tray_exe = Filename.concat (Sys.getcwd ()) Sys.argv.(1)
 let owner_double = Filename.concat (Sys.getcwd ()) Sys.argv.(2)
 let root = Printf.sprintf "/tmp/tt-%d" (Unix.getpid ())
 let poll_interval = 3.
-let status_deadline = 1.5
 
 (* How long anything that must happen is waited for. Nothing is timed against
    it: order is read from what the doubles recorded (linux-tray.md §9). *)
 let patience = 30.
-
-(* Allowed on top of the one bound that is itself a duration. *)
-let margin = 5.
 
 let write file text =
   Fs.mkdir_p ~perm:0o700 (Filename.dirname file);
@@ -49,7 +45,7 @@ let spawn ?(env = Unix.environment ()) ?(out = Unix.stdout) ?(err = Unix.stderr)
   Mutex.protect children_lock (fun () -> children := pid :: !children);
   pid
 
-type signal = { at : float; member : string; arguments : Dbus.value list }
+type signal = { at : float; member : string }
 
 (* One scenario's bus, directories, host connection and what the host saw. *)
 type world = {
@@ -82,9 +78,7 @@ let host_handler w message =
   match (Dbus.kind message, Dbus.interface message, Dbus.member message) with
     | Signal, _, member ->
         locked w (fun () ->
-            w.signals <-
-              { at = Rt.now (); member; arguments = Dbus.body message }
-              :: w.signals)
+            w.signals <- { at = Rt.now (); member } :: w.signals)
     | Method_call, _, "RegisterStatusNotifierItem" ->
         (match Dbus.body message with
           | [String name] ->
@@ -172,6 +166,10 @@ let world () =
     (Printf.sprintf
        "#!/bin/sh\necho \"$(date +%%s.%%N) $1\" >> %s/xdg-open.log\n" dir);
   Unix.chmod (Filename.concat dir "bin/xdg-open") 0o700;
+  write
+    (Filename.concat dir "bin/panel")
+    (Printf.sprintf "#!/bin/sh\necho \"$*\" >> %s/panel.log\n" dir);
+  Unix.chmod (Filename.concat dir "bin/panel") 0o700;
   let w =
     {
       dir;
@@ -204,6 +202,7 @@ let environment ?(address = true) ?(runtime = false) ?(wayland = false)
       "TSYNC_CONFIG_JSON=";
       "PATH=";
       "WAYLAND_DISPLAY=";
+      "TSYNC_PANEL=";
     ]
   in
   Array.of_list
@@ -211,6 +210,7 @@ let environment ?(address = true) ?(runtime = false) ?(wayland = false)
        "HOME=" ^ path w "h";
        "XDG_CONFIG_HOME=" ^ path w "c";
        "XDG_DATA_HOME=" ^ path w "d";
+       "TSYNC_PANEL=" ^ path w "bin/panel";
        ("PATH=" ^ path w "bin" ^ if bare then "" else ":" ^ Sys.getenv "PATH");
      ]
     @ (if wayland then ["WAYLAND_DISPLAY=wayland-test"] else [])
@@ -327,80 +327,51 @@ let call_at w ~path:object_path ~interface member arguments =
   Bus.call w.host ~timeout:patience ~destination:(item w) ~path:object_path
     ~interface ~member arguments
 
-let menu w member arguments =
-  call_at w ~path:"/MenuBar" ~interface:"com.canonical.dbusmenu" member
-    arguments
+let tray_call w member arguments =
+  call_at w ~path:"/Tray" ~interface:"org.tsync.Tray" member arguments
 
-type node = {
-  id : int;
-  properties : (string * Dbus.value) list;
-  children : node list;
-}
+let field name = function `Assoc l -> List.assoc_opt name l | _ -> None
 
-let rec node_of = function
-  | Dbus.Struct [Int32 id; Array (_, properties); Array (_, children)] ->
-      {
-        id;
-        properties =
-          List.filter_map
-            (function
-              | Dbus.Dict_entry (String k, Variant v) -> Some (k, v) | _ -> None)
-            properties;
-        children =
-          List.filter_map
-            (function Dbus.Variant v -> Some (node_of v) | _ -> None)
-            children;
-      }
-  | _ -> failwith "not a layout node"
+let state w =
+  match tray_call w "State" [] with
+    | Ok [String s] -> ( try Yojson.Safe.from_string s with _ -> `Null)
+    | _ -> `Null
 
-let layout ?(parent = 0) ?(depth = -1) w =
-  match menu w "GetLayout" [Int32 parent; Int32 depth; Array ("s", [])] with
-    | Ok [Uint32 revision; root] -> (revision, node_of root)
-    | _ -> failwith "GetLayout failed"
+let entries w =
+  match Option.bind (field "menu" (state w)) (field "entries") with
+    | Some (`List l) -> l
+    | _ -> []
 
-let label n =
-  match List.assoc_opt "label" n.properties with
-    | Some (String s) -> s
-    | _ -> "---"
-
-let rows w = (snd (layout w)).children
-let labels w = List.map label (rows w)
+let label e = match field "label" e with Some (`String s) -> s | _ -> "---"
+let labels w = List.map label (entries w)
 
 let find w prefix =
-  List.find_opt (fun n -> String.starts_with ~prefix (label n)) (rows w)
-
-let row w prefix =
-  match find w prefix with Some n -> n | None -> failwith ("no row " ^ prefix)
+  List.find_opt (fun e -> String.starts_with ~prefix (label e)) (entries w)
 
 let shows w prefix = wait_until (fun () -> find w prefix <> None)
 
-let click w id =
-  ignore
-    (menu w "Event" [Int32 id; String "clicked"; Variant (Int32 0); Uint32 0])
+(* A view's call: the text answered, or the error's name. *)
+let text_of = function
+  | Ok [Dbus.String s] -> Ok s
+  | Ok _ -> Error "not a string"
+  | Error e -> Error e
 
-let event w id kind =
-  ignore (menu w "Event" [Int32 id; String kind; Variant (Int32 0); Uint32 0])
+let run w action =
+  text_of (tray_call w "Run" [String (Yojson.Safe.to_string action)])
+
+let ask w domain request =
+  text_of
+    (tray_call w "Ask" [String domain; String (Yojson.Safe.to_string request)])
+
+(* For an action whose reply waits on what the test does next. *)
+let run_async w action = Rt.spawn ~name:"run" (fun () -> ignore (run w action))
+let action name = `Assoc [("action", `String name)]
 
 let signals ?(since = 0.) w member =
   List.rev
     (List.filter
        (fun s -> s.member = member && s.at >= since)
        (locked w (fun () -> w.signals)))
-
-let root_updates ?since w =
-  List.filter
-    (fun s -> match s.arguments with [_; Int32 0] -> true | _ -> false)
-    (signals ?since w "LayoutUpdated")
-
-let revisions_increase w =
-  let rec increasing = function
-    | a :: (b :: _ as rest) -> a < b && increasing rest
-    | _ -> true
-  in
-  increasing
-    (List.filter_map
-       (fun s -> match s.arguments with [Uint32 r; _] -> Some r | _ -> None)
-       (signals w "LayoutUpdated"))
 
 let shown w = locked w (fun () -> List.rev w.file_manager)
 
@@ -416,14 +387,43 @@ let busy name size =
     {|{"ok":true,"pendingUploads":1,"uploading":[{"name":"%s","rel":"d/%s","size":%d}]}|}
     name name size
 
-(* §9 "Every call is answered", "Labels". *)
+(* Helper doubles run under a bare PATH (see environment), so they name every
+   command they use by its absolute path. *)
+let helper_double w name body =
+  let file = path w ("bin/" ^ name) in
+  write file ("#!/bin/sh\n" ^ body);
+  Unix.chmod file 0o700
+
+(* Records its arguments, one call per line, and what it was given. *)
+let wl_copy_double w =
+  helper_double w "wl-copy"
+    (Printf.sprintf
+       "echo \"$*\" >> %s/wl-copy.args\n/bin/cat >> %s/wl-copy.in\n" w.dir w.dir)
+
+(* Answers each call with the next line of kdialog.answers: CANCEL exits 1, a
+   line WAIT first waits for the file go. *)
+let kdialog_double w =
+  helper_double w "kdialog"
+    (Printf.sprintf
+       {|echo "$*" >> %s/kdialog.args
+answer=$(/usr/bin/head -n 1 %s/kdialog.answers)
+/usr/bin/sed -i 1d %s/kdialog.answers
+if [ "$answer" = WAIT ]; then
+  while [ ! -e %s/go ]; do /usr/bin/sleep 0.05; done
+  answer=$(/usr/bin/head -n 1 %s/kdialog.answers)
+  /usr/bin/sed -i 1d %s/kdialog.answers
+fi
+[ "$answer" = CANCEL ] && exit 1
+echo "$answer"
+|}
+       w.dir w.dir w.dir w.dir w.dir w.dir)
+
+(* §9 "Every call is answered". *)
 let calls w =
   configure w ["photos"];
-  owner w "photos"
-    ~status:
-      {|{"ok":true,"downloading":[{"name":"my_file_v2.txt","rel":"a/my_file_v2.txt","bytes":1,"size":2}]}|};
+  owner w "photos";
   start_tray w;
-  ignore (shows w "photos — Syncing");
+  ignore (shows w "photos — Up to date");
   let item_path = "/StatusNotifierItem"
   and properties = "org.freedesktop.DBus.Properties" in
   let show title result = say w "%-52s %s" title (outcome result) in
@@ -445,6 +445,7 @@ let calls w =
           ("Activate", [Dbus.Int32 0; Int32 0]);
           ("SecondaryActivate", [Int32 0; Int32 0]);
           ("ContextMenu", [Int32 0; Int32 0]);
+          ("Activate", [String "wrong"]);
           ("Scroll", [Int32 1; String "vertical"]);
           ("Nope", []);
         ])
@@ -482,64 +483,57 @@ let calls w =
   show "an unknown path"
     (call_at w ~path:"/Elsewhere" ~interface:"org.kde.StatusNotifierItem"
        "Activate" [Int32 0; Int32 0]);
-  let none = Dbus.Array ("s", []) in
+  show "the old menu path"
+    (call_at w ~path:"/MenuBar" ~interface:"com.canonical.dbusmenu" "GetLayout"
+       [Int32 0; Int32 (-1); Array ("s", [])]);
   List.iter
-    (fun (member, arguments) ->
-      show ("menu " ^ member) (menu w member arguments))
+    (fun (title, member, arguments) ->
+      show ("tray " ^ title) (tray_call w member arguments))
     [
-      ("GetLayout", [Dbus.Int32 0; Int32 (-1); none]);
-      ("GetLayout", [Int32 9999; Int32 (-1); none]);
-      ("GetGroupProperties", [Array ("i", []); none]);
-      ("GetProperty", [Int32 9999; String "label"]);
-      ("AboutToShow", [Int32 9999]);
-      ("AboutToShowGroup", [Array ("i", [Int32 9999])]);
-      ("Event", [Int32 9999; String "hovered"; Variant (Int32 0); Uint32 0]);
-      ("EventGroup", [Array ("(isvu)", [])]);
-      ("Nope", []);
-      ("GetLayout", [String "wrong"]);
+      ("State", "State", []);
+      ("State, an argument", "State", [Dbus.String "x"]);
+      ("Ask status", "Ask", [String "photos"; String {|{"action":"status"}|}]);
+      ("Ask, no domain", "Ask", [String {|{"action":"status"}|}]);
+      ("Ask, not JSON", "Ask", [String "photos"; String "{nope"]);
+      ("Ask, no action", "Ask", [String "photos"; String "{}"]);
+      ( "Ask passwords_get",
+        "Ask",
+        [String "photos"; String {|{"action":"passwords_get","id":"x"}|}] );
+      ("Run nothing", "Run", [String "{}"]);
+      ("Run, not JSON", "Run", [String "{nope"]);
+      ("Run, an unknown action", "Run", [String {|{"launch":true}|}]);
+      ("Run, an integer", "Run", [Int32 1]);
+      ("Nope", "Nope", []);
     ];
-  show "menu GetAll"
-    (call_at w ~path:"/MenuBar" ~interface:properties "GetAll"
-       [String "com.canonical.dbusmenu"]);
-  show "menu Introspect"
-    (call_at w ~path:"/MenuBar" ~interface:"org.freedesktop.DBus.Introspectable"
+  show "tray GetAll"
+    (call_at w ~path:"/Tray" ~interface:properties "GetAll"
+       [String "org.tsync.Tray"]);
+  show "tray Introspect"
+    (call_at w ~path:"/Tray" ~interface:"org.freedesktop.DBus.Introspectable"
        "Introspect" []);
-  (match
-     call_at w ~path:"/MenuBar" ~interface:properties "Get"
-       [String "com.canonical.dbusmenu"; String "Version"]
-   with
-    | Ok [Variant (Uint32 v)] -> say w "dbusmenu Version: %d" v
-    | _ -> say w "dbusmenu Version: ?");
-  (match menu w "GetLayout" [Int32 9999; Int32 (-1); none] with
-    | Ok [_; node] ->
-        let n = node_of node in
-        say w "a parent that names no row: id %d, %d properties, %d children"
-          n.id (List.length n.properties) (List.length n.children)
-    | _ -> say w "a parent that names no row: ?");
-  (match menu w "GetProperty" [Int32 9999; String "label"] with
-    | Ok [Variant (String s)] -> say w "a property of no row: %S" s
-    | _ -> say w "a property of no row: ?");
-  say w "depth 0 gives no children: %d"
-    (List.length (snd (layout ~depth:0 w)).children);
-  say w "depth 1 gives the rows without theirs: %b"
-    (List.for_all (fun n -> n.children = []) (snd (layout ~depth:1 w)).children);
-  say w "root properties: %s"
-    (String.concat ", " (List.map fst (snd (layout w)).properties));
-  List.iter
-    (fun n ->
-      say w "row \"%s\": %s" (label n)
-        (String.concat ", "
-           (List.filter_map
-              (fun (k, v) ->
-                match v with
-                  | _ when k = "label" -> None
-                  | Dbus.String s -> Some (k ^ "=" ^ s)
-                  | Bool b -> Some (Printf.sprintf "%s=%b" k b)
-                  | Int32 i -> Some (Printf.sprintf "%s=%d" k i)
-                  | _ -> Some k)
-              n.properties)))
-    (rows w);
-  check w "the revision increases" (revisions_increase w)
+  match
+    call_at w ~path:item_path ~interface:properties "GetAll"
+      [String "org.kde.StatusNotifierItem"]
+  with
+    | Ok [Array (_, entries)] ->
+        let names =
+          List.filter_map
+            (function Dbus.Dict_entry (String k, _) -> Some k | _ -> None)
+            entries
+        in
+        say w "ItemIsMenu: %s; a Menu property: %b"
+          (match
+             List.find_map
+               (function
+                 | Dbus.Dict_entry (String "ItemIsMenu", Variant (Bool b)) ->
+                     Some (string_of_bool b)
+                 | _ -> None)
+               entries
+           with
+            | Some b -> b
+            | None -> "absent")
+          (List.mem "Menu" names)
+    | _ -> say w "item GetAll: ?"
 
 (* §9 "The bus is served while owners are silent": a reply reaches the host
    while the tray's request to the silent party is still outstanding. *)
@@ -552,8 +546,8 @@ let served w =
   own w file_manager;
   start_tray w;
   ignore (shows w "busy — Up to date");
-  let ask () =
-    ignore (layout w);
+  let probe () =
+    ignore (state w);
     ignore
       (call_at w ~path:"/StatusNotifierItem"
          ~interface:"org.freedesktop.DBus.Properties" "GetAll"
@@ -566,14 +560,14 @@ let served w =
     let arrived () = List.length (exchanges w "quiet" action) > before in
     if not (wait_until arrived) then say w "during %s: NO REQUEST" action
     else (
-      let answered = ask () in
+      let answered = probe () in
       let abandoned () =
         (List.nth (exchanges w "quiet" action) before).hung_up
       in
       ignore (wait_until (fun () -> abandoned () <> None));
       say w
-        "GetLayout and GetAll answered while the %s request to the silent \
-         owner is outstanding: %s"
+        "State and GetAll answered while the %s request to the silent owner is \
+         outstanding: %s"
         action
         (match abandoned () with
           | Some hung_up when answered < hung_up -> "yes"
@@ -581,19 +575,24 @@ let served w =
           | None -> "NO, the request was never abandoned"))
   in
   during "status" ignore;
-  during "stats" (fun () -> ignore (menu w "AboutToShow" [Int32 0]));
-  event w 0 "closed";
-  during "pause" (fun () -> click w (row w "Pause syncing").id);
-  click w (row w "busy").id;
+  let relayed = ref (Error "no reply") in
+  during "stats" (fun () ->
+      Rt.spawn ~name:"ask" (fun () ->
+          relayed := ask w "quiet" (`Assoc [("action", `String "stats")])));
+  check w "a relayed request to the silent owner answers no reply"
+    (wait_until (fun () -> !relayed = Ok ""));
+  during "pause" (fun () -> run_async w (`Assoc [("setPaused", `Bool true)]));
+  run_async w (`Assoc [("openFolder", `String "busy")]);
   ignore (wait_until (fun () -> shown w <> []));
-  let answered = ask () in
+  let answered = probe () in
   ignore (wait_until (fun () -> helper_runs w <> []));
   say w "and while the call to a silent file manager is outstanding: %s"
     (match helper_runs w with
       | (ran, _) :: _ when answered < ran -> "yes"
       | _ :: _ -> "NO, only after the fallback ran"
       | [] -> "NO, the fallback never ran");
-  say w "the silent owner's row: %s" (label (row w "quiet"));
+  say w "the silent owner's row: %s"
+    (match find w "quiet" with Some e -> label e | None -> "none");
   check w "the hold switch reached the other owner"
     (wait_until (fun () -> requests w "busy" "pause" = 1))
 
@@ -644,191 +643,120 @@ let deadline ~silent count w =
     (asked_before_any_abandoned w "status" names
        (List.filteri (fun i _ -> i < silent) names))
 
-(* §9 "Ids", "Grouped events", "Mount point", "Signals only on change". *)
-let ids w =
-  configure w ["stable"; "moving"];
-  owner w "stable" ~status:{|{"ok":true,"mount":"/reported/stable dir"}|};
-  owner w "moving" ~status:(busy "a_b.bin" 1);
-  own w file_manager;
+(* §9 "Signals only on change". *)
+let quiet_signals w =
+  configure w ["photos"];
+  owner w "photos" ~status:(busy "a.bin" 1);
   start_tray w;
-  ignore (shows w "moving — Syncing");
-  let stable = (row w "stable").id and moving = (row w "moving").id in
-  let file = (row w "    a__b.bin").id in
+  ignore (shows w "photos — Syncing");
   let settled = Rt.now () in
   Rt.sleep ((2. *. poll_interval) +. 0.5);
-  say w
-    "two refreshes with the same status: %d LayoutUpdated, %d NewIcon, %d \
-     NewToolTip"
-    (List.length (signals ~since:settled w "LayoutUpdated"))
+  say w "two refreshes with the same status: %d NewIcon, %d NewToolTip"
     (List.length (signals ~since:settled w "NewIcon"))
     (List.length (signals ~since:settled w "NewToolTip"));
-  check w "and no id changed"
-    ((row w "stable").id = stable && (row w "moving").id = moving);
-  write (script w "moving" "status") {|{"ok":true}|};
-  ignore (shows w "moving — Up to date");
-  check w "the changed row has another id" ((row w "moving").id <> moving);
-  check w "the unchanged row kept its id" ((row w "stable").id = stable);
-  click w moving;
-  click w file;
-  Rt.sleep 0.5;
-  say w "clicks on the old ids of a changed and of a removed row: %d actions"
-    (List.length (shown w));
-  click w stable;
-  ignore (wait_until (fun () -> shown w <> []));
-  List.iter
-    (fun (member, uri) -> say w "click on an unchanged row: %s %s" member uri)
-    (shown w);
-  locked w (fun () -> w.file_manager <- []);
-  (match
-     menu w "EventGroup"
-       [
-         Array
-           ( "(isvu)",
-             [
-               Struct
-                 [Int32 stable; String "clicked"; Variant (Int32 0); Uint32 0];
-               Struct
-                 [Int32 moving; String "clicked"; Variant (Int32 0); Uint32 0];
-               Struct
-                 [Int32 9999; String "clicked"; Variant (Int32 0); Uint32 0];
-             ] );
-       ]
-   with
-    | Ok [Array (_, errors)] ->
-        say w "EventGroup answers the ids that name no row: %b"
-          (List.sort compare errors = [Int32 moving; Int32 9999])
-    | _ -> say w "EventGroup: ?");
-  ignore (wait_until (fun () -> shown w <> []));
-  List.iter
-    (fun (member, uri) ->
-      say w "the same click through EventGroup: %s %s" member uri)
-    (shown w);
-  let before = requests w "stable" "stats" in
-  (match menu w "AboutToShowGroup" [Array ("i", [Int32 0; Int32 9999])] with
-    | Ok [Array (_, _); Array (_, errors)] ->
-        say w "AboutToShowGroup answers the ids that name no row: %b"
-          (errors = [Int32 9999])
-    | _ -> say w "AboutToShowGroup: ?");
-  check w "AboutToShowGroup starts the stats fetch"
-    (wait_until (fun () -> requests w "stable" "stats" = before + 1));
-  write (script w "moving" "status") (busy "c.bin" 3);
-  Rt.sleep (poll_interval +. status_deadline);
-  say w "AboutToShowGroup marks the menu open: %d root updates while it is"
-    (List.length
-       (root_updates ~since:(Rt.now () -. poll_interval -. status_deadline) w));
-  event w 0 "closed";
-  (* Churn: no id is ever given to two different rows. *)
-  let seen = Hashtbl.create 64 and reused = ref false in
-  let observe () =
-    let rec walk n =
-      (match Hashtbl.find_opt seen n.id with
-        | Some properties when properties <> n.properties -> reused := true
-        | _ -> Hashtbl.replace seen n.id n.properties);
-      List.iter walk n.children
-    in
-    List.iter walk (rows w)
-  in
-  for i = 1 to 4 do
-    write
-      (script w "moving" "status")
-      (busy (Printf.sprintf "f%d.bin" (i mod 2)) i);
-    Rt.sleep poll_interval;
-    observe ()
-  done;
-  check w "over churning rows no id is seen on two different rows" (not !reused);
-  check w "the revision increases" (revisions_increase w)
-
-(* §9 "An open menu is not replaced", "Stats". *)
-let open_menu w =
-  configure w ["photos"];
-  owner w "photos";
-  write
-    (script w "photos" "stats")
-    {|{"ok":true,"self":{"server":{"hostname":"box","role":"owner","pid":7,"uptimeSeconds":3600}},"domains":[{"name":"photos","settings":{"versioning":true}}]}|};
-  own w file_manager;
-  start_tray w;
-  ignore (shows w "photos — Up to date");
-  let stats () = row w "Stats" in
-  say w "before any opening the Stats row holds: %s"
-    (String.concat " | " (List.map label (stats ()).children));
-  let stats_id = (stats ()).id and photos = (row w "photos").id in
-  let opened = Rt.now () in
-  ignore (menu w "AboutToShow" [Int32 0]);
-  event w 0 "opened";
-  check w "after the answers the rows are the model's"
-    (wait_until (fun () -> List.length (stats ()).children > 1));
-  say w "the Stats row holds: %s"
-    (String.concat " | " (List.map label (stats ()).children));
-  say w "announced against the Stats row, with the menu open: %b"
-    (List.exists
-       (fun s ->
-         match s.arguments with [_; Int32 p] -> p = stats_id | _ -> false)
-       (signals ~since:opened w "LayoutUpdated"));
-  say w "one opening announced twice: %d stats requests"
-    (requests w "photos" "stats");
-  for i = 1 to 3 do
-    write (script w "photos" "status") (busy "f.bin" i);
-    Rt.sleep poll_interval
-  done;
-  say w "content changing at every poll, menu open: %d root updates"
-    (List.length (root_updates ~since:opened w));
-  say w "the row list is still the one fetched at the opening: %s"
-    (label (row w "photos"));
-  click w photos;
-  check w "a row fetched at the opening is still clickable"
-    (wait_until (fun () -> shown w <> []));
-  let before = Rt.now () in
-  event w stats_id "closed";
-  Rt.sleep 0.5;
-  say w "after closed for the Stats row: %d root updates"
-    (List.length (root_updates ~since:before w));
-  event w 0 "closed";
-  check w "after closed for the root the next layout is announced"
-    (wait_until (fun () -> root_updates ~since:before w <> []));
-  say w "and reads: %s" (label (row w "photos"));
-  check w "the stats rows are still there after the redraw"
-    (List.length (stats ()).children > 1);
-  Rt.sleep (2. *. poll_interval);
-  configure w ["added"; "photos"];
-  ignore (shows w "added");
-  check w "and after two polls and a domain added above"
-    (List.length (stats ()).children > 1);
-  check w "the revision increases" (revisions_increase w)
-
-(* §9 "A host that reports no close". *)
-let no_close w =
-  configure w ["photos"];
-  owner w "photos";
-  start_tray w;
-  ignore (shows w "photos — Up to date");
-  ignore (menu w "AboutToShow" [Int32 0]);
-  write (script w "photos" "status") (busy "one.bin" 1);
-  Rt.sleep (poll_interval +. status_deadline);
-  say w "held while open: %s" (label (row w "photos"));
-  (match menu w "AboutToShow" [Int32 0] with
-    | Ok [Bool changed] ->
-        say w "the next opening of the root installs it at once: %b, %s" changed
-          (label (row w "photos"))
-    | _ -> say w "AboutToShow: ?");
-  let reopened = Rt.now () in
+  let changed = Rt.now () in
   write (script w "photos" "status") {|{"ok":true}|};
-  Rt.sleep (poll_interval +. status_deadline);
-  say w "held again: %s" (label (row w "photos"));
-  let current () = label (row w "photos") = "photos — Up to date" in
-  let allowed =
-    Layout.menu_open_bound +. poll_interval +. status_deadline +. margin
-  in
-  ignore (wait_until ~timeout:(allowed +. patience) current);
-  let waited = Rt.now () -. reopened in
-  say w
-    "with no close ever sent, current by the first refresh after \
-     MENU_OPEN_BOUND: %s"
-    (if current () && waited <= allowed then "yes"
-     else Printf.sprintf "NO (%.1f s)" waited);
-  check w "the revision increases" (revisions_increase w)
+  check w "a changed status signals NewIcon and NewToolTip"
+    (wait_until (fun () ->
+         signals ~since:changed w "NewIcon" <> []
+         && signals ~since:changed w "NewToolTip" <> []))
 
-(* §9 "Stats" with nobody answering, "Hold switch", "Mount point" with a
-   silent owner, "Reveal" with no file manager. *)
+(* §8: a click opens the popup, or toggles the one running. *)
+let popup w =
+  configure w ["photos"];
+  owner w "photos";
+  start_tray w;
+  let spawned () = lines (path w "panel.log") in
+  ignore
+    (call_at w ~path:"/StatusNotifierItem"
+       ~interface:"org.kde.StatusNotifierItem" "Activate" [Int32 12; Int32 34]);
+  check w "with no popup running a click starts one"
+    (wait_until (fun () -> spawned () <> []));
+  say w "it was given: %s" (String.concat " | " (spawned ()));
+  let toggles = ref [] and toggles_lock = Mutex.create () in
+  let fake = Bus.connect w.address in
+  Rt.spawn ~name:"popup double" (fun () ->
+      Bus.serve fake (fun message ->
+          match (Dbus.kind message, Dbus.member message, Dbus.body message) with
+            | Method_call, "Toggle", [Int32 x; Int32 y] ->
+                Mutex.protect toggles_lock (fun () ->
+                    toggles := (Dbus.path message, x, y) :: !toggles);
+                Bus.send fake (Dbus.method_return message [])
+            | Method_call, _, _ ->
+                Bus.send fake
+                  (Dbus.error_reply message
+                     ~name:"org.freedesktop.DBus.Error.UnknownMethod" "no")
+            | _ -> ()));
+  own ~connection:fake w "org.tsync.Panel";
+  ignore
+    (call_at w ~path:"/StatusNotifierItem"
+       ~interface:"org.kde.StatusNotifierItem" "ContextMenu" [Int32 5; Int32 6]);
+  check w "with a popup running a click toggles it"
+    (wait_until (fun () ->
+         Mutex.protect toggles_lock (fun () -> !toggles) = [("/Panel", 5, 6)]));
+  (* A start would follow the toggle's failure, not its success: a moment is
+     enough to see none. *)
+  Rt.sleep 0.5;
+  say w "and starts nothing: %d starts" (List.length (spawned ()))
+
+(* §8: what the popup may ask, and copies made by the tray. *)
+let view w =
+  configure w ["work"];
+  owner w "work" ~status:{|{"ok":true,"extensions":["vault","passwords"]}|};
+  write
+    (script w "work" "passwords_list")
+    {|{"ok":true,"records":[{"id":"51c0","kind":"login","title":"GitHub","username":"me"}]}|};
+  write
+    (script w "work" "passwords_get")
+    {|{"ok":true,"id":"51c0","password":"hunter2"}|};
+  wl_copy_double w;
+  own w "org.freedesktop.Notifications";
+  start_tray ~wayland:true ~bare:true w;
+  ignore (shows w "work");
+  say w "State lists the domains: %s"
+    (match field "domains" (state w) with
+      | Some j -> Yojson.Safe.to_string j
+      | None -> "?");
+  let relayed reply =
+    match reply with Ok s -> Text.contains s {|"ok":true|} | _ -> false
+  in
+  check w "Ask relays status" (relayed (ask w "work" (action "status")));
+  check w "Ask relays passwords_list, which carries no password"
+    (match ask w "work" (action "passwords_list") with
+      | Ok s -> Text.contains s "GitHub" && not (Text.contains s "hunter2")
+      | Error _ -> false);
+  say w "Ask passwords_get: %s"
+    (outcome
+       (ask w "work"
+          (`Assoc [("action", `String "passwords_get"); ("id", `String "51c0")])));
+  check w "and the owner never saw it" (requests w "work" "passwords_get" = 0);
+  say w "Ask, a domain that is not configured: %s"
+    (match ask w "elsewhere" (action "status") with
+      | Ok "" -> "no reply"
+      | Ok s -> s
+      | Error e -> e);
+  let copy domain =
+    run w
+      (`Assoc
+         [
+           ( "copyPassword",
+             `Assoc [("domain", `String domain); ("id", `String "51c0")] );
+         ])
+  in
+  say w "Run copyPassword answers: %S"
+    (match copy "work" with Ok s -> s | Error e -> "error " ^ e);
+  check w "the password went to wl-copy on its standard input"
+    (lines (path w "wl-copy.in") = ["hunter2"]);
+  check w "no argument and no notification holds it"
+    (not
+       (List.exists
+          (fun l -> Text.contains l "hunter2")
+          (lines (path w "wl-copy.args") @ locked w (fun () -> w.notifications))));
+  say w "Run copyPassword, a domain that is not configured: %S"
+    (match copy "elsewhere" with Ok s -> s | Error e -> "error " ^ e)
+
+(* §9 "Hold switch", "Mount point" with a silent owner, "Reveal" with no file
+   manager. *)
 let hold w =
   configure w ["quiet"; "refusing"; "willing"];
   owner w "refusing"
@@ -842,10 +770,7 @@ let hold w =
   owner ~mode:"silent" w "quiet";
   start_tray w;
   ignore (shows w "willing — Up to date");
-  let switch () =
-    List.assoc_opt "toggle-state" (row w "Pause syncing").properties
-  in
-  click w (row w "Pause syncing").id;
+  run_async w (`Assoc [("setPaused", `Bool true)]);
   check w
     "with one owner silent the others are asked, each before the tray gave up \
      on the silent one"
@@ -860,22 +785,32 @@ let hold w =
     (wait_until logged);
   let polled = requests w "willing" "status" in
   ignore (wait_until (fun () -> requests w "willing" "status" > polled));
-  say w "the checkmark is what the owners report: %s"
-    (match switch () with
-      | Some (Int32 0) -> "unchecked"
-      | Some (Int32 1) -> "checked"
-      | _ -> "?");
-  click w (row w "refusing").id;
-  click w (row w "quiet").id;
-  click w (row w "    a b.txt").id;
+  say w "the switch is what the owners report: %s"
+    (match Option.bind (find w "Pause syncing") (field "checked") with
+      | Some (`Bool true) -> "checked"
+      | Some (`Bool false) | None -> "unchecked"
+      | Some _ -> "?");
+  let opens () =
+    run_async w (`Assoc [("openFolder", `String "refusing")]);
+    run_async w (`Assoc [("openFolder", `String "quiet")]);
+    run_async w
+      (`Assoc
+         [
+           ( "reveal",
+             `Assoc
+               [
+                 ("domain", `String "refusing");
+                 ("rel", `String "sub dir/a b.txt");
+               ] );
+         ])
+  in
+  opens ();
   check w "with no file manager the helper is run"
     (wait_until (fun () -> List.length (helper_runs w) = 3));
   List.iter (say w "xdg-open %s")
     (List.sort compare (List.map snd (helper_runs w)));
   own w file_manager;
-  click w (row w "refusing").id;
-  click w (row w "quiet").id;
-  click w (row w "    a b.txt").id;
+  opens ();
   ignore (wait_until (fun () -> List.length (shown w) = 3));
   List.iter
     (fun (member, uri) -> say w "%s %s" member uri)
@@ -887,12 +822,6 @@ let nobody w =
   owner ~mode:"silent" w "quiet";
   start_tray w;
   ignore (shows w "quiet — Not answering");
-  ignore (menu w "AboutToShow" [Int32 0]);
-  ignore
-    (wait_until (fun () ->
-         List.map label (row w "Stats").children = ["No daemon answering"]));
-  say w "with no owner answering the Stats row holds: %s"
-    (String.concat " | " (List.map label (row w "Stats").children));
   say w "icon %s, switch enabled %s"
     (match
        call_at w ~path:"/StatusNotifierItem"
@@ -901,8 +830,8 @@ let nobody w =
      with
       | Ok [Variant (String s)] -> s
       | _ -> "?")
-    (match List.assoc_opt "enabled" (row w "Pause syncing").properties with
-      | Some (Bool b) -> string_of_bool b
+    (match Option.bind (find w "Pause syncing") (field "enabled") with
+      | Some (`Bool b) -> string_of_bool b
       | _ -> "?")
 
 (* §9 "Panel lifecycle". *)
@@ -987,7 +916,7 @@ let session w =
   say w "a command-line error: exit %s"
     (match exit_status bad with Some c -> string_of_int c | None -> "none");
   ignore (shows w "photos — Up to date");
-  click w (row w "Quit tsync tray").id;
+  run_async w (`Assoc [("quit", `Bool true)]);
   say w "after Quit: exit %s"
     (match exit_status w.tray with Some c -> string_of_int c | None -> "none");
   say w "and the owner still answers: %b"
@@ -1033,37 +962,6 @@ let config w =
           (fun l -> Text.contains l "tray: no domains")
           (lines (path w "tray.err"))))
 
-(* Helper doubles run under a bare PATH (see environment), so they name every
-   command they use by its absolute path. *)
-let helper_double w name body =
-  let file = path w ("bin/" ^ name) in
-  write file ("#!/bin/sh\n" ^ body);
-  Unix.chmod file 0o700
-
-(* Records its arguments, one call per line, and what it was given. *)
-let wl_copy_double w =
-  helper_double w "wl-copy"
-    (Printf.sprintf
-       "echo \"$*\" >> %s/wl-copy.args\n/bin/cat >> %s/wl-copy.in\n" w.dir w.dir)
-
-(* Answers each call with the next line of kdialog.answers: CANCEL exits 1, a
-   line WAIT first waits for the file go. *)
-let kdialog_double w =
-  helper_double w "kdialog"
-    (Printf.sprintf
-       {|echo "$*" >> %s/kdialog.args
-answer=$(/usr/bin/head -n 1 %s/kdialog.answers)
-/usr/bin/sed -i 1d %s/kdialog.answers
-if [ "$answer" = WAIT ]; then
-  while [ ! -e %s/go ]; do /usr/bin/sleep 0.05; done
-  answer=$(/usr/bin/head -n 1 %s/kdialog.answers)
-  /usr/bin/sed -i 1d %s/kdialog.answers
-fi
-[ "$answer" = CANCEL ] && exit 1
-echo "$answer"
-|}
-       w.dir w.dir w.dir w.dir w.dir w.dir)
-
 let codes_row w = find w "One-time codes"
 
 (* A dialog's text may span lines; each call starts with its title. *)
@@ -1071,25 +969,6 @@ let dialogs w =
   List.filter
     (String.starts_with ~prefix:"--title")
     (lines (path w "kdialog.args"))
-
-let codes_children w =
-  match codes_row w with Some n -> List.map label n.children | None -> []
-
-let opened_codes w =
-  ignore (menu w "AboutToShow" [Int32 0]);
-  wait_until (fun () ->
-      match codes_children w with [] | ["Reading…"] -> false | _ -> true)
-
-let png_signature = "\137PNG\r\n\026\n"
-
-let icon_data n =
-  match List.assoc_opt "icon-data" n.properties with
-    | Some (Array (_, bytes)) ->
-        String.of_seq
-          (Seq.filter_map
-             (function Dbus.Byte b -> Some (Char.chr b) | _ -> None)
-             (List.to_seq bytes))
-    | _ -> ""
 
 (* The config lists no extension: the status says which are in force. *)
 let with_totp = {|{"ok":true,"extensions":["totp"]}|}
@@ -1103,6 +982,11 @@ let restart_tray ?wayland ?bare w =
   start_tray ?wayland ?bare w;
   ignore (shows w "work")
 
+let copy_code w domain id =
+  run w
+    (`Assoc
+       [("copyCode", `Assoc [("domain", `String domain); ("id", `String id)])])
+
 (* §9 "Codes". *)
 let codes w =
   configure w ["work"; "home"; "plain"];
@@ -1111,52 +995,42 @@ let codes w =
   owner w "plain";
   write (script w "work" "totp_list") two_records;
   write
-    (script w "work" "vault_status")
-    {|{"ok":true,"vault":"unlocked","enrolled":true,"appearance":{"color":"#dc2626","colorChosen":false}}|};
-  write
     (script w "home" "totp_list")
     {|{"ok":false,"code":"locked","error":"the vault is locked"}|};
   write
     (script w "work" "totp_code")
     {|{"ok":true,"code":"492039","secondsLeft":12}|};
+  write
+    (script w "home" "totp_code")
+    {|{"ok":false,"code":"locked","error":"the vault is locked"}|};
   wl_copy_double w;
+  own w "org.freedesktop.Notifications";
   start_tray ~wayland:true ~bare:true w;
   check w "a code domain on Wayland with wl-copy has the codes row"
     (wait_until (fun () -> codes_row w <> None));
-  check w "an opening fills the codes row" (opened_codes w);
-  say w "the codes row holds: %s" (String.concat " | " (codes_children w));
-  let records =
-    List.filter
-      (fun n ->
-        List.mem (String.trim (label n)) ["ACME Co — john"; "GitHub — me"])
-      (Option.get (codes_row w)).children
-  in
-  let header name =
-    List.find_opt
-      (fun n -> String.trim (label n) = name)
-      (Option.get (codes_row w)).children
-  in
-  let marked n = String.starts_with ~prefix:png_signature (icon_data n) in
-  check w "a record row carries no mark"
-    (records <> [] && not (List.exists marked records));
-  check w "the work header carries its vault's PNG mark"
-    (Option.fold ~none:false ~some:marked (header "work"));
-  check w "a header whose vault did not answer carries none"
-    (Option.fold ~none:false ~some:(fun n -> not (marked n)) (header "home"));
-  check w "a domain whose status lists no totp has no codes"
-    (not (List.mem "plain" (codes_children w)));
-  check w "no row is Add a code"
-    (not
-       (List.exists (fun l -> Text.contains l "Add a code") (codes_children w)));
-  click w (List.hd records).id;
-  check w "a click runs wl-copy"
-    (wait_until (fun () -> lines (path w "wl-copy.in") <> []));
+  say w "Ask totp_list of work: %s"
+    (match ask w "work" (action "totp_list") with
+      | Ok s -> if Text.contains s "ACME Co" then "the records" else s
+      | Error e -> e);
+  say w "and of the locked home: %s"
+    (match ask w "home" (action "totp_list") with
+      | Ok s -> if Text.contains s {|"locked"|} then "locked" else s
+      | Error e -> e);
+  say w "Run copyCode answers: %S"
+    (match copy_code w "work" "3f2a" with Ok s -> s | Error e -> "error " ^ e);
   let arguments = lines (path w "wl-copy.args") in
   say w "wl-copy ran with: %s" (String.concat " | " arguments);
   check w "the owner's code is on its standard input"
     (lines (path w "wl-copy.in") = ["492039"]);
   check w "no argument holds the code"
     (not (List.exists (fun a -> Text.contains a "492039") arguments));
+  check w "no notification holds the code"
+    (not
+       (List.exists
+          (fun n -> Text.contains n "492039")
+          (locked w (fun () -> w.notifications))));
+  say w "Run copyCode of the locked home answers: %S"
+    (match copy_code w "home" "3f2a" with Ok s -> s | Error e -> "error " ^ e);
   restart_tray ~bare:true w;
   check w "with no WAYLAND_DISPLAY there is no codes row"
     (Rt.sleep (2. *. poll_interval);
@@ -1172,9 +1046,6 @@ let unlock w =
   configure w ["home"];
   owner w "home" ~status:with_totp;
   write
-    (script w "home" "totp_list")
-    {|{"ok":false,"code":"locked","error":"the vault is locked"}|};
-  write
     (script w "home" "vault_status")
     {|{"ok":true,"vault":"locked","enrolled":true}|};
   write
@@ -1185,16 +1056,10 @@ let unlock w =
   kdialog_double w;
   own w "org.freedesktop.Notifications";
   start_tray ~wayland:true ~bare:true w;
-  ignore (wait_until (fun () -> codes_row w <> None));
-  ignore (opened_codes w);
-  say w "the codes row holds: %s" (String.concat " | " (codes_children w));
-  let locked_row () =
-    List.find
-      (fun n -> String.starts_with ~prefix:"Locked" (label n))
-      (Option.get (codes_row w)).children
-  in
-  click w (locked_row ()).id;
-  check w "the click sends vault_unlock"
+  ignore (shows w "home");
+  let unlock () = run_async w (`Assoc [("unlock", `String "home")]) in
+  unlock ();
+  check w "Run unlock sends vault_unlock"
     (wait_until (fun () -> requests w "home" "vault_unlock" = 1));
   check w "a denied unlock asks again"
     (wait_until (fun () -> List.length (dialogs w) = 2));
@@ -1213,15 +1078,14 @@ let unlock w =
        (List.exists
           (fun l -> Text.contains l "guess")
           (lines (path w "kdialog.args"))));
-  ignore (opened_codes w);
-  click w (locked_row ()).id;
+  unlock ();
   check w "a cancelled dialog sends nothing"
     (wait_until (fun () -> List.length (dialogs w) = 3)
     &&
     (Rt.sleep 1.;
      requests w "home" "vault_unlock" = 2));
   Sys.remove (path w "bin/kdialog");
-  click w (locked_row ()).id;
+  unlock ();
   check w "with no kdialog, a notification"
     (wait_until (fun () -> locked w (fun () -> w.notifications) <> []));
   say w "it says: %s"
@@ -1240,9 +1104,9 @@ let measured =
 let side_by_side =
   [
     ("every call is answered", calls);
-    ("ids, grouped events, signals only on change", ids);
-    ("an open menu is not replaced; stats", open_menu);
-    ("a host that reports no close", no_close);
+    ("signals only on change", quiet_signals);
+    ("a click opens the popup", popup);
+    ("what the popup may ask; copies", view);
     ("hold switch, mount point, reveal", hold);
     ("nobody answering", nobody);
     ("panel lifecycle", panel);

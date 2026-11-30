@@ -9,7 +9,8 @@ are delivered.
 |---|---|
 | this file | roles, mount points, mount discovery, the client side of the requests, packages, autostart, icons |
 | [dolphin.md](dolphin.md) | the Dolphin context-menu plugin |
-| [linux-tray.md](linux-tray.md) | the tray process: StatusNotifierItem, dbusmenu, polling, actions |
+| [linux-tray.md](linux-tray.md) | the tray process: StatusNotifierItem, the view interface, polling, actions |
+| [linux-panel.md](linux-panel.md) | the popup a click on the icon opens: its window, its pages, what it asks |
 | [menu-model.md](menu-model.md) | the function from owner replies to an icon, a tooltip and menu rows |
 | [linux-desktop-known-complexity.md](linux-desktop-known-complexity.md) | the difficulties this problem is known to hold, each with the rule that answers it |
 
@@ -172,7 +173,7 @@ Field names, replies and refusals are those of [08 §3.3](../08-frontends.md#33-
 | `evict` | plugin | `rel` | `evicted`, `failed` |
 | `ping` | plugin | — | `ok` |
 | `status` | tray | — | [menu-model.md §2](menu-model.md#2-input-one-status-per-domain), and `mount` |
-| `stats` | tray | — | [menu-model.md §6](menu-model.md#6-stats-submenu) |
+| `stats` | tray | — | [menu-model.md §6](menu-model.md#6-details-submenu) |
 | `pause` | tray | `arg`: `on` or `off` | `ok`, `error` |
 
 `rel` is the item's path relative to the mount point, with no leading `/`; the empty string names
@@ -187,7 +188,7 @@ Package names and installed paths are compatibility surface.
 | package | installs | depends on |
 |---|---|---|
 | `tsync` | among the rest ([fuse.md §B6](fuse.md#b6-packaging)): `<libdir>/tsync/libtsync_mounts.so`, the application icon `hicolor/scalable/apps/tsync.svg` | no desktop library |
-| `tsync-tray` | `/usr/bin/tsync-tray`, `/etc/xdg/autostart/tsync-tray.desktop`, the four status icons (§5.3) | the session-bus library it links; `tsync` at exactly the same version; recommends `wl-clipboard` and `kdialog`, which codes and unlocking use ([linux-tray §6.5](linux-tray.md#65-one-time-codes)) |
+| `tsync-tray` | `/usr/bin/tsync-tray`, `/usr/bin/tsync-panel` ([linux-panel.md](linux-panel.md)), `/etc/xdg/autostart/tsync-tray.desktop`, the four status icons (§5.3) | the session-bus library and the Qt 6 Quick libraries they link; the QML modules the popup imports (Kirigami and the desktop's controls style), which no binary names; `tsync` at exactly the same version; recommends `wl-clipboard` and `kdialog`, which copies and unlocking use ([linux-tray §6.5](linux-tray.md#65-one-time-codes)) |
 | `tsync-dolphin` | `<Qt 6 plugin directory>/kf6/kfileitemaction/tsyncdolphin.so` | Qt 6 and KDE Frameworks 6; `tsync` at exactly the same version |
 
 - **The split** keeps bus and toolkit libraries off a headless machine, and the file manager's
@@ -288,7 +289,7 @@ fail against a deliberately bad artifact before its pass counts.
 - `tsync` declares no dependency on a bus or toolkit library: the owner loads the bus library at
   run time for the vault's keystore
   ([security-model §10.6](../algorithms/security-model.md#106-vault-keys-and-passphrases)). `tsync-tray` declares the bus
-  library and not the file manager's toolkit. `tsync-dolphin` declares the toolkit.
+  library and Qt 6, and not the file manager's toolkit (KIO). `tsync-dolphin` declares the toolkit.
 - `tsync-tray` and `tsync-dolphin` each depend on `tsync` at exactly their own version.
 - The installed plugin resolves every library it needs, `libtsync_mounts.so` among them, on a
   machine that never held the build tree; its recorded search path names no build directory.
@@ -296,7 +297,8 @@ fail against a deliberately bad artifact before its pass counts.
   [dolphin.md §7](dolphin.md#7-conformance) requires.
 - `libtsync_mounts.so` is listed by `tsync` and by no other package; no file is listed by two
   packages.
-- A package build with the plugin's toolkit absent fails.
+- A package build with the plugin's or the popup's toolkit absent fails, and so does one whose
+  popup renders a page with a warning ([linux-panel §6](linux-panel.md#6-conformance)).
 - After install, `tsync-tray` runs: started with no session bus, it exits as
   [linux-tray.md §1](linux-tray.md#1-command-line-and-exit) says.
 - `tsync` carries the native-messaging manifest in each location of

@@ -1,7 +1,8 @@
 == the bus is served while owners are silent
-GetLayout and GetAll answered while the status request to the silent owner is outstanding: yes
-GetLayout and GetAll answered while the stats request to the silent owner is outstanding: yes
-GetLayout and GetAll answered while the pause request to the silent owner is outstanding: yes
+State and GetAll answered while the status request to the silent owner is outstanding: yes
+State and GetAll answered while the stats request to the silent owner is outstanding: yes
+a relayed request to the silent owner answers no reply: yes
+State and GetAll answered while the pause request to the silent owner is outstanding: yes
 and while the call to a silent file manager is outstanding: yes
 the silent owner's row: quiet — Not answering
 the hold switch reached the other owner: yes
@@ -24,6 +25,7 @@ org.kde.StatusNotifierItem Get IconName              answered
 org.kde.StatusNotifierItem Activate                  answered
 org.kde.StatusNotifierItem SecondaryActivate         answered
 org.kde.StatusNotifierItem ContextMenu               answered
+org.kde.StatusNotifierItem Activate                  InvalidArgs
 org.kde.StatusNotifierItem Scroll                    answered
 org.kde.StatusNotifierItem Nope                      UnknownMethod
 org.freedesktop.StatusNotifierItem GetAll            answered
@@ -31,6 +33,7 @@ org.freedesktop.StatusNotifierItem Get IconName      answered
 org.freedesktop.StatusNotifierItem Activate          answered
 org.freedesktop.StatusNotifierItem SecondaryActivate answered
 org.freedesktop.StatusNotifierItem ContextMenu       answered
+org.freedesktop.StatusNotifierItem Activate          InvalidArgs
 org.freedesktop.StatusNotifierItem Scroll            answered
 org.freedesktop.StatusNotifierItem Nope              UnknownMethod
 item Get, unknown property                           UnknownProperty
@@ -45,77 +48,49 @@ item, no interface header, Activate                  answered
 item, no interface header, GetAll                    answered
 item, no interface header, unknown member            UnknownMethod
 an unknown path                                      UnknownMethod
-menu GetLayout                                       answered
-menu GetLayout                                       answered
-menu GetGroupProperties                              answered
-menu GetProperty                                     answered
-menu AboutToShow                                     answered
-menu AboutToShowGroup                                answered
-menu Event                                           answered
-menu EventGroup                                      answered
-menu Nope                                            UnknownMethod
-menu GetLayout                                       InvalidArgs
-menu GetAll                                          answered
-menu Introspect                                      answered
-dbusmenu Version: 3
-a parent that names no row: id 9999, 0 properties, 0 children
-a property of no row: ""
-depth 0 gives no children: 0
-depth 1 gives the rows without theirs: true
-root properties: children-display
-row "photos — Syncing": enabled=true, visible=true
-row "    1 to download": enabled=true, visible=true
-row "    my__file__v2.txt": enabled=true, visible=true, icon-name=text-x-generic
-row "        1 B of 2 B": enabled=true, visible=true
-row "---": type=separator
-row "Stats": enabled=true, visible=true, children-display=submenu
-row "Pause syncing": enabled=true, visible=true, toggle-type=checkmark, toggle-state=0
-row "---": type=separator
-row "Quit tsync tray": enabled=true, visible=true
-the revision increases: yes
+the old menu path                                    UnknownMethod
+tray State                                           answered
+tray State, an argument                              InvalidArgs
+tray Ask status                                      answered
+tray Ask, no domain                                  InvalidArgs
+tray Ask, not JSON                                   InvalidArgs
+tray Ask, no action                                  AccessDenied
+tray Ask passwords_get                               AccessDenied
+tray Run nothing                                     answered
+tray Run, not JSON                                   InvalidArgs
+tray Run, an unknown action                          InvalidArgs
+tray Run, an integer                                 InvalidArgs
+tray Nope                                            UnknownMethod
+tray GetAll                                          answered
+tray Introspect                                      answered
+ItemIsMenu: false; a Menu property: false
 
-== ids, grouped events, signals only on change
-two refreshes with the same status: 0 LayoutUpdated, 0 NewIcon, 0 NewToolTip
-and no id changed: yes
-the changed row has another id: yes
-the unchanged row kept its id: yes
-clicks on the old ids of a changed and of a removed row: 0 actions
-click on an unchanged row: ShowFolders file:///reported/stable%20dir
-EventGroup answers the ids that name no row: true
-the same click through EventGroup: ShowFolders file:///reported/stable%20dir
-AboutToShowGroup answers the ids that name no row: true
-AboutToShowGroup starts the stats fetch: yes
-AboutToShowGroup marks the menu open: 0 root updates while it is
-over churning rows no id is seen on two different rows: yes
-the revision increases: yes
+== signals only on change
+two refreshes with the same status: 0 NewIcon, 0 NewToolTip
+a changed status signals NewIcon and NewToolTip: yes
 
-== an open menu is not replaced; stats
-before any opening the Stats row holds: Reading…
-after the answers the rows are the model's: yes
-the Stats row holds: box — owner | pid 7 · up 1h | --- | photos — versioned
-announced against the Stats row, with the menu open: true
-one opening announced twice: 1 stats requests
-content changing at every poll, menu open: 0 root updates
-the row list is still the one fetched at the opening: photos — Up to date
-a row fetched at the opening is still clickable: yes
-after closed for the Stats row: 0 root updates
-after closed for the root the next layout is announced: yes
-and reads: photos — Syncing
-the stats rows are still there after the redraw: yes
-and after two polls and a domain added above: yes
-the revision increases: yes
+== a click opens the popup
+with no popup running a click starts one: yes
+it was given: --at 12,34
+with a popup running a click toggles it: yes
+and starts nothing: 1 starts
 
-== a host that reports no close
-held while open: photos — Up to date
-the next opening of the root installs it at once: true, photos — Syncing
-held again: photos — Syncing
-with no close ever sent, current by the first refresh after MENU_OPEN_BOUND: yes
-the revision increases: yes
+== what the popup may ask; copies
+State lists the domains: ["work"]
+Ask relays status: yes
+Ask relays passwords_list, which carries no password: yes
+Ask passwords_get: AccessDenied
+and the owner never saw it: yes
+Ask, a domain that is not configured: no reply
+Run copyPassword answers: ""
+the password went to wl-copy on its standard input: yes
+no argument and no notification holds it: yes
+Run copyPassword, a domain that is not configured: "no such domain"
 
 == hold switch, mount point, reveal
 with one owner silent the others are asked, each before the tray gave up on the silent one: yes
 the refusal is logged with the domain and the reason: yes
-the checkmark is what the owners report: unchecked
+the switch is what the owners report: unchecked
 with no file manager the helper is run: yes
 xdg-open /cfg/quiet
 xdg-open /reported/refusing
@@ -126,7 +101,6 @@ ShowItems file:///reported/refusing/sub%20dir/a%20b.txt
 the helper was not run again: 3 lines
 
 == nobody answering
-with no owner answering the Stats row holds: No daemon answering
 icon tsync-error-symbolic, switch enabled false
 
 == panel lifecycle
@@ -161,23 +135,19 @@ one warning per distinct reason: 3
 
 == one-time codes
 a code domain on Wayland with wl-copy has the codes row: yes
-an opening fills the codes row: yes
-the codes row holds: work |     ACME Co — john |     GitHub — me | home |     Locked — unlock…
-a record row carries no mark: yes
-the work header carries its vault's PNG mark: yes
-a header whose vault did not answer carries none: yes
-a domain whose status lists no totp has no codes: yes
-no row is Add a code: yes
-a click runs wl-copy: yes
+Ask totp_list of work: the records
+and of the locked home: locked
+Run copyCode answers: ""
 wl-copy ran with: --sensitive --type text/plain
 the owner's code is on its standard input: yes
 no argument holds the code: yes
+no notification holds the code: yes
+Run copyCode of the locked home answers: "the vault is locked"
 with no WAYLAND_DISPLAY there is no codes row: yes
 with no wl-copy there is no codes row: yes
 
 == unlock
-the codes row holds: Locked — unlock…
-the click sends vault_unlock: yes
+Run unlock sends vault_unlock: yes
 a denied unlock asks again: yes
 the second answer is sent: yes
 the second dialog carries the owner's sentence: yes

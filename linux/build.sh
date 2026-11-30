@@ -64,3 +64,10 @@ cmake --build linux/dolphin/build -j"$(nproc)"
 # dolphin §7 on the artifact that is packaged: its metadata as the host reads
 # it, its recorded search path, and the menu logic against socket doubles.
 (cd linux/dolphin/build && ctest --output-on-failure)
+
+# linux-panel §6: the popup the tray opens, its toolkit REQUIRED as the
+# plugin's is, and every page rendered against a stand-in for the tray.
+opam exec -- cmake -S linux/panel -B linux/panel/build \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build linux/panel/build -j"$(nproc)"
+(cd linux/panel/build && ctest --output-on-failure)

@@ -1,0 +1,3 @@
+served: code invalid, url none, error served is served by this machine: run tsync config share served --url with the address clients reach it at
+local: code invalid, url none, error local is neither served by this machine nor reached through a tsync server
+exit status 0

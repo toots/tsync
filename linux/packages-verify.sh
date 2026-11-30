@@ -13,7 +13,10 @@ if depends tsync | grep -Eiq "$desktop"; then
   echo "tsync depends on a desktop library" >&2; exit 1
 fi
 depends tsync-tray | grep -iq 'dbus'
-if depends tsync-tray | grep -Eiq 'qt6|kf6'; then
+# linux-panel: the popup's toolkit, but not the file manager's.
+depends tsync-tray | grep -iq 'qt6'
+depends tsync-tray | grep -iq 'kirigami'
+if depends tsync-tray | grep -Eiq 'kio'; then
   echo "tsync-tray depends on the file manager's toolkit" >&2; exit 1
 fi
 depends tsync-dolphin | grep -iq 'qt6'
@@ -49,6 +52,10 @@ test -z "$(uniq -d /tmp/tsync-files)"
 files tsync | grep -q '/tsync/libtsync_mounts\.so$'
 test "$(grep -c 'libtsync_mounts' /tmp/tsync-files)" = 1
 files tsync-tray | grep -qx '/usr/bin/tsync-tray'
+files tsync-tray | grep -qx '/usr/bin/tsync-panel'
+if env -u LD_LIBRARY_PATH ldd /usr/bin/tsync-panel | grep 'not found'; then
+  echo "the installed popup does not resolve its libraries" >&2; exit 1
+fi
 files tsync-tray | grep -qx '/etc/xdg/autostart/tsync-tray.desktop'
 for state in idle sync paused error; do
   files tsync-tray | grep -qx "/usr/share/icons/hicolor/symbolic/apps/tsync-$state-symbolic.svg"

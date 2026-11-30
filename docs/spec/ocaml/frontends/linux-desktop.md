@@ -14,7 +14,8 @@ the spec differ, the spec is what to build.
 | discovery as shared objects | `linux/mounts` (`libtsync_mounts.so`, `libtsync_mounts_fake.so`) | OCaml, `(modes shared_object)` |
 | host side of the discovery library | `linux/mounts/tsync_mounts.h`, `tsync_mounts_host.c` | C, compiled into each host |
 | D-Bus binding | `linux/tray/dbus` (`Tsync_dbus.Dbus`) | OCaml over libdbus-1 C stubs |
-| tray | `linux/tray` (`Bus`, `Layout`, `Tray`, the `tsync_tray` executable) | OCaml |
+| tray | `linux/tray` (`Bus`, `Tray`, the `tsync_tray` executable) | OCaml |
+| popup | `linux/panel` (`tsync-panel`) | C++20 and QML, Qt 6 Quick, Kirigami, layer-shell-qt, built by CMake |
 | plugin | `linux/dolphin` | C++20, Qt 6, KF6, built by CMake |
 | owner doubles | `tests/desktop/owner_double.ml` | OCaml, plain threads |
 
@@ -36,8 +37,8 @@ the default alias: a plain `dune build` does not need libdbus, `dune build @runt
   list through `items`, which drops what does not parse. Every field carries `[@default]`, so the
   empty object reads.
 - The JSON form goes out through a derived record (`wire_item`), whose `[@default]` fields are left
-  out when unset; the action is the one hand-written encoder, since a derived variant would not
-  give the one-key object of §7.
+  out when unset; the action is the one hand-written encoder and decoder (`action_of_json`, which
+  the tray's `Run` reads), since a derived variant would not give the one-key object of §7.
 - `Narrate.size` is the byte formatter of §3, and the only one.
 
 ## 3. Mount discovery
@@ -107,16 +108,14 @@ the default alias: a plain `dune build` does not need libdbus, `dune build @runt
   `Rt.with_timeout`. This is what makes linux-tray §5.1 hold: a silent watcher, file manager or
   owner parks a fiber and nothing else.
 - A handler answers `(reply, work)`: `Tray.dispatch` sends the reply, then starts the work in a
-  fiber (a stats fetch, an action).
+  fiber (an action, toggling the popup). A reply that waits on an owner (`Ask`, `Run`) is `Later`:
+  it is computed and sent from a fiber of its own.
 - Owner requests go through `Ipc.ask`, one deadline over the whole exchange, with
   `Rt.map_concurrently`: twenty silent owners cost one deadline.
-- One `Mutex` guards the tray's state and the layout; announcements are sent while holding it, so
-  they leave in the order of the changes. It is never held across a wait.
+- One `Mutex` guards the tray's state; signals are sent while holding it, so they leave in the
+  order of the changes. It is never held across a wait.
 - The config is read at every refresh rather than watched: it is small, and that is the whole of
   "reflected within two poll intervals".
-- `Layout` holds the dbusmenu tree and is not concurrent by itself. It decides "this row did not
-  change" by structural equality on the model's entries, which is what lets ids survive a poll; an
-  entry type that gained a closure would break it at run time.
 
 ## 7. Tests
 
@@ -125,8 +124,7 @@ the default alias: a plain `dune build` does not need libdbus, `dune build @runt
 - `linux/mounts/test`: a C host against the stand-in and against the real library on inputs that
   must each answer nothing.
 - `tests/tray`: the tray as a process on a private `dbus-daemon`, the test being the host, the
-  watcher and the file manager. Scenarios run side by side, each on its own bus, in about a minute:
-  the time a host that reports no close is given. The bus is started from a configuration with no
+  watcher, the file manager and the popup. Scenarios run side by side, each on its own bus. The bus is started from a configuration with no
   service directory: under the system's session configuration, a call to
   `org.freedesktop.FileManager1` starts the real file manager.
 - `linux/dolphin/tests`: `ctest`, run by `linux/build.sh`. One snapshot of resolution, the menu

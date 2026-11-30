@@ -7,7 +7,11 @@ type action =
   | Show_codes
   | Copy_code of { domain : string; id : string }
   | Unlock of string
-  | Add_code of string
+  | Seen_machines of string
+  | Copy_report
+  | Show_passwords
+  | Copy_password of { domain : string; id : string }
+  | Copy_setup_link of string
   | Quit
 
 type item = {
@@ -18,10 +22,12 @@ type item = {
   indent : int;
   action : action;
   submenu : bool;
+  children : entry list;
   vault : string option;
 }
 
-type entry = Separator | Item of item
+and entry = Separator | Item of item
+
 type state = [ `Idle | `Sync | `Paused | `Error ]
 
 let icon_name = function
@@ -34,10 +40,13 @@ type t = { icon : state; tooltip : string; entries : entry list }
 
 let file_rows = 5
 let label_max = 64
+let password_group = 25
+let bar_cells = 10
 
 let row ?(enabled = true) ?icon ?checked ?(indent = 0) ?(submenu = false)
-    ?(action = Nothing) ?vault label =
-  Item { label; enabled; icon; checked; indent; action; submenu; vault }
+    ?(children = []) ?(action = Nothing) ?vault label =
+  Item
+    { label; enabled; icon; checked; indent; action; submenu; children; vault }
 
 let join = String.concat " · "
 let size = Tsync_core.Narrate.size
@@ -85,6 +94,14 @@ let ellipsis text =
         | _ -> cut
     in
     String.sub text 0 cut ^ "…")
+
+let progress_bar ~moved ~total =
+  let share n = max 0 (min n (n * moved / total)) in
+  let filled = share bar_cells in
+  let cells n glyph = String.concat "" (List.init n (fun _ -> glyph)) in
+  Printf.sprintf "%s%s %d%%" (cells filled "▰")
+    (cells (bar_cells - filled) "▱")
+    (share 100)
 
 let icons =
   [
@@ -166,6 +183,8 @@ type status = {
   new_machines : string list;
       [@key "newMachines"] [@of_yojson items string_of_yojson] [@default []]
   vault_backup_overdue : flag; [@key "vaultBackupOverdue"] [@default false]
+  mount : text; [@default None]
+  extensions : string list; [@of_yojson items string_of_yojson] [@default []]
 }
 [@@deriving of_yojson { strict = false }]
 
@@ -221,6 +240,11 @@ let state = function
   | Some _ -> ("Up to date", None)
 
 let progress_row (t : transfer) =
+  let bar =
+    match (t.bytes, t.size) with
+      | Some moved, Some total when total > 0 -> [progress_bar ~moved ~total]
+      | _ -> []
+  in
   let amount =
     match (t.bytes, t.size) with
       | Some moved, Some total -> [size moved ^ " of " ^ size total]
@@ -234,7 +258,7 @@ let progress_row (t : transfer) =
           [time_left ~remaining:(float_of_int (total - moved)) ~rate:r]
       | _ -> []
   in
-  line ~indent:2 (amount @ speed @ left)
+  line ~indent:2 (bar @ amount @ speed @ left)
 
 let file_rows_of domain transfers =
   let sorted =
@@ -255,25 +279,66 @@ let file_rows_of domain transfers =
   if hidden > 0 then [row ~indent:1 (Printf.sprintf "… and %d more" hidden)]
   else []
 
+let english_list = function
+  | [] -> ""
+  | [one] -> one
+  | l ->
+      let rev = List.rev l in
+      String.concat ", " (List.rev (List.tl rev)) ^ " and " ^ List.hd rev
+
+(* §5: what the domain holds, and where. *)
+let contents_row s =
+  let has e = List.mem e s.extensions in
+  let extras =
+    (if has "passwords" then ["passwords"] else [])
+    @ (if has "totp" then ["one-time codes"] else [])
+    @
+    if has "vault" && not (has "passwords" || has "totp") then
+      ["an encrypted vault"]
+    else []
+  in
+  match (extras, s.mount) with
+    | [], None -> []
+    | _ ->
+        [
+          row ~indent:1
+            (join (english_list ("Files" :: extras) :: part ellipsis s.mount));
+        ]
+
+let machine_rows name s =
+  match s.new_machines with
+    | [] -> []
+    | machines ->
+        List.map
+          (fun m ->
+            row ~indent:1 ~icon:"computer" (m ^ " can now unlock this vault"))
+          machines
+        @ [row ~indent:1 ~action:(Seen_machines name) "Mark as seen"]
+
 let domain_rows (name, status) =
   let label, sentence = state status in
-  let below =
+  let sentence = Option.to_list (Option.map (row ~indent:1) sentence) in
+  let rows =
     match status with
-      | None -> []
+      | None -> sentence
       | Some s ->
-          List.map
-            (fun m -> row ~indent:1 ~icon:"computer" (m ^ " joined the vault"))
-            s.new_machines
+          contents_row s @ sentence @ machine_rows name s
           @ (if s.vault_backup_overdue then
-               [row ~indent:1 "The vault's backup is overdue"]
+               [
+                 row ~indent:1 ~icon:"dialog-warning"
+                   "The vault's backup is overdue";
+               ]
              else [])
           @ file_rows_of name s.uploading
           @ file_rows_of name s.downloading
+          @ [
+              row ~indent:1 ~icon:"emblem-shared" ~action:(Copy_setup_link name)
+                "Copy setup link";
+            ]
   in
-  row ~action:(Open_folder name) (name ^ " — " ^ label)
-  :: (Option.to_list (Option.map (row ~indent:1) sentence) @ below)
+  row ~action:(Open_folder name) (name ^ " — " ^ label) :: rows
 
-let render ?quit ?(codes = []) domains =
+let render ?quit ?(codes = []) ?(passwords = []) domains =
   let reachable = List.filter_map snd domains in
   let all_unreachable = reachable = [] in
   let all_paused =
@@ -330,9 +395,11 @@ let render ?quit ?(codes = []) domains =
     (if domains = [] then [row tooltip] else [])
     @ List.concat_map domain_rows domains
     @ traffic
-    @ [Separator; row ~submenu:true ~action:Show_stats "Stats"]
+    @ [Separator; row ~submenu:true ~action:Show_stats "Details"]
     @ (if codes = [] then []
        else [row ~submenu:true ~action:Show_codes "One-time codes"])
+    @ (if passwords = [] then []
+       else [row ~submenu:true ~action:Show_passwords "Passwords"])
     @ [
         row ~checked:all_paused ~enabled:(not all_unreachable)
           ~action:(Set_paused (not all_paused)) "Pause syncing";
@@ -369,12 +436,10 @@ type backend = {
 type settings = {
   read_only : flag; [@key "readOnly"] [@default false]
   versioning : flag; [@default false]
-  extensions : string list; [@default []]
 }
 [@@deriving of_yojson { strict = false }]
 
 type cache = {
-  chunks : count; [@default None]
   bytes : count; [@default None]
   max_cache : count; [@key "maxCache"] [@default None]
   pinned_bytes : count; [@key "pinnedBytes"] [@default None]
@@ -400,13 +465,6 @@ type sync = {
 }
 [@@deriving of_yojson { strict = false }]
 
-type frontend = {
-  mount : text; [@default None]
-  bytes_read : count; [@key "bytesRead"] [@default None]
-  bytes_written : count; [@key "bytesWritten"] [@default None]
-}
-[@@deriving of_yojson { strict = false }]
-
 type domain = {
   name : string;
   unanswered : flag; [@default false]
@@ -415,24 +473,14 @@ type domain = {
   cache : cache option; [@of_yojson lenient cache_of_yojson] [@default None]
   queues : queues option; [@of_yojson lenient queues_of_yojson] [@default None]
   sync : sync option; [@of_yojson lenient sync_of_yojson] [@default None]
-  frontends : frontend list; [@of_yojson items frontend_of_yojson] [@default []]
   backends : backend list; [@of_yojson items backend_of_yojson] [@default []]
 }
 [@@deriving of_yojson { strict = false }]
 
-type server = {
-  hostname : text; [@default None]
-  role : text; [@default None]
-  pid : count; [@default None]
-  uptime : number; [@key "uptimeSeconds"] [@default None]
-}
+type server = { uptime : number [@key "uptimeSeconds"] [@default None] }
 [@@deriving of_yojson { strict = false }]
 
-type usage = {
-  cpu_percent : number; [@key "cpuPercentAvg"] [@default None]
-  rss_bytes : count; [@key "rssBytes"] [@default None]
-  heap_bytes : count; [@key "heapBytes"] [@default None]
-}
+type usage = { rss_bytes : count [@key "rssBytes"] [@default None] }
 [@@deriving of_yojson { strict = false }]
 
 type self = {
@@ -460,97 +508,120 @@ let stats_of_json j =
 
 let stats_placeholder = [row "Reading…"]
 
+(* §6: a count and its noun, singular for one. *)
+let counted n noun = Printf.sprintf "%d %s%s" n noun (if n = 1 then "" else "s")
+
 let backend_row (b : backend) =
-  let health =
+  let role =
+    match b.role with
+      | Some "readOnly" -> "read-only"
+      | Some r -> r
+      | None -> "?"
+  in
+  let connection =
     match b.reach with
       | None -> ""
-      | Some { reachable = true; latency_ms = None; _ } -> " — reachable"
+      | Some { reachable = true; latency_ms = None; _ } -> ": connected"
       | Some { reachable = true; latency_ms = Some ms; _ } ->
-          Printf.sprintf " — reachable, %.0f ms" (Float.round ms)
-      | Some { error = None | Some ""; _ } -> " — unreachable"
-      | Some { error = Some e; _ } -> " — unreachable: " ^ ellipsis e
+          Printf.sprintf ": connected, %.0f ms" (Float.round ms)
+      | Some { error = None | Some ""; _ } -> ": unreachable"
+      | Some { error = Some e; _ } -> ": unreachable: " ^ ellipsis e
   in
-  let corrupt =
+  let damage =
     match b.corrupted with
-      | Some { checked = false; _ } -> ["not checked"]
-      | Some { chunks = Some n; _ } when n > 0 ->
-          [Printf.sprintf "%d corrupt — run tsync data-integrity" n]
+      | Some { checked = true; chunks = Some n } when n > 0 ->
+          [counted n "damaged chunk" ^ " — run tsync data-integrity"]
       | _ -> []
   in
   row ~indent:1
     (join
        (Printf.sprintf "%s (%s)%s"
           (Option.value ~default:"?" b.name)
-          (Option.value ~default:"?" b.role)
-          health
-       :: corrupt))
+          role connection
+       :: damage))
 
-let domain_stats (d : domain) =
+let domain_details (d : domain) =
   let traits =
     match d.settings with
       | None -> []
       | Some s ->
           (if s.read_only then ["read-only"] else [])
-          @ if s.versioning then ["versioned"] else []
+          @ if s.versioning then ["keeps versions"] else []
   in
+  let queued f = Option.bind d.queues f and sync f = Option.bind d.sync f in
   let cache =
     match d.cache with
-      | Some
-          { chunks = Some chunks; bytes = Some bytes; max_cache; pinned_bytes }
-        ->
+      | Some { bytes = Some bytes; max_cache; pinned_bytes } ->
           [
-            Printf.sprintf "cache %d chunks · %s%s" chunks (size bytes)
-              (match positive max_cache with
-                | Some max -> " of " ^ size max
-                | None -> "");
+            row ~indent:1
+              (Printf.sprintf "Cache: %s%s%s" (size bytes)
+                 (match positive max_cache with
+                   | Some max -> " of " ^ size max
+                   | None -> "")
+                 (match positive pinned_bytes with
+                   | Some p -> ", " ^ size p ^ " kept offline"
+                   | None -> ""));
           ]
-          @ part (fun p -> size p ^ " pinned") (positive pinned_bytes)
       | _ -> []
   in
-  let queued f = Option.bind d.queues f
-  and moved f = sum_known ( + ) 0 (List.map f d.frontends)
-  and sync f = Option.bind d.sync f in
-  [
-    Separator;
-    row (d.name ^ if traits = [] then "" else " — " ^ String.concat ", " traits);
-  ]
+  let to_upload =
+    part
+      (fun n ->
+        row ~indent:1
+          (Printf.sprintf "To upload: %s%s" (counted n "file")
+             (match queued (fun q -> q.bytes_owed) with
+               | Some b -> ", " ^ size b
+               | None -> "")))
+      (positive (queued (fun q -> q.pending_files)))
+  in
+  row (d.name ^ if traits = [] then "" else " — " ^ String.concat ", " traits)
+  :: cache
+  @ to_upload
   @ part
-      (fun m -> row ~indent:1 (ellipsis m))
-      (List.find_map (fun f -> f.mount) d.frontends)
-  @ line ~indent:1 cache
-  @ line ~indent:1
-      (part
-         (Printf.sprintf "queue %d files")
-         (queued (fun q -> q.pending_files))
-      @ part (fun b -> size b ^ " owed") (queued (fun q -> q.bytes_owed)))
-  @ (match d.settings with
-    | Some { extensions = _ :: _ as names; _ } ->
-        [row ~indent:1 ("extensions " ^ String.concat ", " names)]
-    | _ -> [])
-  @ line ~indent:1
-      (part (fun b -> "read " ^ size b) (moved (fun f -> f.bytes_read))
-      @ part (fun b -> "written " ^ size b) (moved (fun f -> f.bytes_written)))
-  @ line ~indent:1
-      (match
-         part
-           (Printf.sprintf "%d pending")
-           (positive (sync (fun s -> s.pending)))
-         @ part
-             (Printf.sprintf "%d parked")
-             (positive (queued (fun q -> q.parked)))
-         @ part
-             (Printf.sprintf "stopped at entry %d")
-             (sync (fun s -> Option.bind s.cannot_follow (fun c -> c.entry)))
-       with
-        | [] -> []
-        | first :: rest -> ("sync " ^ first) :: rest)
+      (fun n -> row ~indent:1 (counted n "upload" ^ " waiting to be retried"))
+      (positive (queued (fun q -> q.parked)))
+  @ part
+      (fun n -> row ~indent:1 (counted n "change" ^ " to apply"))
+      (positive (sync (fun s -> s.pending)))
+  @ part
+      (fun n -> row ~indent:1 (Printf.sprintf "Can't follow change %d" n))
+      (sync (fun s -> Option.bind s.cannot_follow (fun c -> c.entry)))
   @ List.map backend_row d.backends
 
-let process_stats (s : stats) =
+let service_row (s : stats) =
   let self f = Option.bind s.self f in
-  let server f = Option.bind (self (fun s -> s.server)) f
-  and usage f = Option.bind (self (fun s -> s.usage)) f
-  and traffic f = Option.bind (self (fun s -> s.traffic)) f in
+  let running =
+    part
+      (fun up ->
+        match duration up with
+          | Some d -> "running " ^ d
+          | None -> "just started")
+      (Option.bind (self (fun s -> s.server)) (fun s -> s.uptime))
+  and memory =
+    part
+      (fun b -> size b ^ " memory")
+      (Option.bind (self (fun s -> s.usage)) (fun u -> u.rss_bytes))
+  in
+  match running @ memory with
+    | [] -> []
+    | parts ->
+        [
+          row
+            (match s.domains with
+              | [] -> "Service: " ^ join parts
+              | domains ->
+                  Printf.sprintf "Service for %s: %s"
+                    (String.concat ", "
+                       (List.map (fun (d : domain) -> d.name) domains))
+                    (join parts));
+        ]
+
+let traffic_row replies =
+  let summed f = sum_known ( + ) 0 (List.map f replies)
+  and rates f = sum_known ( +. ) 0. (List.map f replies) in
+  let traffic f (s : stats) =
+    Option.bind (Option.bind s.self (fun s -> s.traffic)) f
+  in
   let flow name bytes speed =
     part
       (fun b ->
@@ -560,43 +631,69 @@ let process_stats (s : stats) =
             | _ -> ""))
       bytes
   in
-  [
-    row
-      (Printf.sprintf "%s — %s"
-         (Option.value ~default:"?" (server (fun s -> s.hostname)))
-         (Option.value ~default:"?" (server (fun s -> s.role))));
-  ]
-  @ part
-      (fun pid ->
-        row
-          (join
-             (Printf.sprintf "pid %d" pid
-             :: part
-                  (fun up ->
-                    match duration up with
-                      | Some d -> "up " ^ d
-                      | None -> "just started")
-                  (server (fun s -> s.uptime)))))
-      (server (fun s -> s.pid))
-  @ line
-      (part (Printf.sprintf "cpu %.1f%%") (usage (fun u -> u.cpu_percent))
-      @ part (fun b -> size b ^ " rss") (usage (fun u -> u.rss_bytes))
-      @ part (fun b -> size b ^ " heap") (usage (fun u -> u.heap_bytes)))
-  @ line
-      (flow "up" (traffic (fun t -> t.up_bytes)) (traffic (fun t -> t.up_rate))
-      @ flow "down"
-          (traffic (fun t -> t.down_bytes))
-          (traffic (fun t -> t.down_rate)))
-  @ List.concat_map domain_stats s.domains
+  line
+    (flow "Sent"
+       (summed (traffic (fun t -> t.up_bytes)))
+       (rates (traffic (fun t -> t.up_rate)))
+    @ flow "received"
+        (summed (traffic (fun t -> t.down_bytes)))
+        (rates (traffic (fun t -> t.down_rate))))
 
-let stats = function
-  | [] -> [row "No daemon answering"]
-  | first :: rest ->
-      process_stats first
-      @ List.concat_map (fun s -> Separator :: process_stats s) rest
+let stats ?(report = false) replies =
+  let separated = function
+    | [] -> []
+    | first :: rest -> first @ List.concat_map (fun l -> Separator :: l) rest
+  in
+  match replies with
+    | [] -> [row "No daemon answering"]
+    | replies ->
+        let device =
+          List.concat_map service_row replies @ traffic_row replies
+        in
+        ((match
+            List.concat_map
+              (fun (s : stats) -> List.map domain_details s.domains)
+              replies
+            @ if device = [] then [] else [device]
+          with
+           | [] -> [[row "Nothing reported"]]
+           | sections -> sections)
+        @ if report then [[row ~action:Copy_report "Copy report"]] else [])
+        |> separated
 
-(* §7: what the model reads of one domain's [totp_list] reply, or its
-   failure. *)
+(* §7, §7.1: a vault extension's listing, or why there is none. *)
+type 'a answer = Answered of 'a | Locked | No_vault | Not_answering
+
+let answer_of_json read = function
+  | None -> Not_answering
+  | Some j -> (
+      let field k = match j with `Assoc l -> List.assoc_opt k l | _ -> None in
+      match (field "ok", field "code") with
+        | Some (`Bool true), _ -> Answered (read field)
+        | _, Some (`String "locked") -> Locked
+        | _, Some (`String "not_found") -> No_vault
+        | _ -> Not_answering)
+
+let refused_rows ~indent domain = function
+  | Locked -> [row ~indent ~action:(Unlock domain) "Locked — unlock…"]
+  | No_vault -> [row ~indent "No vault — run tsync vault init"]
+  | Not_answering | Answered _ -> [row ~indent "not answering"]
+
+(* A header row per domain when there are several (vault §8.1 marks it). *)
+let per_domain ~none rows = function
+  | [] -> [row none]
+  | [one] -> rows ~indent:0 one
+  | several ->
+      List.concat_map
+        (fun ((domain, _) as one) ->
+          row ~vault:domain domain :: rows ~indent:1 one)
+        several
+
+let listed of_yojson field =
+  match field "records" with
+    | Some j -> Result.get_ok (items of_yojson j)
+    | None -> []
+
 type record = {
   id : string;
   issuer : string; [@default ""]
@@ -604,73 +701,105 @@ type record = {
 }
 [@@deriving of_yojson { strict = false }]
 
-type codes =
-  | Records of { records : record list; unreadable : int }
-  | Locked
-  | No_vault
-  | Not_answering
+type code_list = { records : record list; unreadable : int }
+type codes = code_list answer
 
-let codes_of_json = function
-  | None -> Not_answering
-  | Some j -> (
-      let field k = match j with `Assoc l -> List.assoc_opt k l | _ -> None in
-      match (field "ok", field "code") with
-        | Some (`Bool true), _ ->
-            Records
-              {
-                records =
-                  (match field "records" with
-                    | Some j -> Result.get_ok (items record_of_yojson j)
-                    | None -> []);
-                unreadable =
-                  (match field "corrupt" with
-                    | Some (`List l) -> List.length l
-                    | _ -> 0);
-              }
-        | _, Some (`String "locked") -> Locked
-        | _, Some (`String "not_found") -> No_vault
-        | _ -> Not_answering)
+let codes_of_json =
+  answer_of_json (fun field ->
+      {
+        records = listed record_of_yojson field;
+        unreadable =
+          (match field "corrupt" with
+            | Some (`List l) -> List.length l
+            | _ -> 0);
+      })
 
 let codes_placeholder = [row "Reading…"]
 
-let record_label r =
-  match (r.issuer, r.account) with
-    | "", a -> a
-    | i, "" -> i
-    | i, a -> i ^ " — " ^ a
+let either_label first second =
+  match (first, second) with "", s -> s | f, "" -> f | f, s -> f ^ " — " ^ s
 
-let domain_codes ~add ~indent (domain, codes) =
+let domain_codes ~indent (domain, codes) =
   match codes with
-    | Locked -> [row ~indent ~action:(Unlock domain) "Locked — unlock…"]
-    | No_vault -> [row ~indent "No vault — run tsync vault init"]
-    | Not_answering -> [row ~indent "not answering"]
-    | Records { records; unreadable } ->
+    | Answered { records; unreadable } ->
         (if records = [] then [row ~indent "No codes"] else [])
         @ List.map
             (fun r ->
               row ~indent
                 ~action:(Copy_code { domain; id = r.id })
-                (ellipsis (record_label r)))
+                (ellipsis (either_label r.issuer r.account)))
             records
-        @ (if unreadable > 0 then
-             [
-               row ~indent
-                 (Printf.sprintf "%d unreadable — run tsync totp list"
-                    unreadable);
-             ]
-           else [])
         @
-        if add then [row ~indent ~action:(Add_code domain) "Add a code…"]
+        if unreadable > 0 then
+          [
+            row ~indent
+              (Printf.sprintf "%d unreadable — run tsync totp list" unreadable);
+          ]
         else []
+    | refused -> refused_rows ~indent domain refused
 
-let codes ?(add = true) = function
-  | [] -> [row "No codes"]
-  | [one] -> domain_codes ~add ~indent:0 one
-  | several ->
-      List.concat_map
-        (fun ((domain, _) as one) ->
-          row ~vault:domain domain :: domain_codes ~add ~indent:1 one)
-        several
+let codes = per_domain ~none:"No codes" domain_codes
+
+type login = {
+  id : string;
+  kind : string; [@default ""]
+  title : string; [@default ""]
+  username : string; [@default ""]
+}
+[@@deriving of_yojson { strict = false }]
+
+type passwords = login list answer
+
+let passwords_of_json = answer_of_json (listed login_of_yojson)
+let passwords_placeholder = [row "Reading…"]
+
+let rec chunks n l =
+  let rec split k acc = function
+    | x :: rest when k > 0 -> split (k - 1) (x :: acc) rest
+    | rest -> (List.rev acc, rest)
+  in
+  match split n [] l with [], _ -> [] | chunk, rest -> chunk :: chunks n rest
+
+let range_end label =
+  match String.index_opt label ' ' with
+    | Some i when i > 0 -> String.sub label 0 i
+    | _ -> label
+
+(* §7.1: a range row names its first and last logins by their first word, so
+   that no submenu is taller than a screen. *)
+let password_ranges ~indent rows =
+  if List.length rows <= password_group then
+    List.map (fun (label, action) -> row ~indent ~action label) rows
+  else
+    List.map
+      (fun chunk ->
+        let first = fst (List.hd chunk)
+        and last = fst (List.nth chunk (List.length chunk - 1)) in
+        row ~indent
+          ~children:(List.map (fun (label, action) -> row ~action label) chunk)
+          (range_end first ^ " – " ^ range_end last))
+      (chunks password_group
+         (List.stable_sort
+            (fun (a, _) (b, _) ->
+              compare (String.lowercase_ascii a) (String.lowercase_ascii b))
+            rows))
+
+(* §7.1: notes and passkeys hold no password. *)
+let domain_passwords ~indent (domain, passwords) =
+  match passwords with
+    | Answered logins -> (
+        match List.filter (fun (l : login) -> l.kind = "login") logins with
+          | [] -> [row ~indent "No passwords"]
+          | logins ->
+              password_ranges ~indent
+                (List.map
+                   (fun (l : login) ->
+                     ( ellipsis (either_label l.title l.username),
+                       Copy_password { domain; id = l.id } ))
+                   logins))
+    | refused -> refused_rows ~indent domain refused
+
+let passwords = per_domain ~none:"No passwords" domain_passwords
 
 let action_to_yojson = function
   | Nothing -> `Assoc []
@@ -685,8 +814,57 @@ let action_to_yojson = function
       `Assoc
         [("copyCode", `Assoc [("domain", `String domain); ("id", `String id)])]
   | Unlock domain -> `Assoc [("unlock", `String domain)]
-  | Add_code domain -> `Assoc [("addCode", `String domain)]
+  | Seen_machines domain -> `Assoc [("seenMachines", `String domain)]
+  | Copy_report -> `Assoc [("copyReport", `Bool true)]
+  | Show_passwords -> `Assoc [("passwords", `Bool true)]
+  | Copy_password { domain; id } ->
+      `Assoc
+        [
+          ( "copyPassword",
+            `Assoc [("domain", `String domain); ("id", `String id)] );
+        ]
+  | Copy_setup_link domain -> `Assoc [("copySetupLink", `String domain)]
   | Quit -> `Assoc [("quit", `Bool true)]
+
+type json = Yojson.Safe.t
+
+let json_to_yojson j = j
+
+let action_of_json : Yojson.Safe.t -> action option =
+  let target = function
+    | `Assoc l -> (
+        match (List.assoc_opt "domain" l, List.assoc_opt "id" l) with
+          | Some (`String domain), Some (`String id) -> Some (domain, id)
+          | _ -> None)
+    | _ -> None
+  in
+  function
+  | `Assoc [] -> Some Nothing
+  | `Assoc [(key, value)] -> (
+      match (key, value) with
+        | "openFolder", `String d -> Some (Open_folder d)
+        | "reveal", `Assoc l -> (
+            match (List.assoc_opt "domain" l, List.assoc_opt "rel" l) with
+              | Some (`String domain), Some (`String rel) ->
+                  Some (Reveal { domain; rel })
+              | _ -> None)
+        | "setPaused", `Bool p -> Some (Set_paused p)
+        | "stats", `Bool true -> Some Show_stats
+        | "codes", `Bool true -> Some Show_codes
+        | "copyCode", v ->
+            Option.map (fun (domain, id) -> Copy_code { domain; id }) (target v)
+        | "unlock", `String d -> Some (Unlock d)
+        | "seenMachines", `String d -> Some (Seen_machines d)
+        | "copyReport", `Bool true -> Some Copy_report
+        | "passwords", `Bool true -> Some Show_passwords
+        | "copyPassword", v ->
+            Option.map
+              (fun (domain, id) -> Copy_password { domain; id })
+              (target v)
+        | "copySetupLink", `String d -> Some (Copy_setup_link d)
+        | "quit", `Bool true -> Some Quit
+        | _ -> None)
+  | _ -> None
 
 (* §7: a row's icon is not sent. *)
 type wire_item = {
@@ -696,22 +874,38 @@ type wire_item = {
   action : action;
   checked : bool option; [@default None]
   submenu : bool; [@default false]
+  children : json list; [@default []]
   vault : string option; [@default None]
 }
 [@@deriving to_yojson]
 
 type separator = { separator : bool } [@@deriving to_yojson]
 
-let entry_to_json = function
+let rec entry_to_json = function
   | Separator -> separator_to_yojson { separator = true }
-  | Item { label; enabled; indent; action; checked; submenu; vault; icon = _ }
-    ->
+  | Item
+      {
+        label;
+        enabled;
+        indent;
+        action;
+        checked;
+        submenu;
+        children;
+        vault;
+        icon = _;
+      } ->
       wire_item_to_yojson
-        { label; enabled; indent; action; checked; submenu; vault }
-
-type json = Yojson.Safe.t
-
-let json_to_yojson j = j
+        {
+          label;
+          enabled;
+          indent;
+          action;
+          checked;
+          submenu;
+          children = List.map entry_to_json children;
+          vault;
+        }
 
 type wire = { icon : string; tooltip : string; entries : json list }
 [@@deriving to_yojson]

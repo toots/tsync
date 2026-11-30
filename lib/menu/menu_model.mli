@@ -11,7 +11,11 @@ type action =
   | Show_codes
   | Copy_code of { domain : string; id : string }
   | Unlock of string
-  | Add_code of string
+  | Seen_machines of string  (** acknowledges the domain's new machines *)
+  | Copy_report  (** the last [status] and [stats] replies onto the clipboard *)
+  | Show_passwords
+  | Copy_password of { domain : string; id : string }
+  | Copy_setup_link of string
   | Quit
 
 type item = {
@@ -22,12 +26,15 @@ type item = {
   indent : int;
   action : action;
   submenu : bool;
+  children : entry list;
+      (** the rows of a submenu given with the row, unlike the fetched content
+          of a [submenu] row *)
   vault : string option;
       (** the domain whose vault a header row names, which a client marks with
           the vault's appearance (vault §8.1) *)
 }
 
-type entry =
+and entry =
   | Separator
   | Item of item  (** The status icon (§4.1): one of four images. *)
 
@@ -44,6 +51,7 @@ val duration : float -> string option
 val time_left : remaining:float -> rate:float -> string
 val ellipsis : string -> string
 val file_icon : string -> string
+val progress_bar : moved:int -> total:int -> string
 
 (** {1 The menu (§2, §4, §5)} *)
 
@@ -56,10 +64,14 @@ val status_of_json : Yojson.Safe.t -> status option
 
 (** The domains in configuration order, each with its status or [None] when
     unreachable. [quit] is the label of the quit row, absent for a client whose
-    process must keep running. [codes] are the code domains (§5): with none
-    there is no One-time codes row. *)
+    process must keep running. [codes] and [passwords] are the code and password
+    domains (§5): with none there is no One-time codes or Passwords row. *)
 val render :
-  ?quit:string -> ?codes:string list -> (string * status option) list -> t
+  ?quit:string ->
+  ?codes:string list ->
+  ?passwords:string list ->
+  (string * status option) list ->
+  t
 
 (** {1 Stats submenu (§6)} *)
 
@@ -72,8 +84,9 @@ val stats_of_json : Yojson.Safe.t -> stats option
 (** The one row shown until the first answer. *)
 val stats_placeholder : entry list
 
-(** The rows for the processes that answered; never empty. *)
-val stats : stats list -> entry list
+(** The rows for the processes that answered; never empty. [report] (default
+    [false]) ends them with the Copy report row. *)
+val stats : ?report:bool -> stats list -> entry list
 
 (** {1 Codes submenu (§7)} *)
 
@@ -86,11 +99,28 @@ val codes_of_json : Yojson.Safe.t option -> codes
 val codes_placeholder : entry list
 
 (** The code domains in configuration order with their answers; never empty, and
-    no row carries a code. [add] (default [true]) ends each answering domain
-    with its Add a code row. *)
-val codes : ?add:bool -> (string * codes) list -> entry list
+    no row carries a code. *)
+val codes : (string * codes) list -> entry list
+
+(** {1 Passwords submenu (§7.1)} *)
+
+(** What the model reads of one domain's [passwords_list] answer. *)
+type passwords
+
+(** The reply, or [None] when the owner did not answer; total. *)
+val passwords_of_json : Yojson.Safe.t option -> passwords
+
+val passwords_placeholder : entry list
+
+(** The password domains in configuration order with their answers; never empty,
+    and no row carries a password. *)
+val passwords : (string * passwords) list -> entry list
 
 (** {1 JSON form (§8)} *)
 
 val entry_to_json : entry -> Yojson.Safe.t
+
+(** The inverse of an entry's [action] field; [None] for anything else. *)
+val action_of_json : Yojson.Safe.t -> action option
+
 val to_json : t -> Yojson.Safe.t

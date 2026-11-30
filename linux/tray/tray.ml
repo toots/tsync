@@ -8,12 +8,15 @@ module M = Menu_model
 let file_manager_timeout = 5.
 let watcher_timeout = 5.
 let item_path = "/StatusNotifierItem"
-let menu_path = "/MenuBar"
+let view_path = "/Tray"
+let view_interface = "org.tsync.Tray"
+let panel_path = "/Panel"
+let panel_interface = "org.tsync.Panel"
+let panel_name = "org.tsync.Panel"
 
 let item_interfaces =
   ["org.kde.StatusNotifierItem"; "org.freedesktop.StatusNotifierItem"]
 
-let menu_interface = "com.canonical.dbusmenu"
 let watcher = "org.kde.StatusNotifierWatcher"
 let watcher_path = "/StatusNotifierWatcher"
 let properties_interface = "org.freedesktop.DBus.Properties"
@@ -25,9 +28,9 @@ type t = {
   bus : Bus.t;
   item_name : string;
   lock : Mutex.t;
-  layout : Layout.t;
   mutable icon : M.state;
   mutable tooltip : string;
+  mutable menu : M.t option;
   mutable core : Tray_core.t option;
 }
 
@@ -37,61 +40,10 @@ let core t = Option.get t.core
 let emit t ~path ~interface ~member values =
   Bus.send t.bus (Dbus.signal ~path ~interface ~member values)
 
-(* Called with the lock held, so that announcements leave in the order of the
-   changes they announce. *)
-let announce t parents =
-  List.iter
-    (fun parent ->
-      emit t ~path:menu_path ~interface:menu_interface ~member:"LayoutUpdated"
-        [Uint32 (Layout.revision t.layout); Int32 parent])
-    parents
-
-let change_layout t f =
-  locked t (fun () ->
-      let parents = f t.layout in
-      announce t parents;
-      parents <> [])
-
 let item_signal t member =
   List.iter
     (fun interface -> emit t ~path:item_path ~interface ~member [])
     item_interfaces
-
-let label ~indent text =
-  String.make (4 * indent) ' '
-  ^ String.concat "__" (String.split_on_char '_' text)
-
-(* §6.5: each code domain's vault mark, by domain, as fetched at the last
-   opening. One tray runs per process (§2 step 3). *)
-let marks : (string * string) list Atomic.t = Atomic.make []
-
-let row_properties : M.entry -> (string * Dbus.value) list = function
-  | Separator -> [("type", String "separator")]
-  | Item i ->
-      [
-        ("label", Dbus.String (label ~indent:i.indent i.label));
-        ("enabled", Bool i.enabled);
-        ("visible", Bool true);
-      ]
-      @ (match i.icon with
-        | Some n -> [("icon-name", Dbus.String n)]
-        | None -> [])
-      @ (match i.vault with
-        | Some domain -> (
-            match List.assoc_opt domain (Atomic.get marks) with
-              | Some png -> [("icon-data", Dbus.byte_array png)]
-              | None -> [])
-        | None -> [])
-      @ (match i.checked with
-        | Some c ->
-            [
-              ("toggle-type", Dbus.String "checkmark");
-              ("toggle-state", Int32 (if c then 1 else 0));
-            ]
-        | None -> [])
-      @ if i.submenu then [("children-display", Dbus.String "submenu")] else []
-
-let root_properties = [("children-display", Dbus.String "submenu")]
 
 let dictionary ?(names = []) properties =
   Dbus.Array
@@ -102,23 +54,6 @@ let dictionary ?(names = []) properties =
             Some (Dbus.Dict_entry (String name, Variant v))
           else None)
         properties )
-
-let rec node ~depth ~names id properties (children : Layout.row list) =
-  Dbus.Struct
-    [
-      Int32 id;
-      dictionary ~names properties;
-      Array
-        ( "v",
-          if depth = 0 then []
-          else
-            List.map
-              (fun (r : Layout.row) ->
-                Dbus.Variant
-                  (node ~depth:(depth - 1) ~names r.id (row_properties r.entry)
-                     r.children))
-              children );
-    ]
 
 let uri path =
   let b = Buffer.create (String.length path + 8) in
@@ -182,13 +117,14 @@ let code_domains listed =
    while the menu is open (§4.3). *)
 let set_menu t (menu : M.t) =
   locked t (fun () ->
+      t.menu <- Some menu;
       if menu.icon <> t.icon then (
         t.icon <- menu.icon;
         item_signal t "NewIcon");
       if menu.tooltip <> t.tooltip then (
         t.tooltip <- menu.tooltip;
         item_signal t "NewToolTip");
-      announce t (Layout.set_menu t.layout ~now:(Rt.now ()) menu.entries))
+      ())
 
 let notify t summary body =
   match
@@ -260,12 +196,16 @@ let helper ?input ?(capture = true) program arguments =
 (* security-model §10.6: the code goes on standard input, never in arguments,
    and the clipboard is never cleared. *)
 let copy code =
-  match
-    helper ~input:code ~capture:false "wl-copy"
-      ["--sensitive"; "--type"; "text/plain"]
-  with
-    | Some _ -> Ok ()
-    | None -> Error "wl-copy did not take it"
+  match (Sys.getenv_opt "WAYLAND_DISPLAY", on_path "wl-copy") with
+    | (None | Some ""), _ -> Error "copying needs a Wayland session"
+    | _, false -> Error "wl-copy (wl-clipboard) is not installed"
+    | Some _, true -> (
+        match
+          helper ~input:code ~capture:false "wl-copy"
+            ["--sensitive"; "--type"; "text/plain"]
+        with
+          | Some _ -> Ok ()
+          | None -> Error "wl-copy did not take it")
 
 let dialog ~title text =
   Option.map
@@ -277,148 +217,93 @@ let dialog ~title text =
 
 (* §4.4. Answers whether the layout under [id] changed, and the work to start
    once the reply is sent. *)
-let opening t id =
-  let changed =
-    change_layout t (fun layout -> Layout.opening layout ~now:(Rt.now ()) id)
-  in
-  (changed, fun () -> Tray_core.opened (core t))
-
-let click t id =
-  match locked t (fun () -> Layout.find t.layout id) with
-    | Some { entry = Item { enabled = true; action; _ }; _ } ->
-        Rt.spawn ~name:"tray action" (fun () ->
-            Tray_core.run_action (core t) action)
-    | _ -> ()
-
 type answer =
   | Return of Dbus.value list
   | Refuse of string * string
   | Unknown_method
+  | Later of (unit -> answer)  (** computed in a fiber of its own *)
 
 let invalid = Refuse (error "InvalidArgs", "unexpected arguments")
 let integer = function Dbus.Int32 n | Uint32 n -> Some n | _ -> None
-let text = function Dbus.String s -> Some s | _ -> None
-let list_of f = function Dbus.Array (_, l) -> List.filter_map f l | _ -> []
-let integers l = Dbus.Array ("i", List.map (fun n -> Dbus.Int32 n) l)
 
-let names_no_row t id =
-  id <> 0 && locked t (fun () -> Layout.find t.layout id) = None
+(* §8: the popup's program, overridden for tests and local builds. *)
+let panel_program () =
+  match Sys.getenv_opt "TSYNC_PANEL" with
+    | Some p when p <> "" -> p
+    | _ -> "tsync-panel"
 
-(* Each handler answers its reply and the work to start after it is sent. *)
-let event t id kind =
-  match kind with
-    | "opened" -> snd (opening t id)
-    | "closed" ->
-        ignore (change_layout t (fun layout -> Layout.closed layout id));
+(* §8: the running popup toggles itself; without one, a new popup opens. *)
+let toggle_panel t x y =
+  match
+    Bus.call t.bus ~timeout:watcher_timeout ~destination:panel_name
+      ~path:panel_path ~interface:panel_interface ~member:"Toggle"
+      [Int32 x; Int32 y]
+  with
+    | Ok _ -> ()
+    | Error reason ->
+        Log.debug "tray: no popup running (%s), starting one" reason;
         ignore
-    | "clicked" -> fun () -> click t id
-    | _ -> ignore
+          (helper ~capture:false (panel_program ())
+             ["--at"; Printf.sprintf "%d,%d" x y])
 
-let menu_call t member arguments =
+let item_call t member arguments =
   match (member, arguments) with
-    | "GetLayout", [parent; depth; names] -> (
-        match (integer parent, integer depth) with
-          | Some parent, Some depth ->
-              let names = list_of text names in
-              let revision, layout =
-                locked t (fun () ->
-                    ( Layout.revision t.layout,
-                      if parent = 0 then
-                        node ~depth ~names 0 root_properties
-                          (Layout.rows t.layout)
-                      else (
-                        match Layout.find t.layout parent with
-                          | Some row ->
-                              node ~depth ~names row.id
-                                (row_properties row.entry) row.children
-                          | None -> node ~depth ~names parent [] []) ))
-              in
-              (Return [Uint32 revision; layout], ignore)
-          | _ -> (invalid, ignore))
-    | "GetGroupProperties", [ids; names] ->
-        let ids = list_of integer ids and names = list_of text names in
-        let rows =
-          locked t (fun () ->
-              if ids = [] then Layout.all t.layout
-              else List.filter_map (Layout.find t.layout) ids)
-        in
-        ( Return
-            [
-              Array
-                ( "(ia{sv})",
-                  List.map
-                    (fun (r : Layout.row) ->
-                      Dbus.Struct
-                        [Int32 r.id; dictionary ~names (row_properties r.entry)])
-                    rows );
-            ],
-          ignore )
-    | "GetProperty", [id; name] -> (
-        match (integer id, text name) with
-          | Some id, Some name ->
-              let properties =
-                if id = 0 then root_properties
-                else (
-                  match locked t (fun () -> Layout.find t.layout id) with
-                    | Some row -> row_properties row.entry
-                    | None -> [])
-              in
-              ( Return
-                  [
-                    Variant
-                      (Option.value ~default:(Dbus.String "")
-                         (List.assoc_opt name properties));
-                  ],
-                ignore )
-          | _ -> (invalid, ignore))
-    | "AboutToShow", [id] -> (
-        match integer id with
-          | Some id ->
-              let changed, after = opening t id in
-              (Return [Bool changed], after)
-          | None -> (invalid, ignore))
-    | "AboutToShowGroup", [ids] ->
-        let ids = list_of integer ids in
-        let unknown = List.filter (names_no_row t) ids in
-        let outcomes = List.map (fun id -> (id, opening t id)) ids in
-        ( Return
-            [
-              integers
-                (List.filter_map
-                   (fun (id, (changed, _)) -> if changed then Some id else None)
-                   outcomes);
-              integers unknown;
-            ],
-          fun () -> List.iter (fun (_, (_, after)) -> after ()) outcomes )
-    | "Event", [id; kind; _; _] -> (
-        match (integer id, text kind) with
-          | Some id, Some kind -> (Return [], event t id kind)
-          | _ -> (invalid, ignore))
-    | "EventGroup", [events] ->
-        let events =
-          list_of
-            (function
-              | Dbus.Struct [id; kind; _; _] -> (
-                  match (integer id, text kind) with
-                    | Some id, Some kind -> Some (id, kind)
-                    | _ -> None)
-              | _ -> None)
-            events
-        in
-        let unknown = List.filter (names_no_row t) (List.map fst events) in
-        let after = List.map (fun (id, kind) -> event t id kind) events in
-        ( Return [integers (List.sort_uniq compare unknown)],
-          fun () -> List.iter (fun f -> f ()) after )
-    | ( ( "GetLayout" | "GetGroupProperties" | "GetProperty" | "AboutToShow"
-        | "AboutToShowGroup" | "Event" | "EventGroup" ),
-        _ ) ->
-        (invalid, ignore)
+    | ("Activate" | "SecondaryActivate" | "ContextMenu"), [x; y] ->
+        let x = Option.value ~default:0 (integer x)
+        and y = Option.value ~default:0 (integer y) in
+        ( Return [],
+          fun () -> Rt.spawn ~name:"tray popup" (fun () -> toggle_panel t x y)
+        )
+    | "Scroll", _ -> (Return [], ignore)
+    | ("Activate" | "SecondaryActivate" | "ContextMenu"), _ -> (invalid, ignore)
     | _ -> (Unknown_method, ignore)
 
-let item_call member =
-  match member with
-    | "Activate" | "SecondaryActivate" | "ContextMenu" | "Scroll" -> Return []
-    | _ -> Unknown_method
+let json_string j = Yojson.Safe.to_string j
+
+let view_state t =
+  json_string (Tray_core.view_state (core t) (locked t (fun () -> t.menu)))
+
+let view_ask t domain request =
+  match Yojson.Safe.from_string request with
+    | request -> (
+        match Tray_core.view_ask (core t) domain request with
+          | Ok send ->
+              Later
+                (fun () ->
+                  Return
+                    [
+                      String
+                        (match send () with
+                          | Some r -> json_string r
+                          | None -> "");
+                    ])
+          | Error `Denied ->
+              Refuse
+                ( error "AccessDenied",
+                  "only "
+                  ^ String.concat ", " Tray_core.view_requests
+                  ^ " are relayed" )
+          | Error `Invalid -> invalid)
+    | exception Yojson.Json_error _ -> invalid
+
+let view_run t action =
+  match Yojson.Safe.from_string action with
+    | action ->
+        Later
+          (fun () ->
+            match Tray_core.view_run (core t) action with
+              | Ok answer -> Return [String answer]
+              | Error () -> invalid)
+    | exception Yojson.Json_error _ -> invalid
+
+let view_call t member arguments =
+  match (member, arguments) with
+    | "State", [] -> (Return [String (view_state t)], ignore)
+    | "Ask", [Dbus.String domain; String request] ->
+        (view_ask t domain request, ignore)
+    | "Run", [Dbus.String action] -> (view_run t action, ignore)
+    | ("State" | "Ask" | "Run"), _ -> (invalid, ignore)
+    | _ -> (Unknown_method, ignore)
 
 let item_properties t =
   let icon, tooltip = locked t (fun () -> (t.icon, t.tooltip)) in
@@ -435,16 +320,7 @@ let item_properties t =
     ("AttentionIconName", String "");
     ("AttentionMovieName", String "");
     ("ToolTip", Struct [String ""; pixmaps; String tooltip; String ""]);
-    ("ItemIsMenu", Bool true);
-    ("Menu", Object_path menu_path);
-  ]
-
-let menu_properties =
-  [
-    ("Version", Dbus.Uint32 3);
-    ("Status", String "normal");
-    ("TextDirection", String "ltr");
-    ("IconThemePath", Array ("s", []));
+    ("ItemIsMenu", Bool false);
   ]
 
 let standard_interfaces =
@@ -476,7 +352,6 @@ let item_interface_xml name =
   <property name="AttentionMovieName" type="s" access="read"/>
   <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
   <property name="ItemIsMenu" type="b" access="read"/>
-  <property name="Menu" type="o" access="read"/>
   <method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
   <method name="SecondaryActivate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
   <method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
@@ -487,22 +362,15 @@ let item_interface_xml name =
 |}
     name
 
-let menu_interface_xml =
-  {| <interface name="com.canonical.dbusmenu">
-  <property name="Version" type="u" access="read"/>
-  <property name="Status" type="s" access="read"/>
-  <property name="TextDirection" type="s" access="read"/>
-  <property name="IconThemePath" type="as" access="read"/>
-  <method name="GetLayout"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="as" direction="in"/><arg type="u" direction="out"/><arg type="(ia{sv}av)" direction="out"/></method>
-  <method name="GetGroupProperties"><arg type="ai" direction="in"/><arg type="as" direction="in"/><arg type="a(ia{sv})" direction="out"/></method>
-  <method name="GetProperty"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="out"/></method>
-  <method name="Event"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/><arg type="u" direction="in"/></method>
-  <method name="EventGroup"><arg type="a(isvu)" direction="in"/><arg type="ai" direction="out"/></method>
-  <method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
-  <method name="AboutToShowGroup"><arg type="ai" direction="in"/><arg type="ai" direction="out"/><arg type="ai" direction="out"/></method>
-  <signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
+let view_interface_xml =
+  Printf.sprintf
+    {| <interface name="%s">
+  <method name="State"><arg type="s" direction="out"/></method>
+  <method name="Ask"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
+  <method name="Run"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
  </interface>
 |}
+    view_interface
 
 let introspection interfaces =
   Printf.sprintf
@@ -529,14 +397,14 @@ let objects t =
         xml =
           introspection
             (String.concat "" (List.map item_interface_xml item_interfaces));
-        call = (fun member _ -> (item_call member, ignore));
+        call = item_call t;
       } );
-    ( menu_path,
+    ( view_path,
       {
-        interfaces = [menu_interface];
-        properties = (fun () -> menu_properties);
-        xml = introspection menu_interface_xml;
-        call = menu_call t;
+        interfaces = [view_interface];
+        properties = (fun () -> []);
+        xml = introspection view_interface_xml;
+        call = view_call t;
       } );
   ]
 
@@ -619,6 +487,24 @@ let host_registered t =
     | Ok [Variant (Bool true)] -> true
     | _ -> false
 
+let rec reply t message answer =
+  if not (Dbus.no_reply message) then (
+    let failed text = Dbus.error_reply message ~name:(error "Failed") text in
+    match answer with
+      | Later compute -> reply t message (compute ())
+      | Return values ->
+          Bus.send t.bus
+            (try Dbus.method_return message values
+             with Dbus.Error text -> failed text)
+      | Refuse (name, text) ->
+          Bus.send t.bus
+            (try Dbus.error_reply message ~name text
+             with Dbus.Error text -> failed text)
+      | Unknown_method ->
+          Bus.send t.bus
+            (Dbus.error_reply message ~name:(error "UnknownMethod")
+               "no such method"))
+
 let dispatch t exported message =
   match Dbus.kind message with
     | Signal ->
@@ -643,21 +529,14 @@ let dispatch t exported message =
                 with e ->
                   (Refuse (error "Failed", Printexc.to_string e), ignore))
         in
-        if not (Dbus.no_reply message) then (
-          let failed text =
-            Dbus.error_reply message ~name:(error "Failed") text
-          in
-          Bus.send t.bus
-            (match answer with
-              | Return values -> (
-                  try Dbus.method_return message values
-                  with Dbus.Error text -> failed text)
-              | Refuse (name, text) -> (
-                  try Dbus.error_reply message ~name text
-                  with Dbus.Error text -> failed text)
-              | Unknown_method ->
-                  Dbus.error_reply message ~name:(error "UnknownMethod")
-                    "no such method"));
+        (match answer with
+          | Later compute ->
+              Rt.spawn ~name:"tray reply" (fun () ->
+                  reply t message
+                    (try compute ()
+                     with e when not (Rt.is_cancelled e) ->
+                       Refuse (error "Failed", Printexc.to_string e)))
+          | answer -> reply t message answer);
         after ()
     | Method_return | Error_reply -> ()
 
@@ -677,12 +556,8 @@ let claim bus name =
 let platform t =
   {
     Tray_core.menu = set_menu t;
-    children =
-      (fun action rows ->
-        ignore
-          (change_layout t (fun layout ->
-               Layout.set_children layout action rows)));
-    marks = Some (Atomic.set marks);
+    children = (fun _ _ -> ());
+    marks = None;
     notify = notify t;
     copy;
     show = show t;
@@ -700,9 +575,9 @@ let serve bus =
       item_name =
         Printf.sprintf "org.kde.StatusNotifierItem-%d-1" (Unix.getpid ());
       lock = Mutex.create ();
-      layout = Layout.create ();
       icon = `Idle;
       tooltip = "tsync";
+      menu = None;
       core = None;
     }
   in

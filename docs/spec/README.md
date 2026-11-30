@@ -182,7 +182,9 @@ Clients of the owner that are not frontends:
 |---|---|
 | [frontends/linux-desktop](frontends/linux-desktop.md) | The Linux desktop clients: where a domain is mounted, mount discovery and its shared library, the requests they send, packages, autostart, icons. |
 | [frontends/dolphin](frontends/dolphin.md) | The Dolphin context-menu plugin: share links and offline availability. |
-| [frontends/linux-tray](frontends/linux-tray.md) | The tray: StatusNotifierItem, dbusmenu, polling, the hold switch. |
+| [frontends/linux-tray](frontends/linux-tray.md) | The tray: StatusNotifierItem, the view interface, polling, the hold switch. |
+| [frontends/linux-panel](frontends/linux-panel.md) | The tray's popup: a Qt Quick window with the Activity screen, passwords and codes. |
+| [frontends/windows-panel](frontends/windows-panel.md) | The Windows tray's popup: the same pages as a WPF flyout, over a pipe to the tray. |
 | [frontends/menu-model](frontends/menu-model.md) | The status menu as a pure function, shared by the Linux tray and the macOS menu, and its JSON form. |
 | [frontends/linux-desktop-known-complexity](frontends/linux-desktop-known-complexity.md) | The difficulties the desktop clients are known to hold, each a conformance check. |
 

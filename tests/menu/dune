@@ -1,5 +1,6 @@
 (executable
  (name menu_test)
+ (modules menu_test)
  (libraries tsync_core tsync_menu yojson))
 
 (rule
@@ -11,3 +12,18 @@
  (alias runtest)
  (action
   (diff menu_test.expected menu_test.output)))
+
+(executable
+ (name action_json_test)
+ (modules action_json_test)
+ (libraries tsync_menu yojson))
+
+(rule
+ (with-stdout-to
+  action_json_test.output
+  (run ./action_json_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff action_json_test.expected action_json_test.output)))

@@ -625,10 +625,11 @@ provider: purge, a domain removed from the config, a moved `syncRoot`.
 - Until the certificate chains to a root Windows trusts, the installer carries it and, before
   registering the identity package, adds it to the machine's `TrustedPeople` store when it is not
   there, through one elevated step the user consents to. Refused, nothing is registered.
-- Installing over an earlier install stops the service and the tray before replacing the
-  programs. Before registering the identity package again it waits up to 30 s for every
-  `tsyncd.exe` of the programs folder to exit, then ends any left: Windows refuses to update a
-  package one of its applications holds.
+- Installing over an earlier install, and uninstalling, first stop the tray, the popup and the
+  service (`tsync stop`), then wait up to 30 s for every `tsyncd.exe` and `tsync.exe` of the
+  programs folder to exit and end any left through the service's task, so it is not restarted as
+  a failure. Windows cannot close a process without a window for the installer, and refuses to
+  replace a program or update a package that a running process holds.
 - When registering fails, the installer says why, skips the setup-link page and exits non-zero; the
   programs stay, and running it again retries. Otherwise its last page shows `tsync config
   --summary`.
@@ -658,19 +659,20 @@ not started while one runs, and restarted every `SERVICE_RESTART` on failure, up
 ## 15. Tray
 
 `tsync-tray` shows every configured domain as one notification-area icon with a menu, rendered by
-the menu model ([menu-model.md](menu-model.md)), which it evaluates itself.
+the menu model ([menu-model.md](menu-model.md)), which it evaluates itself. A left click on the
+icon toggles the popup ([windows-panel.md](windows-panel.md)); a right click opens the menu.
 
 - **One instance**: it holds the tray mutex (§4.1); a second tray finds it held and exits 0.
 - **Icon**: added at start, and added again when the taskbar is recreated (the shell broadcasts it
   when Explorer restarts). Icons are the four `tsync-*-symbolic` images, drawn for light and dark
   taskbars. The tooltip is the model's, cut to what the platform shows.
 - **Refresh, stats and hold** are those of the Linux tray: refresh
-  ([linux-tray §5.2](linux-tray.md#52-refresh)), stats ([§6.1](linux-tray.md#61-stats)), hold
+  ([linux-tray §5.2](linux-tray.md#52-refresh)), details ([§6.1](linux-tray.md#61-details)), hold
   changes ([§6.2](linux-tray.md#62-pause-syncing)), quit ([§6.4](linux-tray.md#64-quit)), with the
   same parameters. The config is read from §4.2.
 - **The interface thread never waits on an owner.** Requests run on other threads; the menu opens on
   the content last installed, within `TRAY_UI_BOUND`.
-- **Submenus** (stats, codes) are filled when the menu opens: they show the model's placeholder
+- **Submenus** (details, codes, passwords) are filled when the menu opens: they show the model's placeholder
   until the rows arrive, and the rows replace it, shown the next time that submenu is opened if it
   is already on screen. Codes rows from an earlier opening are never shown again.
 - **Open folder** opens the domain's sync root in Explorer: the `syncRoot` the owner reported at the
@@ -679,7 +681,13 @@ the menu model ([menu-model.md](menu-model.md)), which it evaluates itself.
 - **Copy code** asks `totp_code` and puts the code on the clipboard as text, with the clipboard
   formats that keep it out of clipboard monitors, clipboard history and cloud clipboard. It is never
   logged and never kept. A refusal is a notification carrying the owner's sentence; nothing is
-  copied.
+  copied. Success is the notification `One-time code copied`, which carries no code.
+- **Copy password** asks `passwords_get` for the record and puts its `password` on the clipboard
+  as Copy code puts a code, and keeps nothing else of the reply; success is the notification
+  `Password copied`; the passwords submenu lists the
+  domains that use `passwords` ([menu-model §7.1](menu-model.md#71-passwords-submenu)).
+- **Copy setup link** asks `setup_link` and puts the link on the clipboard as Copy password puts
+  a password, notified as [menu-model §1](menu-model.md#1-output) says.
 - **Unlock** opens a dialog naming the domain with a password field, and a second for the secret
   key when status says this machine is not enrolled; each has a Show box
   ([security-model §10.6](../algorithms/security-model.md#106-vault-keys-and-passphrases)). It then

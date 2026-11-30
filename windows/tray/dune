@@ -37,4 +37,5 @@
   tsync_menu
   tsync_tray_core
   threads.posix
-  unix))
+  unix
+  yojson))

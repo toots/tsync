@@ -1,0 +1,22 @@
+{}: read back
+{"openFolder":"photos"}: read back
+{"reveal":{"domain":"photos","rel":"a/b.txt"}}: read back
+{"setPaused":true}: read back
+{"setPaused":false}: read back
+{"stats":true}: read back
+{"codes":true}: read back
+{"copyCode":{"domain":"work","id":"t1"}}: read back
+{"unlock":"work"}: read back
+{"seenMachines":"work"}: read back
+{"copyReport":true}: read back
+{"passwords":true}: read back
+{"copyPassword":{"domain":"work","id":"l1"}}: read back
+{"copySetupLink":"photos"}: read back
+{"quit":true}: read back
+{"quit":false}: none
+{"copyPassword":{"domain":"work"}}: none
+{"setPaused":"yes"}: none
+{"unlock":"a","quit":true}: none
+{"passwordsGet":"x"}: none
+[]: none
+15 actions

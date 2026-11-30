@@ -275,6 +275,20 @@ try {
   Check 'a file not read since the reset is still cloud-only' (
     (Test-Path $cloudOnly) -and (Dehydrated $cloudOnly))
 
+  # cloud-files §14: setup over a running service stops every tsync process first.
+  Step 'installing over the running service'
+  Check 'the service runs before setup' ($null -ne (Get-Process -Name tsyncd -ErrorAction SilentlyContinue))
+  Clear-Content $log
+  $p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/LOG=$Work\upgrade.log" -PassThru
+  if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'setup over the running service hung' }
+  $inUse = @(Select-String -Path "$Work\upgrade.log" -Pattern 'RestartManager found an application|used by another process')
+  if ($inUse) { $inUse | ForEach-Object Line }
+  Check 'setup over the running service exits 0' ($p.ExitCode -eq 0)
+  Check 'setup finds no program in use' ($inUse.Count -eq 0)
+  Until 'the service presents the sync root after setup' {
+    Select-String -Quiet -Path $log -Pattern 'presented at'
+  } 90
+
   Step 'uninstalling'
   $p = Start-Process (Join-Path $programs 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
   Check 'the uninstaller exits 0' ($p.ExitCode -eq 0)
@@ -291,7 +305,7 @@ try {
     (Test-Path $folder) -and ($null -ne (Get-ChildItem -Force $folder -ErrorAction Stop | Out-String)))
   Check 'the local state is removed' (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'tsync\data')))
   Check 'the config stays' (Test-Path $configPath)
-  $checks = 32
+  $checks = 36
 } catch {
   Step $_
   if (Test-Path $log) { Step 'service log:'; Get-Content $log -Tail 80 }
@@ -301,5 +315,5 @@ try {
 }
 
 # 09 §10.1: a pass names how many checks ran.
-if ($checks -ne 32) { throw "only $checks of 32 checks ran" }
+if ($checks -ne 36) { throw "only $checks of 36 checks ran" }
 Step "cloud files end to end: $checks checks passed"

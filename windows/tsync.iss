@@ -45,6 +45,7 @@ Source: "install.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "tsync-development.cer"; DestDir: "{app}"; Flags: ignoreversion
 Source: "installer\tsync.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "stop.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall.ps1"" -ProgramDir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "tsync-uninstall"
@@ -74,14 +75,14 @@ begin
   Log(Output);
 end;
 
-{ The running service and tray hold the programs open, so they stop before the programs are replaced. }
+{ Before Inno's check for files in use, which cannot close windowless processes such as tsyncd.exe. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  if FileExists(ExpandConstant('{app}\tsync.exe')) then
-    Exec(ExpandConstant('{app}\tsync.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Exec('taskkill.exe', '/IM tsync-tray.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  ExtractTemporaryFile('stop.ps1');
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\stop.ps1')
+    + '" -ProgramDir "' + ExpandConstant('{app}') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;
 
