@@ -355,8 +355,10 @@ name. A stem is taken when a record holds it in that domain or a file is at eith
   and writes nothing until one is picked.
 - **Schedule**. One pass at a time, process-wide; a pass asked for during one is run after it.
   - While the app is in front: at launch, on returning to the foreground, and `trigger_delay` after
-    the library's change observer last fired. Going to the background, the pass finishes the asset
-    it is on (`beginBackgroundTask`) and stops.
+    the library's change observer last fired. A budget hold (§8.4 step 2) does not stop the pass:
+    it waits, checking every `budget_poll`, since nothing else asks for a pass while the app stays
+    in front. Going to the background, the pass finishes the asset it is on
+    (`beginBackgroundTask`) and stops.
   - In the background, two ways, since iOS wakes no app for a change to the photo library:
     - each background refresh run ([ios.md §5.2](ios.md#52-in-the-background)) also runs a pass,
       stopped between assets after `refresh_pass_budget`. Writing an asset is a local copy and the

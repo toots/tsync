@@ -344,11 +344,12 @@ final class CameraBackup: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
         return nil
     }
 
-    /// §8.6: a continued run waits out a budget hold.
+    /// §8.6: a pass in front or in a continued run waits out a budget hold.
     private func held(_ domain: String) async -> String? {
         while true {
             guard let reason = await budget(domain) else { return nil }
-            if backlog == nil || stopping { return reason }
+            let waits = backlog != nil || UIApplication.shared.applicationState == .active
+            if !waits || stopping { return reason }
             try? await Task.sleep(nanoseconds: Self.budgetPoll)
         }
     }
