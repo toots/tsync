@@ -979,7 +979,6 @@ module Make (C : Engine_ctx.S) = struct
             Sync_state.clear_in_flight sync_state));
     Log_store.cursor_note log n;
     Rt.Signal.broadcast settled_signal;
-    Log.info "won entry %d: %s" n (String.concat ", " paths);
     (* 08 §3.2 on_upload_done: a host that marks a file in sync at commit
        learns of it here. *)
     changed paths

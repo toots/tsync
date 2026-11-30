@@ -459,7 +459,9 @@ settle(file):
 - File close completion (§9.1).
 - **The watch.** One recursive change watch over the sync root reports creations, writes,
   attribute changes and renames. It wakes takes (after `TAKE_SETTLE`, coalesced per item) and pin
-  handling (§11). Events for temporary names are discarded ([01 §14](../01-core.md#14-directory-watch)).
+  handling (§11). A trigger never postpones a take already due sooner: a reader that keeps opening
+  an owed file raises a close completion each time, which would otherwise starve its take. Events
+  for temporary names are discarded ([01 §14](../01-core.md#14-directory-watch)).
   The watch is a hint: what is done is decided by reading the item, so the provider's own changes,
   which leave items in sync, wake nothing that acts.
 - **The sweep.** A walk of every populated folder of the sync root takes every owed item. It runs

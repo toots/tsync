@@ -38,7 +38,13 @@ let takes t = Atomic.get t.takes
 let schedule_at t path at =
   Mutex.protect t.m (fun () -> Hashtbl.replace t.due path at)
 
-let schedule t path = schedule_at t path (Unix.gettimeofday () +. take_settle)
+(* §9.4: a reader's close completion must not starve a take already due. *)
+let schedule t path =
+  let at = Unix.gettimeofday () +. take_settle in
+  Mutex.protect t.m (fun () ->
+      match Hashtbl.find_opt t.due path with
+        | Some due when due <= at -> ()
+        | _ -> Hashtbl.replace t.due path at)
 
 (* §9.3: what the in-sync policy compares, and the size, which a tool that
    restores the last write time still changes. *)
@@ -52,14 +58,7 @@ let awaited t path =
   match
     Mutex.protect t.m (fun () -> Hashtbl.find_opt t.awaiting_commit path)
   with
-    | Some ((mtime, size) as mark) ->
-        let ((now_mtime, now_size) as now) = written_mark path in
-        if now <> mark then
-          Log.info
-            "cloud_files: %s no longer matches its write (mtime %d size %Ld, \
-             then %d %Ld)"
-            path now_mtime now_size mtime size;
-        now = mark
+    | Some mark -> written_mark path = mark
     | None -> false
 
 let forget_commit t path =
@@ -68,9 +67,6 @@ let forget_commit t path =
 let commits_changed t =
   let now = Unix.gettimeofday () in
   Mutex.protect t.m (fun () ->
-      if Hashtbl.length t.awaiting_commit > 0 then
-        Log.info "cloud_files: a commit wakes %d files awaiting commit"
-          (Hashtbl.length t.awaiting_commit);
       Hashtbl.iter
         (* A settle or a backoff already due keeps its time. *)
         (fun path _ ->
@@ -246,30 +242,20 @@ and take_folder t path (st : Cf.state) parent_ref =
         `Done
 
 (* §9.3: a write superseded or gone in the domain is no longer awaited. *)
-and committed t path (st : Cf.state) =
+and committed t (st : Cf.state) =
   match Identity.decode st.identity with
     | None -> true
     | Some id -> (
-        Log.info "cloud_files: %s: asking whether it is committed" path;
         match call t (Stat (Ref id.ref_)) with
           | (row : Protocol.row) ->
-              Log.info "cloud_files: %s: uploaded %b" path row.is_uploaded;
-              let done_ =
-                row.is_uploaded || row.content_id <> Some id.content_id
-              in
-              if not done_ then
-                Log.info "cloud_files: %s awaits its commit (content %s)" path
-                  id.content_id;
-              done_
+              row.is_uploaded || row.content_id <> Some id.content_id
           | exception Fail.E { kind = Absent; _ } -> true)
 
 and settle t path st =
-  if not (committed t path st) then `Done
+  if not (committed t st) then `Done
   else (
     match Cf.hold path with
-      | None ->
-          Log.info "cloud_files: %s is committed but held open" path;
-          `Again
+      | None -> `Again
       | Some h ->
           let unchanged =
             Fun.protect
@@ -282,12 +268,9 @@ and settle t path st =
           in
           forget_commit t path;
           if unchanged then (
-            Log.info "cloud_files: %s is committed and in sync" path;
             Option.iter (follow_pin t path) (Cf.state path);
             `Done)
-          else (
-            Log.info "cloud_files: %s changed before its commit" path;
-            take t path))
+          else take t path)
 
 (* §9.3: settled is unchanged for TAKE_SETTLE and openable by no other writer;
    the bytes copied are marked in sync only if nothing changed them since. *)
@@ -304,12 +287,9 @@ and take_file t path (st : Cf.state) parent_ref =
             if Cf.held_usn h = st.usn then
               Cf.set_identity h ~placeholder:true st.identity ~in_sync:true);
         `Done
-    | None ->
-        Log.info "cloud_files: %s is held open; taken later" path;
-        `Again
+    | None -> `Again
     | Some h when Cf.held_usn h <> st.usn ->
         Cf.release h;
-        Log.info "cloud_files: %s changed since it was read; taken later" path;
         `Again
     | Some h -> (
         Cf.release h;
