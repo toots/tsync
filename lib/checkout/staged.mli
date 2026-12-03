@@ -63,7 +63,12 @@ val fold :
   t -> ('a -> [ `Edit of string * edit | `Bad of string ] -> 'a) -> 'a -> 'a
 
 val edits : t -> (string * edit) list
+
+(** The edits at [dir] and beneath it, reading only its part of the tree. *)
 val edits_under : t -> string -> (string * edit) list
+
+(** The edits of files directly in folder [dir]. *)
+val edits_in : t -> string -> (string * edit) list
 
 (** Move a staged manifest, stamping the new leaf. *)
 val move : t -> src:string -> dst:string -> unit

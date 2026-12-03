@@ -569,10 +569,10 @@ module Make (C : Engine_ctx.S) = struct
     let staged_only =
       List.filter_map
         (fun (p, _) ->
-          if Names.parent_of p = path && not (List.mem (Names.leaf_of p) names)
-          then Some { name = Names.leaf_of p; is_dir = false; st = stat p }
+          if not (List.mem (Names.leaf_of p) names) then
+            Some { name = Names.leaf_of p; is_dir = false; st = stat p }
           else None)
-        (Staged.edits_under staged path)
+        (Staged.edits_in staged path)
     in
     List.filter
       (fun e -> path <> "" || not (Names.is_reserved e.name))
@@ -580,10 +580,7 @@ module Make (C : Engine_ctx.S) = struct
 
   let child_names path =
     let staged_only =
-      List.filter_map
-        (fun (p, _) ->
-          if Names.parent_of p = path then Some (Names.leaf_of p) else None)
-        (Staged.edits_under staged path)
+      List.map (fun (p, _) -> Names.leaf_of p) (Staged.edits_in staged path)
     in
     List.filter
       (fun n -> path <> "" || not (Names.is_reserved n))

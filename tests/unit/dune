@@ -394,6 +394,21 @@
   (diff stat_memo_test.expected stat_memo_test.output)))
 
 (executable
+ (name staged_subtree_test)
+ (modules staged_subtree_test)
+ (libraries tsync_core tsync_checkout mock_fs unix))
+
+(rule
+ (with-stdout-to
+  staged_subtree_test.output
+  (run ./staged_subtree_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff staged_subtree_test.expected staged_subtree_test.output)))
+
+(executable
  (name staged_holds_test)
  (modules staged_holds_test)
  (libraries tsync_core tsync_checkout unix))

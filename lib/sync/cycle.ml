@@ -75,12 +75,9 @@ module Make (C : Engine_ctx.S) = struct
             | `File _ -> Some (`File { Algebra.parent; name = c.name }))
         (Mirror.list mirror dir)
     and staged_only =
-      List.filter_map
-        (fun (p, _) ->
-          if Names.parent_of p = dir then
-            Some (`File { Algebra.parent; name = Names.leaf_of p })
-          else None)
-        (Staged.edits_under staged dir)
+      List.map
+        (fun (p, _) -> `File { Algebra.parent; name = Names.leaf_of p })
+        (Staged.edits_in staged dir)
     in
     List.sort_uniq Algebra.compare_key (mirrored @ staged_only)
 

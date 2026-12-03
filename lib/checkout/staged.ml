@@ -265,56 +265,87 @@ let set_aside_path p =
   in
   pick 1
 
-(* Every decodable file of the tree is an edit, whatever its name. A folder's
-   real name is its name marker's, else the mirror's at the same local path. *)
-let fold t f acc =
+(* A folder's real name is its name marker's, else the mirror's at the same
+   local path. *)
+let folder_name t p local =
+  match Fs.read_file_opt (Local_name.name_marker p) with
+    | Some n -> n
+    | None -> (
+        let rel_local =
+          String.sub p
+            (String.length t.manifests + 1)
+            (String.length p - String.length t.manifests - 1)
+        in
+        let mirror_dir = Filename.concat t.mirror_manifests rel_local in
+        match Local_name.reverse_leaf ~folders:t.mirror_folders mirror_dir with
+          | Some n -> n
+          | None ->
+              Option.value ~default:local (Local_name.folder_name mirror_dir))
+
+let is_skipped local =
+  Names.is_temp_name local
+  || (Names.is_internal_local local && not (is_set_aside_name local))
+
+(* Every decodable file below [dir] is an edit, whatever its name; [deep]
+   descends into subfolders. *)
+let fold_from ~deep t ~dir ~rel f acc =
   let rec walk dir rel acc =
     List.fold_left
       (fun acc local ->
-        if
-          Names.is_temp_name local
-          || (Names.is_internal_local local && not (is_set_aside_name local))
-        then acc
+        if is_skipped local then acc
         else (
           let p = Filename.concat dir local in
           match Fs.lstat_opt p with
-            | Some { st_kind = S_DIR; _ } ->
-                let rel_local =
-                  String.sub p
-                    (String.length t.manifests + 1)
-                    (String.length p - String.length t.manifests - 1)
-                in
-                let mirror_dir = Filename.concat t.mirror_manifests rel_local in
-                let name =
-                  match Fs.read_file_opt (Local_name.name_marker p) with
-                    | Some n -> n
-                    | None -> (
-                        match
-                          Local_name.reverse_leaf ~folders:t.mirror_folders
-                            mirror_dir
-                        with
-                          | Some n -> n
-                          | None ->
-                              Option.value ~default:local
-                                (Local_name.folder_name mirror_dir))
-                in
-                walk p (Names.join rel name) acc
-            | Some { st_kind = S_REG; _ } -> (
-                match Option.bind (Fs.read_file_opt p) decode with
-                  | Some e -> f acc (`Edit (Names.join rel e.name, e))
-                  | None -> f acc (`Bad p))
+            | Some { st_kind = S_DIR; _ } when deep ->
+                walk p (Names.join rel (folder_name t p local)) acc
+            | Some { st_kind = S_REG; _ } -> visit_file p rel acc
             | _ -> acc))
       acc
       (Option.value ~default:[] (Fs.readdir_opt dir))
+  and visit_file p rel acc =
+    match Option.bind (Fs.read_file_opt p) decode with
+      | Some e -> f acc (`Edit (Names.join rel e.name, e))
+      | None -> f acc (`Bad p)
   in
-  walk t.manifests "" acc
+  walk dir rel acc
 
-let edits t =
-  List.rev
-    (fold t (fun acc -> function `Edit x -> x :: acc | `Bad _ -> acc) [])
+let fold t f acc = fold_from ~deep:true t ~dir:t.manifests ~rel:"" f acc
 
+(* The staged directory of folder [rel] and the real path its names record,
+   [None] when no edit is staged beneath it. *)
+let locate_folder t rel =
+  List.fold_left
+    (fun found c ->
+      Option.bind found (fun (dir, real) ->
+          let p = Filename.concat dir (Local_name.leaf dir c) in
+          if Fs.is_dir p then
+            Some (p, Names.join real (folder_name t p (Filename.basename p)))
+          else None))
+    (Some (t.manifests, ""))
+    (if rel = "" then [] else String.split_on_char '/' rel)
+
+let collect ~deep t dir keep =
+  match locate_folder t dir with
+    | None -> []
+    | Some (p, real) ->
+        List.rev
+          (fold_from ~deep t ~dir:p ~rel:real
+             (fun acc -> function
+               | `Edit ((rel, _) as x) when keep rel -> x :: acc | _ -> acc)
+             [])
+
+let edits t = collect ~deep:true t "" (fun _ -> true)
+
+(* A path with an edit is a file here, so an edit at [dir] itself is read in
+   place; an edit is named by its record, so the real names filter what the
+   local layout found. *)
 let edits_under t dir =
-  List.filter (fun (rel, _) -> Names.is_under ~dir rel) (edits t)
+  match edit t dir with
+    | Some e -> [(dir, e)]
+    | None -> collect ~deep:true t dir (fun rel -> Names.is_under ~dir rel)
+
+let edits_in t dir =
+  collect ~deep:false t dir (fun rel -> Names.parent_of rel = dir)
 
 let move t ~src ~dst =
   match edit t src with
