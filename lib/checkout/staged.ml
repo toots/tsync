@@ -311,11 +311,12 @@ let fold_from ~deep t ~dir ~rel f acc =
 
 let fold t f acc = fold_from ~deep:true t ~dir:t.manifests ~rel:"" f acc
 
-(* The staged directory of folder [rel] and the real path its names record,
-   [None] when no edit is staged beneath it. *)
 (* A name the filesystem refuses even to look up holds no edit, as the walk of
    the whole tree finds none there. *)
 let unless_refused f x = try f x with Fail.E { kind = Bad_name; _ } -> None
+
+(* The staged directory of folder [rel] and the real path its names record,
+   [None] when no edit is staged beneath it. *)
 
 let locate_folder t rel =
   let step found c =

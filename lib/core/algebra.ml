@@ -421,7 +421,7 @@ let first_violation ~priority t v =
           | `R2 -> v.clash
           | `R3 -> Lazy.force v.cycle
       in
-      Option.bind (Keys.min_elt_opt keys) (violation_at t rule))
+      Seq.find_map (violation_at t rule) (Keys.to_seq keys))
     priority
 
 (* The keys whose R1 or R2 standing a write to [written] can change: those

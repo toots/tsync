@@ -328,7 +328,7 @@ let row (module E : Engine.S) ~root_name ~read_only ~parent_ref path :
                         | `Online_only -> Protocol.Online_only
                         | `Cached -> Cached
                         | `Pinned until -> Pinned until)
-                      availability;
+                      (Lazy.force availability);
                 })
     | _ -> None
 

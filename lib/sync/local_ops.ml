@@ -560,8 +560,8 @@ module Make (C : Engine_ctx.S) = struct
   let stat_with_availability path =
     match stat_resolved path with
       | ({ kind = `File; _ } as st), content ->
-          (st, Some (availability_of content))
-      | st, _ -> (st, None)
+          (st, lazy (Some (availability_of content)))
+      | st, _ -> (st, lazy None)
 
   type entry = { name : string; is_dir : bool; st : stat }
 

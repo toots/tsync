@@ -449,7 +449,8 @@ let note_failure first g e bt =
   then Log.info "fetch of group %s: %s" g.gkey (Printexc.to_string e)
 
 (* After a failure no group is started; the ones in flight finish, and the
-   first failure is raised once they have. *)
+   first failure is raised once they have, but a cancelled fetch returns while
+   they unwind. *)
 let fetch ?(fetched = ignore) t (m : Manifest.t) =
   let pending = ref (groups ~cc:t.cc m) in
   let first = Atomic.make None in
