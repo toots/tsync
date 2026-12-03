@@ -576,3 +576,18 @@
   (<> %{os_type} Win32))
  (action
   (diff write_reads_test.expected write_reads_test.output)))
+
+(executable
+ (name algebra_cost_test)
+ (modules algebra_cost_test)
+ (libraries tsync_core))
+
+(rule
+ (with-stdout-to
+  algebra_cost_test.output
+  (run ./algebra_cost_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff algebra_cost_test.expected algebra_cost_test.output)))

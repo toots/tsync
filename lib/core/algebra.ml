@@ -47,15 +47,24 @@ type 'f base = {
   children : Folder_id.t -> key list;
 }
 
+(* [under] indexes the changed keys by the parent of their changed place: a
+   file key by its own, a folder key while its value is a place. *)
 type 'f t = {
   base : 'f base;
   files : 'f option Places.t;
   folders : place option Ids.t;
   at : Folder_id.t list Places.t;
+  under : Keys.t Ids.t;
 }
 
 let of_base base =
-  { base; files = Places.empty; folders = Ids.empty; at = Places.empty }
+  {
+    base;
+    files = Places.empty;
+    folders = Ids.empty;
+    at = Places.empty;
+    under = Ids.empty;
+  }
 
 let empty =
   of_base
@@ -84,19 +93,38 @@ let occupants t p : key list =
   let folders = List.map (fun i -> `Folder i) (folders_at t p) in
   if file t p <> None then `File p :: folders else folders
 
-let set_file t p v = { t with files = Places.add p v t.files }
+let add_under d k under =
+  Ids.update d
+    (fun ks -> Some (Keys.add k (Option.value ~default:Keys.empty ks)))
+    under
+
+let remove_under d k under =
+  Ids.update d
+    (fun ks ->
+      Option.bind ks (fun ks ->
+          let ks = Keys.remove k ks in
+          if Keys.is_empty ks then None else Some ks))
+    under
+
+let set_file t p v =
+  {
+    t with
+    files = Places.add p v t.files;
+    under = add_under p.parent (`File p) t.under;
+  }
 
 let set_folder t i v =
+  let old = Option.join (Ids.find_opt i t.folders) in
   let without =
-    match Ids.find_opt i t.folders with
-      | Some (Some old) ->
+    match old with
+      | Some old ->
           Places.update old
             (fun ids ->
               match List.filter (( <> ) i) (Option.value ~default:[] ids) with
                 | [] -> None
                 | ids -> Some ids)
             t.at
-      | _ -> t.at
+      | None -> t.at
   in
   let at =
     match v with
@@ -106,7 +134,17 @@ let set_folder t i v =
             (fun ids -> Some (i :: Option.value ~default:[] ids))
             without
   in
-  { t with folders = Ids.add i v t.folders; at }
+  let under =
+    match old with
+      | Some old -> remove_under old.parent (`Folder i) t.under
+      | None -> t.under
+  in
+  let under =
+    match v with
+      | Some p -> add_under p.parent (`Folder i) under
+      | None -> under
+  in
+  { t with folders = Ids.add i v t.folders; at; under }
 
 let set t : 'f command -> 'f t = function
   | `File (p, _, v) -> set_file t p v
@@ -114,22 +152,21 @@ let set t : 'f command -> 'f t = function
 
 let apply t commands = List.fold_left set t commands
 
-(* ponytail: scans every changed key; index the changes by parent if a merge
-   that removes many folders over a large arrival by state gets slow. *)
 let children t d : key list =
   let held : key -> bool = function
     | `File p -> p.parent = d && file t p <> None
     | `Folder i -> (
         match folder t i with Some p -> p.parent = d | None -> false)
   in
-  let changed =
-    Places.fold (fun p _ acc -> Keys.add (`File p) acc) t.files Keys.empty
-    |> Ids.fold (fun i _ acc -> Keys.add (`Folder i) acc) t.folders
+  let changed : key -> bool = function
+    | `File p -> Places.mem p t.files
+    | `Folder i -> Ids.mem i t.folders
   in
-  let from_base =
-    List.filter (fun k -> not (Keys.mem k changed)) (t.base.children d)
+  let from_base = List.filter (fun k -> not (changed k)) (t.base.children d) in
+  let changed_here =
+    match Ids.find_opt d t.under with Some ks -> Keys.elements ks | None -> []
   in
-  List.filter held (from_base @ Keys.elements changed)
+  List.filter held (from_base @ changed_here)
 
 let to_base t =
   {
@@ -293,8 +330,8 @@ let rec take ?(limit = max_int) ~temp from commands =
       List.fold_left
         (fun pass c ->
           if
-            applicable pass.state c
-            && (pass.count < limit || closes pass.parked c)
+            (pass.count < limit || closes pass.parked c)
+            && applicable pass.state c
           then
             {
               pass with
