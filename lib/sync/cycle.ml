@@ -397,31 +397,46 @@ module Make (C : Engine_ctx.S) = struct
             move_file ~src:holder ~dst:aside
         | None -> [])
 
-  (* A held name moves to its clash name as a local change, under its key
-     locks and [extra]; a folder with no id here cannot. *)
-  let move_aside ~extra ~holder ~aside =
+  (* The keys a held name's move to its clash name writes. *)
+  let aside_keys ~holder ~aside =
+    holder :: aside
+    ::
+    (if kind holder = `Dir then List.map fst (Staged.edits_under staged holder)
+     else [])
+
+  (* A held name moves to its clash name as a local change; a folder with no
+     id here cannot. *)
+  let move_aside_held ~holder ~aside =
     if kind holder = `Dir then (
       let id = require_id holder in
-      with_keys
-        ((holder :: aside :: extra)
-        @ List.map fst (Staged.edits_under staged holder))
-        (fun () ->
-          note_folder id;
-          repost_moved (rename_local ~src:holder ~dst:aside ~is_dir:true);
-          settle_folder id))
-    else
-      with_keys (holder :: aside :: extra) (fun () ->
-          move_file_held ~src:holder ~dst:aside)
+      note_folder id;
+      repost_moved (rename_local ~src:holder ~dst:aside ~is_dir:true);
+      settle_folder id)
+    else move_file_held ~src:holder ~dst:aside
+
+  let move_aside ~extra ~holder ~aside =
+    with_keys
+      (extra @ aside_keys ~holder ~aside)
+      (fun () -> move_aside_held ~holder ~aside)
+
+  (* A name the decision preceded, kept by its holder: [Some (holder, aside)]. *)
+  let held_clash ~placed path =
+    match clash_of path with
+      | Some held when String.compare (Names.leaf_of path) held < 0 ->
+          let holder = Names.join (Names.parent_of path) held in
+          Some (holder, clash_path ~placed ~is_dir:(kind holder = `Dir) holder)
+      | _ -> None
 
   (* A greater name made here after the pre-pass, by a local write the folder's
      name lock let through before the arrival took it, moves aside as the
-     pre-pass would have moved it; the arrival holds the folder's names lock. *)
+     pre-pass would have moved it, under the arrival's locks (see [paths_of]). *)
   let yield_held ~placed path held =
-    let holder = Names.join (Names.parent_of path) held in
-    let aside = clash_path ~placed ~is_dir:(kind holder = `Dir) holder in
-    Log.warn "%s: the filesystem takes it for %s; %s moved to %s" path held
-      holder aside;
-    move_aside ~extra:[] ~holder ~aside
+    match held_clash ~placed path with
+      | Some (holder, aside) ->
+          Log.warn "%s: the filesystem takes it for %s; %s moved to %s" path
+            held holder aside;
+          move_aside_held ~holder ~aside
+      | None -> ()
 
   (* An edit staged after an arrival's decision was recorded, which only a
      record completed later can meet: it is kept beside the main's value, with
@@ -730,9 +745,10 @@ module Make (C : Engine_ctx.S) = struct
 
   (* The steps that take [L] to [N]: folders merged into another re-identified
      first, then files moved aside, to names free in both, then the rest in an
-     order Theorem 3 allows. *)
-  let steps_of (merged : Log_entry.value Algebra.merged) : Sync_state.step list
-      =
+     order Theorem 3 allows. With them, the places [N] gives a value that is no
+     manifest, which only a decision under their keys' locks may call corrupt:
+     a write stages under its key's lock alone, and [L] is read key by key. *)
+  let steps_of (merged : Log_entry.value Algebra.merged) =
     let start = Algebra.file merged.start in
     let targets = List.map snd merged.asides in
     let rest =
@@ -786,8 +802,9 @@ module Make (C : Engine_ctx.S) = struct
           | _ -> (moves, used))
         ([], []) ordered
     in
-    defer_clashing
-      (List.map (fun (i, j) -> Sync_state.Reidentify (i, j)) merged.merged_into
+    let unmanifested = ref [] in
+    let steps =
+      List.map (fun (i, j) -> Sync_state.Reidentify (i, j)) merged.merged_into
       @ List.map (fun (src, dst) -> Sync_state.Move (src, dst)) merged.asides
       @ List.filter_map
           (fun (k, step) ->
@@ -807,12 +824,14 @@ module Make (C : Engine_ctx.S) = struct
                   None
               | None, `Set (`File (p, _, Some (Log_entry.Known m))) ->
                   Some (File (p, Some m))
-              | None, `Set (`File ((p : Algebra.place), _, Some _)) ->
-                  Fail.corrupt
-                    "%s: a merge installs a value that is no manifest" p.name
+              | None, `Set (`File (p, _, Some _)) ->
+                  unmanifested := p :: !unmanifested;
+                  None
               | None, `Set (`Folder (i, _, place)) -> Some (Folder (i, place))
               | None, `Park (i, _, place) -> Some (Folder (i, Some place)))
-          ordered)
+          ordered
+    in
+    (defer_clashing steps, List.rev !unmanifested)
 
   (* publication §4.4, "Only the keys fetched": a key the entries do not name
      and the merge leaves as it is keeps its before-value, which a local
@@ -894,7 +913,12 @@ module Make (C : Engine_ctx.S) = struct
                    | _ -> [])
              | File (p, Some m) -> (
                  match path_of p with
-                   | Some path -> path :: aside path m
+                   | Some path -> (
+                       (path :: aside path m)
+                       @
+                         match held_clash ~placed path with
+                         | Some (holder, aside) -> aside_keys ~holder ~aside
+                         | None -> [])
                    | None -> [])
              | File (p, None) -> Option.to_list (path_of p)
              | Folder (i, _) -> (
@@ -991,22 +1015,33 @@ module Make (C : Engine_ctx.S) = struct
         ~aside ~l:l_base ~before:(before ()) ~theirs ()
     in
     let arrival_of merged =
-      {
-        Sync_state.head;
-        view;
-        steps = steps_of merged;
-        before = settled_of ~theirs merged;
-      }
+      let steps, unmanifested = steps_of merged in
+      ( { Sync_state.head; view; steps; before = settled_of ~theirs merged },
+        unmanifested )
+    in
+    let need_of ((arrival : Sync_state.arrival), unmanifested) =
+      paths_of
+        {
+          arrival with
+          steps =
+            List.map (fun p -> Sync_state.File (p, None)) unmanifested
+            @ arrival.steps;
+        }
     in
     let rec attempt paths rounds =
       let outcome =
         with_keys paths (fun () ->
             let merged = decide () in
-            let arrival = arrival_of merged in
-            let need = paths_of arrival in
+            let ((arrival, unmanifested) as decided) = arrival_of merged in
+            let need = need_of decided in
             let held = Hashtbl.create (List.length paths) in
             List.iter (fun p -> Hashtbl.replace held p ()) paths;
             if List.for_all (Hashtbl.mem held) need then (
+              List.iter
+                (fun (p : Algebra.place) ->
+                  Fail.corrupt
+                    "%s: a merge installs a value that is no manifest" p.name)
+                unmanifested;
               describe_clash merged;
               Sync_state.set_arrival sync_state arrival;
               `Done (run_arrival arrival))
@@ -1020,13 +1055,13 @@ module Make (C : Engine_ctx.S) = struct
         | `Again need -> attempt need (rounds - 1)
     in
     let rec yield_all rounds =
-      if rounds > 0 && yield_clashes (arrival_of (decide ())).steps then
+      if rounds > 0 && yield_clashes (fst (arrival_of (decide ()))).steps then
         yield_all (rounds - 1)
     in
     let touched =
       with_meta (fun () ->
           yield_all 64;
-          keeping_dirs (fun () -> attempt (paths_of (arrival_of (decide ()))) 8))
+          keeping_dirs (fun () -> attempt (need_of (arrival_of (decide ()))) 8))
     in
     Rt.Signal.broadcast settled_signal;
     changed touched;
