@@ -45,6 +45,7 @@ let no_traffic : Tsync_status.Status_report.traffic =
 (* android §4.2: a pulled tree's [changed] event names the folders concerned. *)
 (* 08 §3.8: a host does not replay the fetches it holds for a paused domain. *)
 let paused_field paused = if paused then [("paused", `Bool true)] else []
+let dir_ref id = Names.ref_to_string (Names.dir_ref (Folder_id.to_string id))
 
 let folders_changed ~domain ~(engine : (module Engine.S)) ~publish dirs =
   let (module E) = engine in
@@ -52,10 +53,7 @@ let folders_changed ~domain ~(engine : (module Engine.S)) ~publish dirs =
   let ref_of dir =
     if dir = "" then Some "root"
     else if Names.is_reserved dir then None
-    else
-      Option.map
-        (fun id -> Names.ref_to_string (Names.dir_ref (Folder_id.to_string id)))
-        (E.folder_id dir)
+    else Option.map dir_ref (E.folder_id dir)
   in
   match List.sort_uniq compare (List.filter_map ref_of dirs) with
     | [] -> ()
@@ -261,7 +259,6 @@ let event t name fields =
     @ fields)
 
 let invalid fmt = Fail.invalid fmt
-let dir_ref id = Names.ref_to_string (Names.dir_ref (Folder_id.to_string id))
 
 (* The reference of the folder holding [path], [None] when it has no id on
    this client. *)
@@ -580,9 +577,6 @@ exception Unreadable_item
 let render_feed_op t (o : Applied.op) : Protocol.feed_op option =
   let (module E : Engine.S) = t.engine in
   let module M = Tsync_checkout.Mirror in
-  let dir_ref id =
-    Names.ref_to_string (Names.dir_ref (Folder_id.to_string id))
-  in
   let parent_ref path =
     Option.map dir_ref (M.lookup_id_removed E.mirror (Names.parent_of path))
   in

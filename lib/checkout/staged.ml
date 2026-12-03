@@ -313,15 +313,20 @@ let fold t f acc = fold_from ~deep:true t ~dir:t.manifests ~rel:"" f acc
 
 (* The staged directory of folder [rel] and the real path its names record,
    [None] when no edit is staged beneath it. *)
+(* A name the filesystem refuses even to look up holds no edit, as the walk of
+   the whole tree finds none there. *)
+let unless_refused f x = try f x with Fail.E { kind = Bad_name; _ } -> None
+
 let locate_folder t rel =
-  List.fold_left
-    (fun found c ->
-      Option.bind found (fun (dir, real) ->
-          let p = Filename.concat dir (Local_name.leaf dir c) in
-          if Fs.is_dir p then
-            Some (p, Names.join real (folder_name t p (Filename.basename p)))
-          else None))
-    (Some (t.manifests, ""))
+  let step found c =
+    Option.bind found (fun (dir, real) ->
+        let p = Filename.concat dir (Local_name.leaf dir c) in
+        if Fs.is_dir p then
+          Some (p, Names.join real (folder_name t p (Filename.basename p)))
+        else None)
+  in
+  unless_refused
+    (List.fold_left step (Some (t.manifests, "")))
     (if rel = "" then [] else String.split_on_char '/' rel)
 
 let collect ~deep t dir keep =
@@ -340,7 +345,7 @@ let edits t = collect ~deep:true t "" (fun _ -> true)
    place; an edit is named by its record, so the real names filter what the
    local layout found. *)
 let edits_under t dir =
-  match edit t dir with
+  match unless_refused (edit t) dir with
     | Some e -> [(dir, e)]
     | None -> collect ~deep:true t dir (fun rel -> Names.is_under ~dir rel)
 

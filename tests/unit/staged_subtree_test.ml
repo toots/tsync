@@ -8,6 +8,15 @@ open Mock_fs
 let cache_root = "/staged-subtree"
 let listed = ref []
 
+(* A name storable as itself that this filesystem refuses even to look up, as
+   APFS does invalid UTF-8. *)
+let unreadable = "bad\xff"
+
+let refuse_lookup lookup p =
+  if Filename.basename p = unreadable then
+    raise (Unix.Unix_error (Unix.EINVAL, "lstat", p))
+  else lookup p
+
 let () =
   let fs = Mock.create Profiles.ext4 in
   let b = Mock.backend fs ~at:cache_root in
@@ -18,6 +27,8 @@ let () =
         (fun p ->
           listed := p :: !listed;
           b.readdir p);
+      stat = refuse_lookup b.stat;
+      lstat = refuse_lookup b.lstat;
     }
 
 let staged = Staged.create ~cache_root (Domain_name.v "docs")
@@ -67,4 +78,8 @@ let () =
   show "under a file" (fun () -> Staged.edits_under staged "other/w");
   show "under a missing folder" (fun () -> Staged.edits_under staged "none");
   show "under a refused name" (fun () -> Staged.edits_under staged long);
+  show "under a name refused on lookup" (fun () ->
+      Staged.edits_under staged unreadable);
+  show "in a name refused on lookup" (fun () ->
+      Staged.edits_in staged unreadable);
   show "every edit" (fun () -> Staged.edits staged)
