@@ -1,0 +1,9 @@
+a, fresh: 1, 1 reads
+a, fresh again: 1, 2 reads
+a, aged: 1, 3 reads
+a, aged again: 1, 3 reads
+b, over the budget: 2, 4 reads
+b, over the budget again: 2, 5 reads
+a, replaced: 3, 6 reads
+b, with a's place freed: 2, 7 reads
+b, again: 2, 7 reads

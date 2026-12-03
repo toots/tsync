@@ -12,8 +12,9 @@ let present p =
     | None -> false
     | exception Fail.E { kind = Bad_name; _ } -> false
 
-(* The place of [c] in [dir] with its lstat, [None] when nothing is there. A
-   refused plain name with no handle in its place raises, as its lstat does. *)
+(* The place of [c] in [dir] with its lstat, [None] when nothing is there.
+
+   A refused plain name with no handle in its place raises, as its lstat does. *)
 let entry dir c =
   let plain = Names.escape c in
   let p = Filename.concat dir plain in
@@ -32,11 +33,9 @@ let entry dir c =
           match handle () with Some found -> found | None -> raise e))
 
 let leaf dir c =
-  let plain = Names.escape c in
-  if plain <> c || present (Filename.concat dir plain) then plain
-  else (
-    let h = Names.handle c in
-    if present (Filename.concat dir h) then h else plain)
+  match entry dir c with
+    | p, _ -> Filename.basename p
+    | exception Fail.E { kind = Bad_name; _ } -> Names.escape c
 
 let path root rel =
   if rel = "" then root
@@ -75,11 +74,11 @@ let reverse_name body =
           | _ -> None)
     | _ | (exception _) -> None
 
+let reverse_entry ~folders id = Filename.concat folders (Folder_id.to_string id)
+
 let reverse_leaf ~folders p =
   Option.bind (marker p) (fun (m : Folder.marker) ->
-      Option.bind
-        (Fs.read_file_opt (Filename.concat folders (Folder_id.to_string m.id)))
-        reverse_name)
+      Option.bind (Fs.read_file_opt (reverse_entry ~folders m.id)) reverse_name)
 
 (* The real leaf a folder at [p] records: its marker's name, else its name
    marker. *)

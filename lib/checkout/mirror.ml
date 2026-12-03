@@ -13,19 +13,11 @@ type t = {
       (** paths written or moved into since the last {!take_touched}; [None]
           until a first call, so a process that never drains keeps nothing *)
   touched_m : Mutex.t;
-  recorded_names : (string, string option * stamp) Hashtbl.t;
-      (** by local folder path, see {!recorded_name} *)
-  listings : (string, listed list * stamp) Hashtbl.t;
-      (** by local folder path, see {!names} *)
-  marker_ids : (string, Folder_id.t option * stamp) Hashtbl.t;
-      (** by local folder path, see {!reverse_leaf} *)
-  reverse_names : (string, string option * stamp) Hashtbl.t;
-      (** by reverse entry path, see {!reverse_leaf} *)
-  remembered_m : Mutex.t;
+  folder_names : string option Stat_memo.t;  (** see {!recorded_name} *)
+  listings : listed list Stat_memo.t;  (** see {!names} *)
+  marker_ids : Folder_id.t option Stat_memo.t;  (** see {!reverse_leaf} *)
+  reverse_names : string option Stat_memo.t;  (** see {!reverse_leaf} *)
 }
-
-(** An entry's inode and times, as an lstat gives them. *)
-and stamp = { ino : int; mtime : float; ctime : float }
 
 (** A folder's child as {!names} remembers it: a file's real name, or a
     subfolder's local name, whose real name its own records give. *)
@@ -45,6 +37,11 @@ and building = {
   ready : unit Rt.Promise.t;  (** this build's outcome *)
 }
 
+(* The Stat_memo budgets: folders for each, names for the listings, about 6 MiB
+   in all at most. *)
+let folders_remembered = 4096
+let names_remembered = 32768
+
 let create ~cache_root domain =
   let root = Filename.concat cache_root (Domain_name.to_string domain) in
   {
@@ -58,11 +55,13 @@ let create ~cache_root domain =
     folders_moved = Atomic.make 0;
     touched = None;
     touched_m = Mutex.create ();
-    recorded_names = Hashtbl.create 256;
-    listings = Hashtbl.create 64;
-    marker_ids = Hashtbl.create 64;
-    reverse_names = Hashtbl.create 64;
-    remembered_m = Mutex.create ();
+    folder_names = Stat_memo.create ~budget:folders_remembered ~root ();
+    listings =
+      Stat_memo.create ~budget:names_remembered ~root
+        ~weight:(fun l -> 1 + List.length l)
+        ();
+    marker_ids = Stat_memo.create ~budget:folders_remembered ~root ();
+    reverse_names = Stat_memo.create ~budget:folders_remembered ~root ();
   }
 
 let folders_moved t = Atomic.get t.folders_moved
@@ -146,62 +145,28 @@ let folder_id_at p =
     (Fs.read_file_opt (dir_marker p))
     (fun b -> Option.map (fun (m : Folder.marker) -> m.id) (parse_marker b))
 
-(* A change stamped within the clock's grain of the read would leave the
-   times as they were: an entry changed that recently is read every time. *)
-let stamp_grain = 2.
+(* {!recorded}, a folder's remembered under its own stamp, which writing its
+   marker moves; [st] is the caller's lstat of [p].
 
-(* ponytail: dropped whole at the cap; an LRU if trees past it show in
-   profiles. *)
-let remembered_max = 16384
-
-let stamp_of (st : Unix.LargeFile.stats) =
-  { ino = st.st_ino; mtime = st.st_mtime; ctime = st.st_ctime }
-
-let same_stamp a b = a.ino = b.ino && a.mtime = b.mtime && a.ctime = b.ctime
-
-(* What [table] holds for [p] while its stamp is [st]'s, else [read ()],
-   remembered once [st] is older than the clock's grain. *)
-let remembered t table p st read =
-  let stamp = stamp_of st in
-  let held =
-    Mutex.protect t.remembered_m (fun () ->
-        match Hashtbl.find_opt table p with
-          | Some (v, s) when same_stamp s stamp -> Some v
-          | _ -> None)
-  in
-  match held with
-    | Some v -> v
-    | None ->
-        let v = read () in
-        if
-          Float.max stamp.mtime stamp.ctime
-          < Unix.gettimeofday () -. stamp_grain
-        then
-          Mutex.protect t.remembered_m (fun () ->
-              if Hashtbl.length table >= remembered_max then Hashtbl.reset table;
-              Hashtbl.replace table p (v, stamp));
-        v
-
-(* {!recorded}, a folder's remembered while its inode and times stand, which
-   writing its marker moves: [st] is the caller's lstat of [p]. A file's name
-   is already held by its folder's listing ({!names}). *)
+   A file's name is held by its folder's listing ({!names}) instead. *)
 let recorded_name t p (st : Unix.LargeFile.stats) =
   match st.st_kind with
-    | S_DIR -> remembered t t.recorded_names p st (fun () -> recorded p st)
+    | S_DIR ->
+        Stat_memo.find_or_read t.folder_names p st (fun () -> recorded p st)
     | _ -> recorded p st
 
-(* The leaf the reverse entry of the folder at [p] gives, which a move writes
-   before it renames the directory. The folder's id rests on its marker, and
-   the leaf on the reverse entry, which is only ever replaced by a rename.
+(* {!Local_name.reverse_leaf}: the id under the folder's stamp, the leaf under
+   the reverse entry's, which is only ever replaced by a rename.
+
    [st] is the caller's lstat of [p]. *)
 let reverse_leaf t p st =
-  match remembered t t.marker_ids p st (fun () -> folder_id_at p) with
+  match Stat_memo.find_or_read t.marker_ids p st (fun () -> folder_id_at p) with
     | None -> None
     | Some id -> (
-        let entry = Filename.concat t.folders (Folder_id.to_string id) in
+        let entry = Local_name.reverse_entry ~folders:t.folders id in
         match Fs.lstat_opt entry with
           | Some est ->
-              remembered t t.reverse_names entry est (fun () ->
+              Stat_memo.find_or_read t.reverse_names entry est (fun () ->
                   Option.bind (Fs.read_file_opt entry) Local_name.reverse_name)
           | None -> None)
 
@@ -498,7 +463,7 @@ let md5_hex s = Digest.to_hex (Digest.string s)
 let removed_record t rel =
   Filename.concat t.by_path (md5_hex (t.key_prefix ^ rel))
 
-let reverse_entry t id = Filename.concat t.folders (Folder_id.to_string id)
+let reverse_entry t id = Local_name.reverse_entry ~folders:t.folders id
 
 let write_reverse ?durable t rel id =
   match if rel = "" then None else folder_id t (Names.parent_of rel) with
@@ -704,9 +669,10 @@ let list t rel =
                 | _ -> None))
           names
 
-(* A folder's files are remembered with its own stamp: adding, removing or
-   replacing one is a rename in the folder, which moves its times. A
-   subfolder's name rests on its own records, so it is resolved every time. *)
+(* A folder's files are remembered under its stamp, since adding, removing or
+   replacing one is a rename in the folder.
+
+   A subfolder's name rests on its own records, resolved each time. *)
 let names t rel =
   let dir = path t rel in
   let read () =
@@ -723,8 +689,8 @@ let names t rel =
   let listed =
     match Fs.lstat_opt dir with
       | Some ({ st_kind = S_DIR; _ } as st) ->
-          remembered t t.listings dir st read
-      | _ -> []
+          Stat_memo.find_or_read t.listings dir st read
+      | _ -> read ()
   in
   List.filter_map
     (function
