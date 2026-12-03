@@ -613,3 +613,25 @@
  (alias runtest)
  (action
   (diff algebra_cost_test.expected algebra_cost_test.output)))
+
+(executable
+ (name arrival_merges_test)
+ (modules arrival_merges_test)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  arrival_merges_test.output
+  (run ./arrival_merges_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff arrival_merges_test.expected arrival_merges_test.output)))

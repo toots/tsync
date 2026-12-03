@@ -1086,17 +1086,18 @@ module Make (C : Engine_ctx.S) = struct
               "the local tree kept changing under an arrival"
         | `Again need -> attempt need (rounds - 1)
     in
+    (* The decision no clash yields to is the first guess at the key locks;
+       [attempt] takes it again under them. *)
     let rec yield_all rounds =
-      if rounds > 0 then (
-        match arrival_of (decide ()) with
-          | arrival, [] when yield_clashes arrival.steps ->
-              yield_all (rounds - 1)
-          | _ -> ())
+      match arrival_of (decide ()) with
+        | arrival, [] when rounds > 0 && yield_clashes arrival.steps ->
+            yield_all (rounds - 1)
+        | decided -> decided
     in
     let touched =
       with_meta (fun () ->
-          yield_all 64;
-          keeping_dirs (fun () -> attempt (need_of (arrival_of (decide ()))) 8))
+          let decided = yield_all 64 in
+          keeping_dirs (fun () -> attempt (need_of decided) 8))
     in
     Rt.Signal.broadcast settled_signal;
     changed touched;
@@ -1689,8 +1690,10 @@ module Make (C : Engine_ctx.S) = struct
   (* One arrival for the folder's view; how many changes it made. *)
   let merge_view dir id (head, theirs) =
     let theirs = leaving id theirs in
-    if theirs = [] && folder_position dir = Some head then (
-      (* At the pass record's entry, which its next pull marker leaves. *)
+    if theirs = [] then (
+      (* android §3.2: a view no entry concerns is at [head] what it was at
+         its position. The position is written even when the pass record
+         gives it, since the next pull marker leaves that record. *)
       if own_position dir <> Some head then set_folder_position dir head;
       0)
     else merge_and_enact ~view:id ~head theirs
