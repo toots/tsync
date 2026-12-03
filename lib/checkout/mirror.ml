@@ -14,7 +14,7 @@ type t = {
           until a first call, so a process that never drains keeps nothing *)
   touched_m : Mutex.t;
   recorded_names : (string, string option * stamp) Hashtbl.t;
-      (** by local path, see {!recorded_name} *)
+      (** by local folder path, see {!recorded_name} *)
   listings : (string, listed list * stamp) Hashtbl.t;
       (** by local folder path, see {!names} *)
   marker_ids : (string, Folder_id.t option * stamp) Hashtbl.t;
@@ -182,11 +182,13 @@ let remembered t table p st read =
               Hashtbl.replace table p (v, stamp));
         v
 
-(* {!recorded}, remembered while the entry's inode and times stand: a manifest
-   is only ever replaced by a rename, writing a folder's marker moves the
-   folder's times, and [st] is the caller's lstat of [p]. *)
-let recorded_name t p st =
-  remembered t t.recorded_names p st (fun () -> recorded p st)
+(* {!recorded}, a folder's remembered while its inode and times stand, which
+   writing its marker moves: [st] is the caller's lstat of [p]. A file's name
+   is already held by its folder's listing ({!names}). *)
+let recorded_name t p (st : Unix.LargeFile.stats) =
+  match st.st_kind with
+    | S_DIR -> remembered t t.recorded_names p st (fun () -> recorded p st)
+    | _ -> recorded p st
 
 (* The leaf the reverse entry of the folder at [p] gives, which a move writes
    before it renames the directory. The folder's id rests on its marker, and
