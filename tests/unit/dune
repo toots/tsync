@@ -246,6 +246,21 @@
   (diff cache_states_test.expected cache_states_test.output)))
 
 (executable
+ (name cache_fetch_width_test)
+ (modules cache_fetch_width_test)
+ (libraries test_support tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  cache_fetch_width_test.output
+  (run ./cache_fetch_width_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff cache_fetch_width_test.expected cache_fetch_width_test.output)))
+
+(executable
  (name dqueue_scale_test)
  (modules dqueue_scale_test)
  (libraries test_support tsync_core unix))
@@ -392,3 +407,33 @@
  (alias runtest)
  (action
   (diff stat_memo_test.expected stat_memo_test.output)))
+
+(executable
+ (name staged_subtree_test)
+ (modules staged_subtree_test)
+ (libraries tsync_core tsync_checkout mock_fs unix))
+
+(rule
+ (with-stdout-to
+  staged_subtree_test.output
+  (run ./staged_subtree_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff staged_subtree_test.expected staged_subtree_test.output)))
+
+(executable
+ (name staged_holds_test)
+ (modules staged_holds_test)
+ (libraries tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  staged_holds_test.output
+  (run ./staged_holds_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff staged_holds_test.expected staged_holds_test.output)))

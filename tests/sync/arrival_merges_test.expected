@@ -1,0 +1,6 @@
+== merges decided per arrival, with a file pending
+  an arrival of  1 entries: 32 reads of the pending manifest
+  an arrival of 20 entries: 32 reads of the pending manifest
+== a pull a page at a time, no page concerning the folder
+  changed: false
+  arrival records written: 0

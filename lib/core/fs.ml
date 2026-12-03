@@ -89,6 +89,7 @@ type backend = {
   rmdir : string -> unit;
   readdir : string -> string list;
   file_times : string -> int * int;
+  fsync_dir : string -> unit;
 }
 
 let mounts : (string * backend) list Atomic.t = Atomic.make []
@@ -280,10 +281,13 @@ let fsync fd = sys (fun () -> fsync_ fd)
 (* Windows cannot open a directory to flush it, and has nothing to flush: NTFS
    journals metadata and renames are written through (cloud-files §5.1). *)
 let fsync_dir d =
-  if (not Sys.win32) && mounted d = None then (
-    match opt (fun () -> Unix.openfile d [O_RDONLY; O_CLOEXEC] 0) with
-      | None -> ()
-      | Some fd -> with_fd fd fsync)
+  match mounted d with
+    | Some b -> b.fsync_dir d
+    | None when Sys.win32 -> ()
+    | None -> (
+        match opt (fun () -> Unix.openfile d [O_RDONLY; O_CLOEXEC] 0) with
+          | None -> ()
+          | Some fd -> with_fd fd fsync)
 
 let mkdir_p ?(perm = 0o700) ?(durable = true) d =
   let rec go d =

@@ -184,13 +184,19 @@ let record_folder t i p = record t (`Folder i) (Before_folder p)
 let set_file t p v = write t (`File p) (Before_file v)
 let set_folder t i p = write t (`Folder i) (Before_folder p)
 
-let drop t key =
-  if find t key <> None then (
-    ignore (Fs.release (before_path t key));
+let drop_many t keys =
+  let held = List.filter (fun key -> find t key <> None) keys in
+  if held <> [] then (
+    List.iter (fun key -> ignore (Fs.release (before_path t key))) held;
     Fs.fsync_dir (before_dir t);
     Mutex.protect t.m (fun () ->
-        t.before <- Keys.remove key t.before;
-        t.soft <- Keys.remove key t.soft))
+        List.iter
+          (fun key ->
+            t.before <- Keys.remove key t.before;
+            t.soft <- Keys.remove key t.soft)
+          held))
+
+let drop t key = drop_many t [key]
 
 let harden t key =
   match

@@ -216,6 +216,7 @@ let backend t ~at : Fs.backend =
         locked (fun () ->
             let n = resolve t ~at "times" p in
             (n.mtime, n.mtime)));
+    fsync_dir = ignore;
   }
 
 (* A fresh filesystem of this profile at [at], which must not exist on disk. *)

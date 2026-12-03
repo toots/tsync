@@ -423,13 +423,13 @@ module Make (C : Engine_ctx.S) = struct
   let feed ?fids ops =
     if ops <> [] then Applied.note ?fids applied (Feed_key.mint feed_keys) ops
 
+  let kind_with_staged path = function
+    | `Dir -> `Dir
+    | `File -> `File
+    | `Absent -> if Staged.edit staged path <> None then `File else `Absent
+
   let kind path =
-    if path = "" then `Dir
-    else (
-      match Mirror.kind mirror path with
-        | `Dir -> `Dir
-        | `File -> `File
-        | `Absent -> if Staged.edit staged path <> None then `File else `Absent)
+    if path = "" then `Dir else kind_with_staged path (Mirror.kind mirror path)
 
   (* 02 §2.6: a file made here is created now; an edit keeps its creation. *)
   let new_times () =
@@ -507,38 +507,61 @@ module Make (C : Engine_ctx.S) = struct
       | Some (Staged_edit e) -> whole_digest e
       | None -> None
 
-  let stat path =
-    match kind path with
+  (* The stat of [path] and the content it was read from, [None] for a
+     folder. *)
+  let folder_stat ~times folder_id =
+    {
+      kind = `Dir;
+      size = 0;
+      times;
+      content_id = None;
+      etag = "";
+      staged = false;
+      target = None;
+      folder_id;
+    }
+
+  let stat_of_kind path kind =
+    match kind with
       | `Dir ->
-          {
-            kind = `Dir;
-            size = 0;
-            times = Mirror.dir_times mirror path;
-            content_id = None;
-            etag = "";
-            staged = false;
-            target = None;
-            folder_id = Mirror.folder_id mirror path;
-          }
+          ( folder_stat
+              ~times:(Mirror.dir_times mirror path)
+              (Mirror.folder_id mirror path),
+            None )
       | `Absent -> Fail.absent "%s: no such file or folder" path
       | `File -> (
           match resolve path with
-            | Some (Published m) -> stat_of_manifest m
-            | Some (Staged_edit e) ->
-                {
-                  kind = `File;
-                  size = e.size;
-                  times = e.times;
-                  content_id =
-                    (match e.state with
-                      | Uploaded m -> Some m.h1
-                      | Owed -> whole_digest e);
-                  etag = "";
-                  staged = true;
-                  target = None;
-                  folder_id = None;
-                }
+            | Some (Published m as c) -> (stat_of_manifest m, Some c)
+            | Some (Staged_edit e as c) ->
+                ( {
+                    kind = `File;
+                    size = e.size;
+                    times = e.times;
+                    content_id =
+                      (match e.state with
+                        | Uploaded m -> Some m.h1
+                        | Owed -> whole_digest e);
+                    etag = "";
+                    staged = true;
+                    target = None;
+                    folder_id = None;
+                  },
+                  Some c )
             | None -> Fail.absent "%s: no such file" path)
+
+  let stat_resolved path = stat_of_kind path (kind path)
+  let stat path = fst (stat_resolved path)
+
+  let availability_of = function
+    | Some (Staged_edit _) -> `Cached
+    | Some (Published m) -> Cache.availability cache m
+    | None -> `Online_only
+
+  let stat_with_availability path =
+    match stat_resolved path with
+      | ({ kind = `File; _ } as st), content ->
+          (st, lazy (Some (availability_of content)))
+      | st, _ -> (st, lazy None)
 
   type entry = { name : string; is_dir : bool; st : stat }
 
@@ -546,6 +569,24 @@ module Make (C : Engine_ctx.S) = struct
      file is listed. The reserved root folder is not (01 §2.3). *)
   let list_children path =
     let published = Mirror.list mirror path in
+    let dir = lazy (Mirror.path mirror path) in
+    let resolved = lazy (Mirror.kind mirror path = `Dir) in
+    (* A child of a folder that resolves is resolved from it, not from the
+       root. *)
+    let folder_child name id =
+      if not (Lazy.force resolved) then stat (Names.join path name)
+      else (
+        let dir = Lazy.force dir in
+        match
+          kind_with_staged (Names.join path name)
+            (Mirror.child_kind mirror ~dir name)
+        with
+          | `Dir ->
+              folder_stat
+                ~times:(Mirror.local_dir_times (Mirror.child_path dir name))
+                id
+          | kind -> fst (stat_of_kind (Names.join path name) kind))
+    in
     let from_mirror =
       List.map
         (fun (c : Mirror.child) ->
@@ -554,7 +595,7 @@ module Make (C : Engine_ctx.S) = struct
                 {
                   name = c.name;
                   is_dir = true;
-                  st = { (stat (Names.join path c.name)) with folder_id = id };
+                  st = { (folder_child c.name id) with folder_id = id };
                 }
             | `File m -> (
                 let p = Names.join path c.name in
@@ -569,10 +610,10 @@ module Make (C : Engine_ctx.S) = struct
     let staged_only =
       List.filter_map
         (fun (p, _) ->
-          if Names.parent_of p = path && not (List.mem (Names.leaf_of p) names)
-          then Some { name = Names.leaf_of p; is_dir = false; st = stat p }
+          if not (List.mem (Names.leaf_of p) names) then
+            Some { name = Names.leaf_of p; is_dir = false; st = stat p }
           else None)
-        (Staged.edits_under staged path)
+        (Staged.edits_in staged path)
     in
     List.filter
       (fun e -> path <> "" || not (Names.is_reserved e.name))
@@ -580,10 +621,7 @@ module Make (C : Engine_ctx.S) = struct
 
   let child_names path =
     let staged_only =
-      List.filter_map
-        (fun (p, _) ->
-          if Names.parent_of p = path then Some (Names.leaf_of p) else None)
-        (Staged.edits_under staged path)
+      List.map (fun (p, _) -> Names.leaf_of p) (Staged.edits_in staged path)
     in
     List.filter
       (fun n -> path <> "" || not (Names.is_reserved n))
@@ -900,8 +938,9 @@ module Make (C : Engine_ctx.S) = struct
       | None -> 0
 
   (* 04 §4.3 [staged_for]: a whole edit is split before any byte-level edit. *)
-  let rec staged_for path =
-    match Staged.read staged path with
+  let rec staged_for_read path
+      (read : [ `Edit of Staged.edit | `Absent | `Unparseable ]) =
+    match read with
       | `Unparseable ->
           Fail.corrupt "%s: its staged manifest cannot be decoded" path
       | `Edit ({ content = Whole { body = b; _ }; _ } as e) ->
@@ -968,6 +1007,15 @@ module Make (C : Engine_ctx.S) = struct
                   content = Slots [||];
                   state = Owed;
                 })
+
+  and staged_for path = staged_for_read path (Staged.read staged path)
+
+  (* The edit a mutation replaces, as it stands once its before-value is
+     recorded, and its base state. *)
+  let before_and_base path =
+    let read = Staged.read staged path in
+    let before = match read with `Edit e -> Some e | _ -> None in
+    (before, staged_for_read path read)
 
   let member_len ~size ~cs i = Chunking.length ~size ~cs i
 
@@ -1123,7 +1171,7 @@ module Make (C : Engine_ctx.S) = struct
      moved away does. The folder's lock sorts before the key's, so a write that
      finds it makes the file only once it holds the key starts again with both. *)
   let makes path =
-    Staged.edit staged path = None && Mirror.kind mirror path = `Absent
+    (not (Staged.holds staged path)) && Mirror.kind mirror path = `Absent
 
   let rec with_write_lock path f =
     if makes path then
@@ -1141,8 +1189,7 @@ module Make (C : Engine_ctx.S) = struct
     check_writable ();
     with_write_lock path (fun () ->
         changing ~durable:false path @@ fun () ->
-        let before = Staged.edit staged path in
-        let e0 = staged_for path in
+        let before, e0 = before_and_base path in
         let e = e0 in
         let cs = e.chunk_size in
         let len = Bigstring.length data in
@@ -1188,8 +1235,7 @@ module Make (C : Engine_ctx.S) = struct
     check_writable ();
     with_write_lock path (fun () ->
         changing ~durable:false path @@ fun () ->
-        let before = Staged.edit staged path in
-        let e = staged_for path in
+        let before, e = before_and_base path in
         let cs = e.chunk_size in
         let n = Chunking.count ~size ~cs in
         let old = Staged.slots e in
@@ -1884,11 +1930,7 @@ module Make (C : Engine_ctx.S) = struct
       | Some m -> Cache.unpin cache m
       | None -> ()
 
-  let availability path =
-    match resolve path with
-      | Some (Staged_edit _) -> `Cached
-      | Some (Published m) -> Cache.availability cache m
-      | None -> `Online_only
+  let availability path = availability_of (resolve path)
 
   (* 04 §3.4: the destination is created exclusively, without following links,
      mode 0600. *)
