@@ -360,3 +360,35 @@
   (<> %{os_type} Win32))
  (action
   (diff mock_fs_test.expected mock_fs_test.output)))
+
+(executable
+ (name mirror_folder_name_cache_test)
+ (modules mirror_folder_name_cache_test)
+ (libraries tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  mirror_folder_name_cache_test.output
+  (run ./mirror_folder_name_cache_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff
+   mirror_folder_name_cache_test.expected
+   mirror_folder_name_cache_test.output)))
+
+(executable
+ (name stat_memo_test)
+ (modules stat_memo_test)
+ (libraries tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  stat_memo_test.output
+  (run ./stat_memo_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff stat_memo_test.expected stat_memo_test.output)))

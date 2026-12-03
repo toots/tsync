@@ -1,0 +1,7 @@
+A is a folder: true
+C is a folder: true
+D holds: E x.txt
+D after x.txt is renamed y.txt: E y.txt
+D after E's reverse entry names F: F y.txt
+A after its marker names Z: Z
+C after another folder takes its place: Y

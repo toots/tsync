@@ -13,7 +13,15 @@ type t = {
       (** paths written or moved into since the last {!take_touched}; [None]
           until a first call, so a process that never drains keeps nothing *)
   touched_m : Mutex.t;
+  folder_names : string option Stat_memo.t;  (** see {!recorded_name} *)
+  listings : listed list Stat_memo.t;  (** see {!names} *)
+  marker_ids : Folder_id.t option Stat_memo.t;  (** see {!reverse_leaf} *)
+  reverse_names : string option Stat_memo.t;  (** see {!reverse_leaf} *)
 }
+
+(** A folder's child as {!names} remembers it: a file's real name, or a
+    subfolder's local name, whose real name its own records give. *)
+and listed = File_name of string option | Subfolder of string
 
 (** File id → path (04 §2.3). *)
 and fid_index =
@@ -29,6 +37,11 @@ and building = {
   ready : unit Rt.Promise.t;  (** this build's outcome *)
 }
 
+(* The Stat_memo budgets: folders for each, names for the listings, about 6 MiB
+   in all at most. *)
+let folders_remembered = 4096
+let names_remembered = 32768
+
 let create ~cache_root domain =
   let root = Filename.concat cache_root (Domain_name.to_string domain) in
   {
@@ -42,6 +55,13 @@ let create ~cache_root domain =
     folders_moved = Atomic.make 0;
     touched = None;
     touched_m = Mutex.create ();
+    folder_names = Stat_memo.create ~budget:folders_remembered ~root ();
+    listings =
+      Stat_memo.create ~budget:names_remembered ~root
+        ~weight:(fun l -> 1 + List.length l)
+        ();
+    marker_ids = Stat_memo.create ~budget:folders_remembered ~root ();
+    reverse_names = Stat_memo.create ~budget:folders_remembered ~root ();
   }
 
 let folders_moved t = Atomic.get t.folders_moved
@@ -125,31 +145,60 @@ let folder_id_at p =
     (Fs.read_file_opt (dir_marker p))
     (fun b -> Option.map (fun (m : Folder.marker) -> m.id) (parse_marker b))
 
-(* The leaf the reverse entry gives folder [id], which a move writes before it
-   renames the directory. *)
-let reverse_leaf t p = Local_name.reverse_leaf ~folders:t.folders p
+(* {!recorded}, a folder's remembered under its own stamp, which writing its
+   marker moves; [st] is the caller's lstat of [p].
+
+   A file's name is held by its folder's listing ({!names}) instead. *)
+let recorded_name t p (st : Unix.LargeFile.stats) =
+  match st.st_kind with
+    | S_DIR ->
+        Stat_memo.find_or_read t.folder_names p st (fun () -> recorded p st)
+    | _ -> recorded p st
+
+(* {!Local_name.reverse_leaf}: the id under the folder's stamp, the leaf under
+   the reverse entry's, which is only ever replaced by a rename.
+
+   [st] is the caller's lstat of [p]. *)
+let reverse_leaf t p st =
+  match Stat_memo.find_or_read t.marker_ids p st (fun () -> folder_id_at p) with
+    | None -> None
+    | Some id -> (
+        let entry = Local_name.reverse_entry ~folders:t.folders id in
+        match Fs.lstat_opt entry with
+          | Some est ->
+              Stat_memo.find_or_read t.reverse_names entry est (fun () ->
+                  Option.bind (Fs.read_file_opt entry) Local_name.reverse_name)
+          | None -> None)
+
+(* 01 §2.8: whether the folder at [p] holds the name [c], by its markers, else
+   by its reverse entry, which a move writes before it renames the directory. *)
+let folder_holds t p c st =
+  match recorded_name t p st with
+    | Some held when held <> c ->
+        if reverse_leaf t p st = Some c then `Yes else `Held held
+    | _ -> `Yes
 
 (* 01 §2.8: every component is checked against its record, so a name the
-   filesystem takes for another's is absent. A folder whose marker still names
-   the place a move took it from is found where its reverse entry puts it.
-   [`Clash held]: the leaf's place holds [held].
-   ponytail: a record read per component per lookup; cache per folder if it
-   shows in profiles. *)
+   filesystem takes for another's is absent. [`Clash held]: the leaf's place
+   holds [held]. A file entry comes with its one read. *)
 let locate t rel =
   let rec go dir = function
-    | [] -> `Found dir
+    | [] -> `Found (dir, `Other)
     | c :: rest -> (
-        let p = Filename.concat dir (Local_name.leaf dir c) in
-        match Fs.lstat_opt p with
-          | None -> `Absent
-          | Some st -> (
-              match recorded p st with
-                | Some held
-                  when held <> c
-                       && not (st.st_kind = S_DIR && reverse_leaf t p = Some c)
-                  ->
-                    if rest = [] then `Clash held else `Absent
-                | _ -> go p rest))
+        match Local_name.entry dir c with
+          | _, None -> `Absent
+          | p, Some ({ st_kind = S_DIR; _ } as st) -> (
+              match folder_holds t p c st with
+                | `Yes -> if rest = [] then `Found (p, `Dir) else go p rest
+                | `Held held -> if rest = [] then `Clash held else `Absent)
+          | _, Some _ when rest <> [] -> `Absent
+          | p, Some { st_kind = S_REG; _ } -> (
+              match Option.map Manifest.decode (Fs.read_file_opt p) with
+                | Some (Some m) when m.name <> c -> `Clash m.name
+                | Some (Some m) -> `Found (p, `File m)
+                | Some None -> `Found (p, `Corrupt)
+                | None -> `Absent)
+          | p, Some _ -> `Found (p, `Other))
   in
   go t.manifests (split rel)
 
@@ -161,7 +210,8 @@ type file = [ `File of Manifest.t | `Corrupt | `Dir | `Absent ]
 let file t rel : file =
   match locate t rel with
     | `Absent | `Clash _ -> `Absent
-    | `Found p -> (
+    | `Found (_, ((`Dir | `File _ | `Corrupt) as entry)) -> entry
+    | `Found (p, `Other) -> (
         match Fs.lstat_opt p with
           | None -> `Absent
           | Some { st_kind = S_DIR; _ } -> `Dir
@@ -177,16 +227,13 @@ let kind t rel =
   if rel = "" then `Dir
   else (
     match locate t rel with
-      | `Found p -> (
-          match Fs.lstat_opt p with
-            | Some { st_kind = S_DIR; _ } -> `Dir
-            | Some _ -> `File
-            | None -> `Absent)
+      | `Found (_, `Dir) -> `Dir
+      | `Found _ -> `File
       | `Absent | `Clash _ -> `Absent)
 
 let folder_id t rel =
   if rel = "" then Some Folder_id.root
-  else (match locate t rel with `Found p -> folder_id_at p | _ -> None)
+  else (match locate t rel with `Found (p, _) -> folder_id_at p | _ -> None)
 
 (* The real leaf held by the local name [local] in [dir]: its recorded name,
    since a listing may spell a stored name otherwise (01 §2.8), and for a
@@ -198,10 +245,10 @@ let real_name t dir local =
         let leaf =
           match st.st_kind with
             | S_DIR -> (
-                match reverse_leaf t p with
+                match reverse_leaf t p st with
                   | Some n -> Some n
-                  | None -> recorded p st)
-            | _ -> recorded p st
+                  | None -> recorded_name t p st)
+            | _ -> recorded_name t p st
         in
         match leaf with
           | Some name -> Some name
@@ -233,18 +280,15 @@ let make_dirs ?(durable = true) ?id t rel =
       go (Names.parent_of rel);
       let p = path t rel in
       match Fs.lstat_opt p with
-        | Some st -> (
-            match recorded p st with
-              | Some held
-                when held <> Names.leaf_of rel
-                     && (id = None || folder_id_at p <> id)
-                     && not
-                          (st.st_kind = S_DIR
-                          && reverse_leaf t p = Some (Names.leaf_of rel)) ->
+        | Some ({ st_kind = S_DIR; _ } as st) -> (
+            match folder_holds t p (Names.leaf_of rel) st with
+              | `Held held when id = None || folder_id_at p <> id ->
                   clash_error rel held
-              | _ ->
-                  if st.st_kind <> S_DIR then
-                    Fail.raise_ Fail.Exists "%s is a file" rel)
+              | `Held _ | `Yes -> ())
+        | Some st -> (
+            match recorded_name t p st with
+              | Some held when held <> Names.leaf_of rel -> clash_error rel held
+              | _ -> Fail.raise_ Fail.Exists "%s is a file" rel)
         | None ->
             let leaf = Names.leaf_of rel in
             Local_name.create p leaf (fun p ->
@@ -410,7 +454,7 @@ let remove_file t rel =
   clear_own t rel;
   clear_file_keep t rel;
   (match locate t rel with
-    | `Found p -> if Fs.release p then Fs.fsync_dir (Filename.dirname p)
+    | `Found (p, _) -> if Fs.release p then Fs.fsync_dir (Filename.dirname p)
     | `Absent | `Clash _ -> ());
   clear_file_id t rel
 
@@ -419,7 +463,7 @@ let md5_hex s = Digest.to_hex (Digest.string s)
 let removed_record t rel =
   Filename.concat t.by_path (md5_hex (t.key_prefix ^ rel))
 
-let reverse_entry t id = Filename.concat t.folders (Folder_id.to_string id)
+let reverse_entry t id = Local_name.reverse_entry ~folders:t.folders id
 
 let write_reverse ?durable t rel id =
   match if rel = "" then None else folder_id t (Names.parent_of rel) with
@@ -474,7 +518,7 @@ let remove_folder t rel =
   Atomic.incr t.folders_moved;
   move_fid_subtree t ~src:rel ~dst:None;
   match locate t rel with
-    | `Found p ->
+    | `Found (p, _) ->
         Fs.rm_rf p;
         Fs.fsync_dir (Filename.dirname p)
     | `Absent | `Clash _ -> ()
@@ -625,17 +669,33 @@ let list t rel =
                 | _ -> None))
           names
 
+(* A folder's files are remembered under its stamp, since adding, removing or
+   replacing one is a rename in the folder.
+
+   A subfolder's name rests on its own records, resolved each time. *)
 let names t rel =
   let dir = path t rel in
-  match Fs.readdir_opt dir with
-    | None -> []
-    | Some locals ->
-        List.filter_map
-          (fun local ->
-            if Names.is_internal_local local || Names.is_temp_name local then
-              None
-            else real_name t dir local)
-          locals
+  let read () =
+    List.filter_map
+      (fun local ->
+        if Names.is_internal_local local || Names.is_temp_name local then None
+        else (
+          match Fs.lstat_opt (Filename.concat dir local) with
+            | Some { st_kind = S_DIR; _ } -> Some (Subfolder local)
+            | Some _ -> Some (File_name (real_name t dir local))
+            | None -> None))
+      (Option.value ~default:[] (Fs.readdir_opt dir))
+  in
+  let listed =
+    match Fs.lstat_opt dir with
+      | Some ({ st_kind = S_DIR; _ } as st) ->
+          Stat_memo.find_or_read t.listings dir st read
+      | _ -> read ()
+  in
+  List.filter_map
+    (function
+      | File_name name -> name | Subfolder local -> real_name t dir local)
+    listed
 
 let is_keep_marker local =
   local = ".tsync-keep" || String.starts_with ~prefix:".tsync-keep-" local
