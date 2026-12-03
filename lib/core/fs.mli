@@ -308,6 +308,7 @@ type backend = {
   rmdir : string -> unit;
   readdir : string -> string list;
   file_times : string -> int * int;  (** mtime and creation, in ns *)
+  fsync_dir : string -> unit;
 }
 
 (** Every path at or under [at] goes to the backend from now on. An operation

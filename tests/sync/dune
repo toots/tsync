@@ -578,6 +578,28 @@
   (diff write_reads_test.expected write_reads_test.output)))
 
 (executable
+ (name before_drops_test)
+ (modules before_drops_test)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  before_drops_test.output
+  (run ./before_drops_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff before_drops_test.expected before_drops_test.output)))
+
+(executable
  (name algebra_cost_test)
  (modules algebra_cost_test)
  (libraries tsync_core))

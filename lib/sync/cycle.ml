@@ -631,10 +631,7 @@ module Make (C : Engine_ctx.S) = struct
 
   let rec lines = function
     | [] -> []
-    | ops ->
-        let line = List.filteri (fun i _ -> i < feed_line_ops) ops
-        and rest = List.filteri (fun i _ -> i >= feed_line_ops) ops in
-        line :: lines rest
+    | ops -> List.take feed_line_ops ops :: lines (List.drop feed_line_ops ops)
 
   (* publication §4.4 and §4.8 step 2: every part idempotent. A record that
      recovery completes cannot tell which of its feed lines it had appended,
@@ -666,18 +663,21 @@ module Make (C : Engine_ctx.S) = struct
               (path_of p)
         | _ -> ())
       a.before;
-    List.iter
-      (fun ((key : Algebra.key), (settled : Sync_state.settled)) ->
-        match (key, settled) with
-          | _, Drop -> Sync_state.drop sync_state key
-          | `File p, Before_file v ->
-              if Sync_state.before_file sync_state p <> Some v then
-                Sync_state.set_file sync_state p v
-          | `Folder i, Before_folder v ->
-              if Sync_state.before_folder sync_state i <> Some v then
-                Sync_state.set_folder sync_state i v
-          | _ -> ())
-      a.before;
+    Sync_state.drop_many sync_state
+      (List.filter_map
+         (fun ((key : Algebra.key), (settled : Sync_state.settled)) ->
+           match (key, settled) with
+             | _, Drop -> Some key
+             | `File p, Before_file v ->
+                 if Sync_state.before_file sync_state p <> Some v then
+                   Sync_state.set_file sync_state p v;
+                 None
+             | `Folder i, Before_folder v ->
+                 if Sync_state.before_folder sync_state i <> Some v then
+                   Sync_state.set_folder sync_state i v;
+                 None
+             | _ -> None)
+         a.before);
     (* After the main's values: a key set aside for a name clash differs from
        the main, and its before-value says so. *)
     List.iter
@@ -749,6 +749,27 @@ module Make (C : Engine_ctx.S) = struct
     let later, now = List.partition waits steps in
     now @ later
 
+  (* The removals of unedited files by content identity, each in the order of
+     [ordered]. *)
+  let removals_by_identity ~unedited ordered =
+    let removed = Hashtbl.create 16 in
+    List.iter
+      (function
+        | i, `Set (`File (p, Some (Log_entry.Known m), None)) when unedited p ->
+            let identity = Log_entry.identity_of m in
+            let queue =
+              match Hashtbl.find_opt removed identity with
+                | Some queue -> queue
+                | None ->
+                    let queue = Queue.create () in
+                    Hashtbl.add removed identity queue;
+                    queue
+            in
+            Queue.add (i, p) queue
+        | _ -> ())
+      ordered;
+    removed
+
   (* The steps that take [L] to [N]: folders merged into another re-identified
      first, then files moved aside, to names free in both, then the rest in an
      order Theorem 3 allows; with them, the places [N] gives a value that is no
@@ -784,51 +805,54 @@ module Make (C : Engine_ctx.S) = struct
         | Some path -> Staged.edit staged path = None
         | None -> false
     in
-    let removed =
-      List.filter_map
-        (function
-          | i, `Set (`File (p, Some (Log_entry.Known m), None)) when unedited p
-            ->
-              Some (i, p, Log_entry.identity_of m)
-          | _ -> None)
-        ordered
+    let removed = removals_by_identity ~unedited ordered in
+    let used = Hashtbl.create 16 in
+    let rec unused_removal queue =
+      match Queue.take_opt queue with
+        | Some (_, src) when Hashtbl.mem used src -> unused_removal queue
+        | found -> found
     in
-    let moves, _ =
+    let moves =
       List.fold_left
-        (fun (moves, used) -> function
+        (fun moves -> function
           | j, `Set (`File (dst, None, Some (Log_entry.Known m))) -> (
               match
-                List.find_opt
-                  (fun (i, src, identity) ->
-                    i <> j
-                    && identity = Log_entry.identity_of m
-                    && not (List.mem src used))
-                  removed
+                Option.bind
+                  (Hashtbl.find_opt removed (Log_entry.identity_of m))
+                  unused_removal
               with
-                | Some (i, src, _) -> ((j, i, src, dst) :: moves, src :: used)
-                | None -> (moves, used))
-          | _ -> (moves, used))
-        ([], []) ordered
+                | Some (i, src) ->
+                    Hashtbl.replace used src ();
+                    (j, i, src, dst) :: moves
+                | None -> moves)
+          | _ -> moves)
+        [] ordered
     in
+    let move_at = Hashtbl.create 16
+    and moved_from = Hashtbl.create 16
+    and moved_to = Hashtbl.create 16 in
+    List.iter
+      (fun ((j, i, (src : Algebra.place), (dst : Algebra.place)) as move) ->
+        (* A move within one folder frees its name with the removals
+           (conflict-resolution §4.3); another waits for its creation's place
+           in the order. *)
+        let k = if Folder_id.equal src.parent dst.parent then i else j in
+        Hashtbl.replace move_at k move;
+        Hashtbl.replace moved_from src ();
+        Hashtbl.replace moved_to dst ())
+      moves;
     let unmanifested = ref [] in
     let steps =
       List.map (fun (i, j) -> Sync_state.Reidentify (i, j)) merged.merged_into
       @ List.map (fun (src, dst) -> Sync_state.Move (src, dst)) merged.asides
       @ List.filter_map
           (fun (k, step) ->
-            (* A move within one folder frees its name with the removals
-             (conflict-resolution §4.3); another waits for its creation's
-             place in the order. *)
-            let here (j, i, (src : Algebra.place), (dst : Algebra.place)) =
-              if Folder_id.equal src.parent dst.parent then i = k else j = k
-            in
-            match (List.find_opt here moves, step) with
+            match (Hashtbl.find_opt move_at k, step) with
               | Some (_, _, src, dst), _ -> Some (Sync_state.Move (src, dst))
               | None, `Set (`File (p, _, None)) ->
-                  if List.exists (fun (_, _, src, _) -> src = p) moves then None
+                  if Hashtbl.mem moved_from p then None
                   else Some (Sync_state.File (p, None))
-              | None, `Set (`File (p, _, Some _))
-                when List.exists (fun (_, _, _, dst) -> dst = p) moves ->
+              | None, `Set (`File (p, _, Some _)) when Hashtbl.mem moved_to p ->
                   None
               | None, `Set (`File (p, _, Some (Log_entry.Known m))) ->
                   Some (File (p, Some m))
@@ -1344,18 +1368,21 @@ module Make (C : Engine_ctx.S) = struct
                     Option.iter promote_held (path_of p)
                 | _ -> ())
               batch;
-            List.iter
-              (function
-                | `File (p, _, after) ->
-                    clear_damaged p;
-                    if same_file (l_base.file p) after then
-                      Sync_state.drop sync_state (`File p)
-                    else Sync_state.set_file sync_state p after
-                | `Folder (i, _, after) ->
-                    if local_folder i = after then
-                      Sync_state.drop sync_state (`Folder i)
-                    else Sync_state.set_folder sync_state i after)
-              batch;
+            Sync_state.drop_many sync_state
+              (List.filter_map
+                 (function
+                   | `File (p, _, after) ->
+                       clear_damaged p;
+                       if same_file (l_base.file p) after then Some (`File p)
+                       else (
+                         Sync_state.set_file sync_state p after;
+                         None)
+                   | `Folder (i, _, after) ->
+                       if local_folder i = after then Some (`Folder i)
+                       else (
+                         Sync_state.set_folder sync_state i after;
+                         None))
+                 batch);
             commit_position n batch;
             Sync_state.clear_in_flight sync_state));
     Log_store.cursor_note log n;
@@ -1872,6 +1899,13 @@ module Make (C : Engine_ctx.S) = struct
   let entry_of batch : Log_entry.t =
     { author = C.client_uuid; projector = projector (); commands = batch }
 
+  (* [List.memq] over [commands] in constant time: a command's key finds the
+     few it may be among. *)
+  let memq_set (commands : Log_entry.command list) =
+    let by_key = Hashtbl.create 16 in
+    List.iter (fun c -> Hashtbl.add by_key (Algebra.key_of c) c) commands;
+    fun c -> List.memq c (Hashtbl.find_all by_key (Algebra.key_of c))
+
   (* publication §4.5, "which batch": the pushable commands, without the
      removals an Owed edit still inherits from, as many as an entry holds; and
      no removal of content that a command left out creates elsewhere. *)
@@ -1884,14 +1918,14 @@ module Make (C : Engine_ctx.S) = struct
       | `File (_, Some before, _) -> Log_entry.identity before
       | _ -> None
     in
-    let inherited =
-      List.filter_map
-        (fun (path, (e : Staged.edit)) ->
-          if e.state = Owed then
-            Option.map Log_entry.identity_of (Mirror.manifest mirror path)
-          else None)
-        (Staged.edits staged)
-    in
+    let inherited = Hashtbl.create 16 in
+    List.iter
+      (fun (path, (e : Staged.edit)) ->
+        if e.state = Owed then
+          Option.iter
+            (fun m -> Hashtbl.replace inherited (Log_entry.identity_of m) ())
+            (Mirror.manifest mirror path))
+      (Staged.edits staged);
     let pushable : Log_entry.command -> bool = function
       | `File (_, Some Unknown, _) -> false
       | `File (p, _, Some (Known m)) -> not (refused p m)
@@ -1899,7 +1933,7 @@ module Make (C : Engine_ctx.S) = struct
       | `File (_, _, None) | `Folder _ -> true
     in
     let held_back c =
-      match removed c with Some x -> List.mem x inherited | None -> false
+      match removed c with Some x -> Hashtbl.mem inherited x | None -> false
     in
     let r = r_of all in
     let fits batch =
@@ -1912,18 +1946,24 @@ module Make (C : Engine_ctx.S) = struct
       let batch =
         List.filter_map (function `Set c -> Some c | `Park _ -> None) steps
       in
-      let left = List.filter (fun c -> not (List.memq c batch)) all in
-      let elsewhere = List.filter_map created left in
+      let in_batch = memq_set batch in
+      let elsewhere = Hashtbl.create 16 in
+      List.iter
+        (fun c ->
+          if not (in_batch c) then
+            Option.iter (fun x -> Hashtbl.replace elsewhere x ()) (created c))
+        all;
       let early =
         List.filter
           (fun c ->
             match removed c with
-              | Some x -> created c <> Some x && List.mem x elsewhere
+              | Some x -> created c <> Some x && Hashtbl.mem elsewhere x
               | None -> false)
           batch
       in
-      if early <> [] then
-        choose (List.filter (fun c -> not (List.memq c early)) candidates) limit
+      if early <> [] then (
+        let is_early = memq_set early in
+        choose (List.filter (fun c -> not (is_early c)) candidates) limit)
       else if batch = [] && candidates <> [] && limit <> None then
         choose candidates None
       else if not (fits batch) then (
