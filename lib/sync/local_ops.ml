@@ -507,38 +507,55 @@ module Make (C : Engine_ctx.S) = struct
       | Some (Staged_edit e) -> whole_digest e
       | None -> None
 
-  let stat path =
+  (* The stat of [path] and the content it was read from, [None] for a
+     folder. *)
+  let stat_resolved path =
     match kind path with
       | `Dir ->
-          {
-            kind = `Dir;
-            size = 0;
-            times = Mirror.dir_times mirror path;
-            content_id = None;
-            etag = "";
-            staged = false;
-            target = None;
-            folder_id = Mirror.folder_id mirror path;
-          }
+          ( {
+              kind = `Dir;
+              size = 0;
+              times = Mirror.dir_times mirror path;
+              content_id = None;
+              etag = "";
+              staged = false;
+              target = None;
+              folder_id = Mirror.folder_id mirror path;
+            },
+            None )
       | `Absent -> Fail.absent "%s: no such file or folder" path
       | `File -> (
           match resolve path with
-            | Some (Published m) -> stat_of_manifest m
-            | Some (Staged_edit e) ->
-                {
-                  kind = `File;
-                  size = e.size;
-                  times = e.times;
-                  content_id =
-                    (match e.state with
-                      | Uploaded m -> Some m.h1
-                      | Owed -> whole_digest e);
-                  etag = "";
-                  staged = true;
-                  target = None;
-                  folder_id = None;
-                }
+            | Some (Published m as c) -> (stat_of_manifest m, Some c)
+            | Some (Staged_edit e as c) ->
+                ( {
+                    kind = `File;
+                    size = e.size;
+                    times = e.times;
+                    content_id =
+                      (match e.state with
+                        | Uploaded m -> Some m.h1
+                        | Owed -> whole_digest e);
+                    etag = "";
+                    staged = true;
+                    target = None;
+                    folder_id = None;
+                  },
+                  Some c )
             | None -> Fail.absent "%s: no such file" path)
+
+  let stat path = fst (stat_resolved path)
+
+  let availability_of = function
+    | Some (Staged_edit _) -> `Cached
+    | Some (Published m) -> Cache.availability cache m
+    | None -> `Online_only
+
+  let stat_with_availability path =
+    match stat_resolved path with
+      | ({ kind = `File; _ } as st), content ->
+          (st, Some (availability_of content))
+      | st, _ -> (st, None)
 
   type entry = { name : string; is_dir : bool; st : stat }
 
@@ -1889,11 +1906,7 @@ module Make (C : Engine_ctx.S) = struct
       | Some m -> Cache.unpin cache m
       | None -> ()
 
-  let availability path =
-    match resolve path with
-      | Some (Staged_edit _) -> `Cached
-      | Some (Published m) -> Cache.availability cache m
-      | None -> `Online_only
+  let availability path = availability_of (resolve path)
 
   (* 04 §3.4: the destination is created exclusively, without following links,
      mode 0600. *)

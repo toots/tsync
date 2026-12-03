@@ -532,3 +532,27 @@
  (alias runtest)
  (action
   (diff keep_offline_owner_test.expected keep_offline_owner_test.output)))
+
+(executable
+ (name list_dir_rows_test)
+ (modules list_dir_rows_test)
+ (libraries
+  tsync_core
+  tsync_config
+  tsync_catalog
+  tsync_domain
+  tsync_owner
+  tsync_protocol
+  tsync_sync
+  tsync_vault_verbs
+  unix))
+
+(rule
+ (with-stdout-to
+  list_dir_rows_test.output
+  (run ./list_dir_rows_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff list_dir_rows_test.expected list_dir_rows_test.output)))
