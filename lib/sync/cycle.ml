@@ -429,13 +429,20 @@ module Make (C : Engine_ctx.S) = struct
 
   (* A greater name made here after the pre-pass, by a local write the folder's
      name lock let through before the arrival took it, moves aside as the
-     pre-pass would have moved it, under the arrival's locks (see [paths_of]). *)
-  let yield_held ~placed path held =
+     pre-pass would have moved it.
+
+     [locked] are the arrival's key locks, which [paths_of] chose before earlier
+     steps could change the clash name or a folder's staged edits. *)
+  let yield_held ~locked ~placed path held_name =
     match held_clash ~placed path with
       | Some (holder, aside) ->
           Log.warn "%s: the filesystem takes it for %s; %s moved to %s" path
-            held holder aside;
-          move_aside_held ~holder ~aside
+            held_name holder aside;
+          with_keys
+            (List.filter
+               (fun k -> not (List.mem k locked))
+               (aside_keys ~holder ~aside))
+            (fun () -> move_aside_held ~holder ~aside)
       | None -> ()
 
   (* An edit staged after an arrival's decision was recorded, which only a
@@ -451,7 +458,7 @@ module Make (C : Engine_ctx.S) = struct
 
      [placed]: the paths the arrival places, as they resolve now; a folder it
      creates gives its contents a path only once it is there. *)
-  let apply_step ?(recovered = false) ~placed parked diverted :
+  let apply_step ?(recovered = false) ~locked ~placed parked diverted :
       Sync_state.step -> (Op.t * string option) list =
     let late path = recovered && Staged.edit staged path <> None in
     let place_file path m =
@@ -541,7 +548,7 @@ module Make (C : Engine_ctx.S) = struct
                     in
                     yielded @ place_file path m
                 | Some held when String.compare (Names.leaf_of path) held < 0 ->
-                    yield_held ~placed:(placed ()) path held;
+                    yield_held ~locked ~placed:(placed ()) path held;
                     place_file path m
                 | Some held ->
                     divert_file diverted ~placed:(placed ()) p path m held
@@ -635,7 +642,7 @@ module Make (C : Engine_ctx.S) = struct
   (* publication §4.4 and §4.8 step 2: every part idempotent. A record that
      recovery completes cannot tell which of its feed lines it had appended,
      so it invalidates the feed's anchors instead. *)
-  let run_arrival ?(recovered = false) (a : Sync_state.arrival) =
+  let run_arrival ?(recovered = false) ~locked (a : Sync_state.arrival) =
     let parked = Hashtbl.create 2 and diverted = ref [] in
     (* Resolving every step caches the folders this arrival has not made yet
        as absent, which the steps that make them do not undo. *)
@@ -645,7 +652,9 @@ module Make (C : Engine_ctx.S) = struct
       paths
     in
     let ops =
-      List.concat_map (apply_step ~recovered ~placed parked diverted) a.steps
+      List.concat_map
+        (apply_step ~recovered ~locked ~placed parked diverted)
+        a.steps
     in
     if a.steps <> [] then Fs.syncfs (Mirror.root mirror);
     (* 04 §4.7: before its before-value goes, and under the record. *)
@@ -745,9 +754,11 @@ module Make (C : Engine_ctx.S) = struct
 
   (* The steps that take [L] to [N]: folders merged into another re-identified
      first, then files moved aside, to names free in both, then the rest in an
-     order Theorem 3 allows. With them, the places [N] gives a value that is no
-     manifest, which only a decision under their keys' locks may call corrupt:
-     a write stages under its key's lock alone, and [L] is read key by key. *)
+     order Theorem 3 allows; with them, the places [N] gives a value that is no
+     manifest.
+
+     Only a decision under those places' key locks may call that corrupt,
+     since a write stages under its key's lock alone and [L] is read key by key. *)
   let steps_of (merged : Log_entry.value Algebra.merged) =
     let start = Algebra.file merged.start in
     let targets = List.map snd merged.asides in
@@ -1044,7 +1055,7 @@ module Make (C : Engine_ctx.S) = struct
                 unmanifested;
               describe_clash merged;
               Sync_state.set_arrival sync_state arrival;
-              `Done (run_arrival arrival))
+              `Done (run_arrival ~locked:paths arrival))
             else `Again need)
       in
       match outcome with
@@ -1055,8 +1066,11 @@ module Make (C : Engine_ctx.S) = struct
         | `Again need -> attempt need (rounds - 1)
     in
     let rec yield_all rounds =
-      if rounds > 0 && yield_clashes (fst (arrival_of (decide ()))).steps then
-        yield_all (rounds - 1)
+      if rounds > 0 then (
+        match arrival_of (decide ()) with
+          | arrival, [] when yield_clashes arrival.steps ->
+              yield_all (rounds - 1)
+          | _ -> ())
     in
     let touched =
       with_meta (fun () ->
@@ -1495,8 +1509,9 @@ module Make (C : Engine_ctx.S) = struct
              match Sync_state.arrival sync_state with
                | None -> []
                | Some a ->
-                   with_keys (paths_of a) (fun () ->
-                       run_arrival ~recovered:true a)))
+                   let locked = paths_of a in
+                   with_keys locked (fun () ->
+                       run_arrival ~recovered:true ~locked a)))
 
   (* publication §4.4: what was merged, and how many paths it changed. *)
   let arrive ?narrate ?(full = false) () =

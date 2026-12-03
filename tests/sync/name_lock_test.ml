@@ -1,9 +1,11 @@
 (* The key locks of a name-clash move (conflict-resolution §4.1): while an
    arrival's pre-pass moves a held name aside for a least name arriving, a
    local write to that name waits for the move instead of landing in the
-   middle of it. Once the move is done, the write and the main's file race for
-   the name, so the write either lands and is moved aside in turn or is
-   refused as a clash (01 §2.8). *)
+   middle of it.
+
+   Once the move is done, the write and the main's file race for the name, so
+   the write either lands and is moved aside in turn or is refused as a clash
+   (01 §2.8). *)
 
 open Tsync_core
 open Mock_fs
