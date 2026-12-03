@@ -392,3 +392,18 @@
  (alias runtest)
  (action
   (diff stat_memo_test.expected stat_memo_test.output)))
+
+(executable
+ (name staged_holds_test)
+ (modules staged_holds_test)
+ (libraries tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  staged_holds_test.output
+  (run ./staged_holds_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff staged_holds_test.expected staged_holds_test.output)))

@@ -47,6 +47,10 @@ val clash : t -> string -> string option
 
 val edit : t -> string -> edit option
 
+(** Whether a staged manifest records the path, without decoding its slots: one
+    that would not decode may answer [true]. *)
+val holds : t -> string -> bool
+
 (** Replace the staged manifest of a path ([durable] by default). EXISTS when
     the filesystem takes the path for one another edit records. *)
 val write : ?durable:bool -> t -> string -> edit -> unit

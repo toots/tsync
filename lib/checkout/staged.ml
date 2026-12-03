@@ -207,14 +207,27 @@ let read t rel =
             | Some e -> `Edit e
             | None -> `Unparseable))
 
-let clash t rel =
+(* [encode] writes the name first, so a manifest that begins as one of [leaf]
+   records [leaf] without a full decode. *)
+let encoded_prefix leaf =
+  Printf.sprintf {|{"v":3,"name":%s,|} (Yojson.Safe.to_string (`String leaf))
+
+let recorded_name t rel =
   let p = manifest_path t rel in
   if Fs.is_dir p then None
   else (
-    match Option.bind (Fs.read_file_opt p) decode with
-      | Some e when e.name <> Names.leaf_of rel -> Some e.name
-      | _ -> None)
+    let leaf = Names.leaf_of rel in
+    match Fs.read_file_opt p with
+      | Some b when String.starts_with ~prefix:(encoded_prefix leaf) b ->
+          Some leaf
+      | b -> Option.map (fun e -> e.name) (Option.bind b decode))
 
+let clash t rel =
+  match recorded_name t rel with
+    | Some n when n <> Names.leaf_of rel -> Some n
+    | _ -> None
+
+let holds t rel = recorded_name t rel = Some (Names.leaf_of rel)
 let edit t rel = match read t rel with `Edit e -> Some e | _ -> None
 
 (* A folder whose edits are all gone leaves its directory here, in the way of

@@ -900,8 +900,9 @@ module Make (C : Engine_ctx.S) = struct
       | None -> 0
 
   (* 04 §4.3 [staged_for]: a whole edit is split before any byte-level edit. *)
-  let rec staged_for path =
-    match Staged.read staged path with
+  let rec staged_for_read path
+      (read : [ `Edit of Staged.edit | `Absent | `Unparseable ]) =
+    match read with
       | `Unparseable ->
           Fail.corrupt "%s: its staged manifest cannot be decoded" path
       | `Edit ({ content = Whole { body = b; _ }; _ } as e) ->
@@ -968,6 +969,15 @@ module Make (C : Engine_ctx.S) = struct
                   content = Slots [||];
                   state = Owed;
                 })
+
+  and staged_for path = staged_for_read path (Staged.read staged path)
+
+  (* The edit a mutation replaces, as it stands once its before-value is
+     recorded, and its base state. *)
+  let before_and_base path =
+    let read = Staged.read staged path in
+    let before = match read with `Edit e -> Some e | _ -> None in
+    (before, staged_for_read path read)
 
   let member_len ~size ~cs i = Chunking.length ~size ~cs i
 
@@ -1123,7 +1133,7 @@ module Make (C : Engine_ctx.S) = struct
      moved away does. The folder's lock sorts before the key's, so a write that
      finds it makes the file only once it holds the key starts again with both. *)
   let makes path =
-    Staged.edit staged path = None && Mirror.kind mirror path = `Absent
+    (not (Staged.holds staged path)) && Mirror.kind mirror path = `Absent
 
   let rec with_write_lock path f =
     if makes path then
@@ -1141,8 +1151,7 @@ module Make (C : Engine_ctx.S) = struct
     check_writable ();
     with_write_lock path (fun () ->
         changing ~durable:false path @@ fun () ->
-        let before = Staged.edit staged path in
-        let e0 = staged_for path in
+        let before, e0 = before_and_base path in
         let e = e0 in
         let cs = e.chunk_size in
         let len = Bigstring.length data in
@@ -1188,8 +1197,7 @@ module Make (C : Engine_ctx.S) = struct
     check_writable ();
     with_write_lock path (fun () ->
         changing ~durable:false path @@ fun () ->
-        let before = Staged.edit staged path in
-        let e = staged_for path in
+        let before, e = before_and_base path in
         let cs = e.chunk_size in
         let n = Chunking.count ~size ~cs in
         let old = Staged.slots e in

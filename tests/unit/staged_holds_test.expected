@@ -1,0 +1,8 @@
+its own edit: holds true, clash -, decodes true
+a name with escapes: holds true, clash -, decodes true
+a name with escapes cut short: holds true, clash -, decodes false
+another name's edit: holds false, clash Other.txt, decodes false
+its own edit cut short: holds true, clash -, decodes false
+another name's edit cut short: holds false, clash -, decodes false
+a folder: holds false, clash -, decodes false
+nothing: holds false, clash -, decodes false

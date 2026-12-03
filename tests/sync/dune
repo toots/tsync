@@ -551,3 +551,28 @@
   (<> %{os_type} Win32))
  (action
   (diff name_edges_test.expected name_edges_test.output)))
+
+(executable
+ (name write_reads_test)
+ (modules write_reads_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  write_reads_test.output
+  (run ./write_reads_test.exe)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff write_reads_test.expected write_reads_test.output)))
