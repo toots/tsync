@@ -229,7 +229,7 @@ let kind_located = function
 
 let kind t rel = if rel = "" then `Dir else kind_located (locate t rel)
 let child_kind t ~dir name = kind_located (locate_from t dir [name])
-let child_path dir name = Filename.concat dir (Local_name.leaf dir name)
+let child_path = Local_name.child
 
 let folder_id t rel =
   if rel = "" then Some Folder_id.root

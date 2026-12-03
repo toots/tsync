@@ -438,8 +438,8 @@ let evict t (m : Manifest.t) =
 let unpin t (m : Manifest.t) =
   List.iter (fun g -> Fs.unlink_quiet (pin_path t g.gkey)) (groups ~cc:t.cc m)
 
-(* Each group in flight holds one chunk body and one slot of the store's
-   downloads pool, so half the default pool is left to demand reads. *)
+(* Each group in flight holds one chunk body; the store's downloads pool still
+   bounds the GETs on the wire, whatever its size. *)
 let fetch_width = 4
 
 let note_failure first g e bt =

@@ -320,7 +320,7 @@ let unless_refused f x = try f x with Fail.E { kind = Bad_name; _ } -> None
 let locate_folder t rel =
   let step found c =
     Option.bind found (fun (dir, real) ->
-        let p = Filename.concat dir (Local_name.leaf dir c) in
+        let p = Local_name.child dir c in
         if Fs.is_dir p then
           Some (p, Names.join real (folder_name t p (Filename.basename p)))
         else None)

@@ -37,13 +37,11 @@ let leaf dir c =
     | p, _ -> Filename.basename p
     | exception Fail.E { kind = Bad_name; _ } -> Names.escape c
 
+let child dir c = Filename.concat dir (leaf dir c)
+
 let path root rel =
   if rel = "" then root
-  else
-    List.fold_left
-      (fun dir c -> Filename.concat dir (leaf dir c))
-      root
-      (String.split_on_char '/' rel)
+  else List.fold_left child root (String.split_on_char '/' rel)
 
 let is_handle p =
   String.starts_with ~prefix:Names.escape_prefix (Filename.basename p)
