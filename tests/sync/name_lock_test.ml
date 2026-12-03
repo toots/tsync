@@ -1,7 +1,11 @@
 (* The key locks of a name-clash move (conflict-resolution §4.1): while an
    arrival's pre-pass moves a held name aside for a least name arriving, a
    local write to that name waits for the move instead of landing in the
-   middle of it. *)
+   middle of it.
+
+   Once the move is done, the write and the main's file race for the name, so
+   the write either lands and is moved aside in turn or is refused as a clash
+   (01 §2.8). *)
 
 open Tsync_core
 open Mock_fs
@@ -36,11 +40,14 @@ let () =
              Rt.Promise.await release));
       let arrival = Rt.async (fun () -> pass "mac" (snd mac)) in
       Rt.Promise.await reached;
-      let wrote = Atomic.make false in
+      let wrote = Atomic.make false and refused = Atomic.make false in
       let writing =
         Rt.async (fun () ->
-            M.write "r/report.txt" ~off:0 (Bigstring.of_string "edit");
-            Atomic.set wrote true)
+            match
+              M.write "r/report.txt" ~off:0 (Bigstring.of_string "edit")
+            with
+              | () -> Atomic.set wrote true
+              | exception Fail.E { kind = Exists; _ } -> Atomic.set refused true)
       in
       Rt.sleep 0.3;
       p "the local write finished while the move was held: %b\n"
@@ -50,11 +57,18 @@ let () =
       Rt.Promise.await writing;
       attempt "mac" (fun () -> M.close "r/report.txt");
       settle [seed; mac];
+      let landed = ("r/report (name clash 2).txt", "edit") in
       List.iter
         (fun (n, m) ->
+          let files = tree ~dir:"r" m in
           p "%s: %s\n" n
             (String.concat "  "
-               (List.map (fun (path, c) -> path ^ "=" ^ c) (tree ~dir:"r" m))))
+               (List.filter_map
+                  (fun ((path, c) as file) ->
+                    if file = landed then None else Some (path ^ "=" ^ c))
+                  files));
+          p "%s: the write landed or was refused: %b\n" n
+            (List.mem landed files <> Atomic.get refused))
         [seed; mac];
       report_failures ());
   Test_support.finish root
