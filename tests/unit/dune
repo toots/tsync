@@ -246,6 +246,21 @@
   (diff cache_states_test.expected cache_states_test.output)))
 
 (executable
+ (name cache_fetch_width_test)
+ (modules cache_fetch_width_test)
+ (libraries test_support tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  cache_fetch_width_test.output
+  (run ./cache_fetch_width_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff cache_fetch_width_test.expected cache_fetch_width_test.output)))
+
+(executable
  (name dqueue_scale_test)
  (modules dqueue_scale_test)
  (libraries test_support tsync_core unix))

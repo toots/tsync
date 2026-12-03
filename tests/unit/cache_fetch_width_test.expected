@@ -1,0 +1,8 @@
+1 groups: peak 1 in flight, 1 gets, 1 whole, 16 of 16 bytes reported
+4 groups: peak 4 in flight, 4 gets, 4 whole, 64 of 64 bytes reported
+64 groups: peak 4 in flight, 64 gets, 64 whole, 1024 of 1024 bytes reported
+two fetches of 16 groups at once: 16 gets
+a failing group: the fetch raised "store down"
+its body is not whole: true, peak 4 in flight
+a stalled fetch: timed out
+its gets are cancelled too: true
