@@ -540,8 +540,8 @@ the live one.)
   answers "absent", "empty", "no entries" or "missing" on an arbitrary error MUST NOT exist,
   except for best-effort cleanup (unlinking a temporary, pruning an empty directory) whose
   result no caller uses as an answer. On Windows, a path whose unlink is in flight answers
-  access denied until that unlink completes, so such a helper retries access denied briefly
-  before raising it.
+  access denied until that unlink completes; such a helper reports it ABSENT when the NT status
+  is a pending delete, and raises any other access denied at once.
 - **Atomic replacement.** Replacing a file writes a temporary in the same directory (§2.9),
   then renames it over the target; on failure the temporary is removed and the failure
   re-raised. Readers never see a partial body. When the file is state the system relies on for
