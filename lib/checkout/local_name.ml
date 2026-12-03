@@ -67,17 +67,19 @@ let marker p =
 
 (* The leaf the mirror's reverse entry under [folders] gives the folder at
    [p], which a move writes before it renames the directory. *)
+let reverse_name body =
+  match Yojson.Safe.from_string body with
+    | `Assoc f -> (
+        match List.assoc_opt "name" f with
+          | Some (`String n) -> Some n
+          | _ -> None)
+    | _ | (exception _) -> None
+
 let reverse_leaf ~folders p =
   Option.bind (marker p) (fun (m : Folder.marker) ->
       Option.bind
         (Fs.read_file_opt (Filename.concat folders (Folder_id.to_string m.id)))
-        (fun b ->
-          match Yojson.Safe.from_string b with
-            | `Assoc f -> (
-                match List.assoc_opt "name" f with
-                  | Some (`String n) -> Some n
-                  | _ -> None)
-            | _ | (exception _) -> None))
+        reverse_name)
 
 (* The real leaf a folder at [p] records: its marker's name, else its name
    marker. *)

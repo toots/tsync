@@ -13,17 +13,23 @@ type t = {
       (** paths written or moved into since the last {!take_touched}; [None]
           until a first call, so a process that never drains keeps nothing *)
   touched_m : Mutex.t;
-  recorded_names : (string, name_record) Hashtbl.t;
-      (** by local path, see {!folder_name} *)
-  recorded_names_m : Mutex.t;
+  recorded_names : (string, string option * stamp) Hashtbl.t;
+      (** by local path, see {!recorded_name} *)
+  listings : (string, listed list * stamp) Hashtbl.t;
+      (** by local folder path, see {!names} *)
+  marker_ids : (string, Folder_id.t option * stamp) Hashtbl.t;
+      (** by local folder path, see {!reverse_leaf} *)
+  reverse_names : (string, string option * stamp) Hashtbl.t;
+      (** by reverse entry path, see {!reverse_leaf} *)
+  remembered_m : Mutex.t;
 }
 
-and name_record = {
-  recorded : string option;
-  ino : int;
-  mtime : float;
-  ctime : float;
-}
+(** An entry's inode and times, as an lstat gives them. *)
+and stamp = { ino : int; mtime : float; ctime : float }
+
+(** A folder's child as {!names} remembers it: a file's real name, or a
+    subfolder's local name, whose real name its own records give. *)
+and listed = File_name of string option | Subfolder of string
 
 (** File id → path (04 §2.3). *)
 and fid_index =
@@ -53,7 +59,10 @@ let create ~cache_root domain =
     touched = None;
     touched_m = Mutex.create ();
     recorded_names = Hashtbl.create 256;
-    recorded_names_m = Mutex.create ();
+    listings = Hashtbl.create 64;
+    marker_ids = Hashtbl.create 64;
+    reverse_names = Hashtbl.create 64;
+    remembered_m = Mutex.create ();
   }
 
 let folders_moved t = Atomic.get t.folders_moved
@@ -137,56 +146,69 @@ let folder_id_at p =
     (Fs.read_file_opt (dir_marker p))
     (fun b -> Option.map (fun (m : Folder.marker) -> m.id) (parse_marker b))
 
-(* The leaf the reverse entry gives folder [id], which a move writes before it
-   renames the directory. *)
-let reverse_leaf t p = Local_name.reverse_leaf ~folders:t.folders p
-
 (* A change stamped within the clock's grain of the read would leave the
-   times as they were: a folder changed that recently is read every time. *)
+   times as they were: an entry changed that recently is read every time. *)
 let stamp_grain = 2.
 
 (* ponytail: dropped whole at the cap; an LRU if trees past it show in
    profiles. *)
-let recorded_names_max = 16384
+let remembered_max = 16384
+
+let stamp_of (st : Unix.LargeFile.stats) =
+  { ino = st.st_ino; mtime = st.st_mtime; ctime = st.st_ctime }
+
+let same_stamp a b = a.ino = b.ino && a.mtime = b.mtime && a.ctime = b.ctime
+
+(* What [table] holds for [p] while its stamp is [st]'s, else [read ()],
+   remembered once [st] is older than the clock's grain. *)
+let remembered t table p st read =
+  let stamp = stamp_of st in
+  let held =
+    Mutex.protect t.remembered_m (fun () ->
+        match Hashtbl.find_opt table p with
+          | Some (v, s) when same_stamp s stamp -> Some v
+          | _ -> None)
+  in
+  match held with
+    | Some v -> v
+    | None ->
+        let v = read () in
+        if
+          Float.max stamp.mtime stamp.ctime
+          < Unix.gettimeofday () -. stamp_grain
+        then
+          Mutex.protect t.remembered_m (fun () ->
+              if Hashtbl.length table >= remembered_max then Hashtbl.reset table;
+              Hashtbl.replace table p (v, stamp));
+        v
 
 (* {!recorded}, remembered while the entry's inode and times stand: a manifest
    is only ever replaced by a rename, writing a folder's marker moves the
    folder's times, and [st] is the caller's lstat of [p]. *)
-let recorded_name t p (st : Unix.LargeFile.stats) =
-  let seen (r : name_record) =
-    r.ino = st.st_ino && r.mtime = st.st_mtime && r.ctime = st.st_ctime
-  in
-  let remembered =
-    Mutex.protect t.recorded_names_m (fun () ->
-        Option.bind (Hashtbl.find_opt t.recorded_names p) (fun r ->
-            if seen r then Some r.recorded else None))
-  in
-  match remembered with
-    | Some recorded -> recorded
-    | None ->
-        let recorded = recorded p st in
-        if
-          Float.max st.st_mtime st.st_ctime
-          < Unix.gettimeofday () -. stamp_grain
-        then
-          Mutex.protect t.recorded_names_m (fun () ->
-              if Hashtbl.length t.recorded_names >= recorded_names_max then
-                Hashtbl.reset t.recorded_names;
-              Hashtbl.replace t.recorded_names p
-                {
-                  recorded;
-                  ino = st.st_ino;
-                  mtime = st.st_mtime;
-                  ctime = st.st_ctime;
-                });
-        recorded
+let recorded_name t p st =
+  remembered t t.recorded_names p st (fun () -> recorded p st)
+
+(* The leaf the reverse entry of the folder at [p] gives, which a move writes
+   before it renames the directory. The folder's id rests on its marker, and
+   the leaf on the reverse entry, which is only ever replaced by a rename.
+   [st] is the caller's lstat of [p]. *)
+let reverse_leaf t p st =
+  match remembered t t.marker_ids p st (fun () -> folder_id_at p) with
+    | None -> None
+    | Some id -> (
+        let entry = Filename.concat t.folders (Folder_id.to_string id) in
+        match Fs.lstat_opt entry with
+          | Some est ->
+              remembered t t.reverse_names entry est (fun () ->
+                  Option.bind (Fs.read_file_opt entry) Local_name.reverse_name)
+          | None -> None)
 
 (* 01 §2.8: whether the folder at [p] holds the name [c], by its markers, else
    by its reverse entry, which a move writes before it renames the directory. *)
 let folder_holds t p c st =
   match recorded_name t p st with
     | Some held when held <> c ->
-        if reverse_leaf t p = Some c then `Yes else `Held held
+        if reverse_leaf t p st = Some c then `Yes else `Held held
     | _ -> `Yes
 
 (* 01 §2.8: every component is checked against its record, so a name the
@@ -256,7 +278,7 @@ let real_name t dir local =
         let leaf =
           match st.st_kind with
             | S_DIR -> (
-                match reverse_leaf t p with
+                match reverse_leaf t p st with
                   | Some n -> Some n
                   | None -> recorded_name t p st)
             | _ -> recorded_name t p st
@@ -680,17 +702,32 @@ let list t rel =
                 | _ -> None))
           names
 
+(* A folder's files are remembered with its own stamp: adding, removing or
+   replacing one is a rename in the folder, which moves its times. A
+   subfolder's name rests on its own records, so it is resolved every time. *)
 let names t rel =
   let dir = path t rel in
-  match Fs.readdir_opt dir with
-    | None -> []
-    | Some locals ->
-        List.filter_map
-          (fun local ->
-            if Names.is_internal_local local || Names.is_temp_name local then
-              None
-            else real_name t dir local)
-          locals
+  let read () =
+    List.filter_map
+      (fun local ->
+        if Names.is_internal_local local || Names.is_temp_name local then None
+        else (
+          match Fs.lstat_opt (Filename.concat dir local) with
+            | Some { st_kind = S_DIR; _ } -> Some (Subfolder local)
+            | Some _ -> Some (File_name (real_name t dir local))
+            | None -> None))
+      (Option.value ~default:[] (Fs.readdir_opt dir))
+  in
+  let listed =
+    match Fs.lstat_opt dir with
+      | Some ({ st_kind = S_DIR; _ } as st) ->
+          remembered t t.listings dir st read
+      | _ -> []
+  in
+  List.filter_map
+    (function
+      | File_name name -> name | Subfolder local -> real_name t dir local)
+    listed
 
 let is_keep_marker local =
   local = ".tsync-keep" || String.starts_with ~prefix:".tsync-keep-" local
