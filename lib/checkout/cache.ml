@@ -438,12 +438,36 @@ let evict t (m : Manifest.t) =
 let unpin t (m : Manifest.t) =
   List.iter (fun g -> Fs.unlink_quiet (pin_path t g.gkey)) (groups ~cc:t.cc m)
 
+(* Each group in flight holds one chunk body; the store's downloads pool still
+   bounds the GETs on the wire, whatever its size. *)
+let fetch_width = 4
+
+let note_failure first g e bt =
+  if
+    (not (Atomic.compare_and_set first None (Some (e, bt))))
+    && not (Rt.is_cancelled e)
+  then Log.info "fetch of group %s: %s" g.gkey (Printexc.to_string e)
+
+(* After a failure no group is started; the ones in flight finish, and the
+   first failure is raised once they have, but a cancelled fetch returns while
+   they unwind. *)
 let fetch ?(fetched = ignore) t (m : Manifest.t) =
-  List.iter
-    (fun g ->
-      ensure_whole t g;
-      fetched g.gsize)
-    (groups ~cc:t.cc m)
+  let pending = ref (groups ~cc:t.cc m) in
+  let first = Atomic.make None in
+  let next () =
+    match !pending with
+      | g :: rest when Option.is_none (Atomic.get first) ->
+          pending := rest;
+          Some g
+      | _ -> None
+  in
+  Rt.each ~width:fetch_width next (fun g ->
+      match ensure_whole t g with
+        | () -> fetched g.gsize
+        | exception e -> note_failure first g e (Printexc.get_raw_backtrace ()));
+  Option.iter
+    (fun (e, bt) -> Printexc.raise_with_backtrace e bt)
+    (Atomic.get first)
 
 (* read-path §4.8: pins are durable before the fetch, so the cap cannot take a
    group between its fetch and its pin; a later deadline is never lowered. *)

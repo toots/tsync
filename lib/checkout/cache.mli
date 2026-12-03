@@ -70,8 +70,8 @@ val default_pin_keep : float
 
 val group_keys : t -> Manifest.t -> string list
 
-(** Fetch every group whole; [fetched] gets each group's size once it is whole.
-*)
+(** Fetch every group whole, a few at once; [fetched] gets each group's size
+    once it is whole, from several fibers at once. *)
 val fetch : ?fetched:(int -> unit) -> t -> Manifest.t -> unit
 
 (** Keep marks (04 §2.7): the groups of a kept file, held with no deadline; the

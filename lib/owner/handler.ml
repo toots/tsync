@@ -45,6 +45,7 @@ let no_traffic : Tsync_status.Status_report.traffic =
 (* android §4.2: a pulled tree's [changed] event names the folders concerned. *)
 (* 08 §3.8: a host does not replay the fetches it holds for a paused domain. *)
 let paused_field paused = if paused then [("paused", `Bool true)] else []
+let dir_ref id = Names.ref_to_string (Names.dir_ref (Folder_id.to_string id))
 
 let folders_changed ~domain ~(engine : (module Engine.S)) ~publish dirs =
   let (module E) = engine in
@@ -52,10 +53,7 @@ let folders_changed ~domain ~(engine : (module Engine.S)) ~publish dirs =
   let ref_of dir =
     if dir = "" then Some "root"
     else if Names.is_reserved dir then None
-    else
-      Option.map
-        (fun id -> Names.ref_to_string (Names.dir_ref (Folder_id.to_string id)))
-        (E.folder_id dir)
+    else Option.map dir_ref (E.folder_id dir)
   in
   match List.sort_uniq compare (List.filter_map ref_of dirs) with
     | [] -> ()
@@ -262,21 +260,21 @@ let event t name fields =
 
 let invalid fmt = Fail.invalid fmt
 
+(* The reference of the folder holding [path], [None] when it has no id on
+   this client. *)
+let parent_ref_of (module E : Engine.S) path =
+  if path = "" then Some "root"
+  else Option.map dir_ref (E.folder_id (Names.parent_of path))
+
 (* 08 §2.3: [None] when the row's container has no id on this client. *)
-let row (module E : Engine.S) ~root_name ~read_only path : Protocol.row option =
-  let st = E.stat path in
-  let id_of p = Option.map Folder_id.to_string (E.folder_id p) in
-  let dir_ref id = Names.ref_to_string (Names.dir_ref id) in
-  let parent_ref =
-    if path = "" then Some "root"
-    else Option.map dir_ref (id_of (Names.parent_of path))
-  in
+let row (module E : Engine.S) ~root_name ~read_only ~parent_ref path :
+    Protocol.row option =
+  let st, availability = E.stat_with_availability path in
   let ref_ =
     if path = "" then Some "root"
     else (
       match st.kind with
-        | `Dir ->
-            Option.map dir_ref (Option.map Folder_id.to_string st.folder_id)
+        | `Dir -> Option.map dir_ref st.folder_id
         | `File | `Symlink ->
             Option.map
               (fun id -> Names.ref_to_string (Names.File_id id))
@@ -325,22 +323,28 @@ let row (module E : Engine.S) ~root_name ~read_only path : Protocol.row option =
                   (file `File) with
                   content_id = st.content_id;
                   availability =
-                    Some
-                      (match E.availability path with
-                        | `Online_only -> Online_only
+                    Option.map
+                      (function
+                        | `Online_only -> Protocol.Online_only
                         | `Cached -> Cached
-                        | `Pinned until -> Pinned until);
+                        | `Pinned until -> Pinned until)
+                      (Lazy.force availability);
                 })
     | _ -> None
 
-let row_of t path =
+let row_of ?parent_ref t path =
+  let parent_ref =
+    match parent_ref with
+      | Some known -> known
+      | None -> parent_ref_of t.engine path
+  in
   row t.engine ~root_name:(domain_name t) ~read_only:t.domain.domain.read_only
-    path
+    ~parent_ref path
 
 (* 08 §3.6 step 7, §3.7: an item gone or unreadable since its name was read is
    reported apart from one that cannot be named, never as a failed request. *)
-let readable_row t path =
-  match row_of t path with
+let readable_row ?parent_ref t path =
+  match row_of ?parent_ref t path with
     | row -> `Row row
     | exception e when not (Rt.is_cancelled e) -> `Unreadable e
 
@@ -516,8 +520,8 @@ let each_file t path f =
 
 (* 08 §3.7: [None] skips a child gone or unreadable since its name was read;
    [Some None] is one that cannot be named. *)
-let served_row t dir name =
-  match readable_row t (Names.join dir name) with
+let served_row ?parent_ref t dir name =
+  match readable_row ?parent_ref t (Names.join dir name) with
     | `Row row -> Some row
     | `Unreadable _ -> None
 
@@ -543,7 +547,14 @@ let list_dir t dir ~after ~limit ~pull : Protocol.page =
     | rest -> (List.rev acc, rest <> [])
   in
   let page, more = take limit [] names in
-  let rows = List.filter_map (served_row t path) page in
+  (* A folder whose id cannot be read leaves each row to read it, and fail, as
+     its own. *)
+  let parent_ref =
+    match Option.map dir_ref (E.folder_id path) with
+      | known -> Some known
+      | exception e when not (Rt.is_cancelled e) -> None
+  in
+  let rows = List.filter_map (served_row ?parent_ref t path) page in
   {
     items = List.filter_map Fun.id rows;
     next =
@@ -566,9 +577,6 @@ exception Unreadable_item
 let render_feed_op t (o : Applied.op) : Protocol.feed_op option =
   let (module E : Engine.S) = t.engine in
   let module M = Tsync_checkout.Mirror in
-  let dir_ref id =
-    Names.ref_to_string (Names.dir_ref (Folder_id.to_string id))
-  in
   let parent_ref path =
     Option.map dir_ref (M.lookup_id_removed E.mirror (Names.parent_of path))
   in

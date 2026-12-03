@@ -47,6 +47,10 @@ val clash : t -> string -> string option
 
 val edit : t -> string -> edit option
 
+(** Whether a staged manifest records the path, without decoding its slots: one
+    that would not decode may answer [true]. *)
+val holds : t -> string -> bool
+
 (** Replace the staged manifest of a path ([durable] by default). EXISTS when
     the filesystem takes the path for one another edit records. *)
 val write : ?durable:bool -> t -> string -> edit -> unit
@@ -59,7 +63,12 @@ val fold :
   t -> ('a -> [ `Edit of string * edit | `Bad of string ] -> 'a) -> 'a -> 'a
 
 val edits : t -> (string * edit) list
+
+(** The edits at [dir] and beneath it, reading only its part of the tree. *)
 val edits_under : t -> string -> (string * edit) list
+
+(** The edits of files directly in folder [dir]. *)
+val edits_in : t -> string -> (string * edit) list
 
 (** Move a staged manifest, stamping the new leaf. *)
 val move : t -> src:string -> dst:string -> unit

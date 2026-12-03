@@ -79,6 +79,12 @@ module type S = sig
   val readlink : string -> string
   val availability : string -> [ `Online_only | `Cached | `Pinned of float ]
 
+  (** {!stat} with {!availability} for a file, both from one resolution; the
+      availability is read only when forced. *)
+  val stat_with_availability :
+    string ->
+    Local_ops.stat * [ `Online_only | `Cached | `Pinned of float ] option Lazy.t
+
   (** Cache groups of a file whole on this machine, and its groups. *)
   val residency : string -> int * int
 

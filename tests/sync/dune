@@ -551,3 +551,124 @@
   (<> %{os_type} Win32))
  (action
   (diff name_edges_test.expected name_edges_test.output)))
+
+(executable
+ (name write_reads_test)
+ (modules write_reads_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  write_reads_test.output
+  (run ./write_reads_test.exe)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff write_reads_test.expected write_reads_test.output)))
+
+(executable
+ (name before_drops_test)
+ (modules before_drops_test)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  before_drops_test.output
+  (run ./before_drops_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff before_drops_test.expected before_drops_test.output)))
+
+(executable
+ (name algebra_cost_test)
+ (modules algebra_cost_test)
+ (libraries tsync_core))
+
+(rule
+ (with-stdout-to
+  algebra_cost_test.output
+  (run ./algebra_cost_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff algebra_cost_test.expected algebra_cost_test.output)))
+
+(executable
+ (name arrival_merges_test)
+ (modules arrival_merges_test)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  arrival_merges_test.output
+  (run ./arrival_merges_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff arrival_merges_test.expected arrival_merges_test.output)))
+
+(executable
+ (name merge_repair_cost_test)
+ (modules merge_repair_cost_test)
+ (libraries tsync_core))
+
+(rule
+ (with-stdout-to
+  merge_repair_cost_test.output
+  (run ./merge_repair_cost_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff merge_repair_cost_test.expected merge_repair_cost_test.output)))
+
+(executable
+ (name walk_stats_test)
+ (modules walk_stats_test)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  walk_stats_test.output
+  (run ./walk_stats_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff walk_stats_test.expected walk_stats_test.output)))

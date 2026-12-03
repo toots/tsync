@@ -38,6 +38,11 @@ val set_file : t -> Algebra.place -> Log_entry.value option -> unit
 
 val set_folder : t -> Folder_id.t -> Algebra.place option -> unit
 val drop : t -> Algebra.key -> unit
+
+(** {!drop} of each key, durable with one directory fsync before any is
+    forgotten in memory. *)
+val drop_many : t -> Algebra.key list -> unit
+
 val harden : t -> Algebra.key -> unit
 
 (** One command per before-value, from the before-value to [None]: the caller
