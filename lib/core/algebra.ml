@@ -199,36 +199,34 @@ type violation =
   | Clash of place * key list
   | Cycle of Folder_id.t list
 
-let rule_of = function Missing _ -> `R1 | Clash _ -> `R2 | Cycle _ -> `R3
+let missing_at t (k : key) =
+  match (k, place_of t k) with
+    | _, Some p when not (present t p.parent) -> Some (Missing p.parent)
+    | `Folder i, None when children t i <> [] -> Some (Missing i)
+    | _ -> None
 
-let violations_at t (k : key) =
-  let missing =
-    match (k, place_of t k) with
-      | _, Some p when not (present t p.parent) -> [Missing p.parent]
-      | `Folder i, None when children t i <> [] -> [Missing i]
-      | _ -> []
-  in
-  let clash =
-    match place_of t k with
-      | Some p -> (
-          match occupants t p with
-            | _ :: _ :: _ as keys -> [Clash (p, keys)]
-            | _ -> [])
-      | None -> []
-  in
-  let cycle =
-    match k with
-      | `Folder i -> (
-          match cycle_through t i with Some ids -> [Cycle ids] | None -> [])
-      | `File _ -> []
-  in
-  missing @ clash @ cycle
+let clash_at t (k : key) =
+  match place_of t k with
+    | Some p -> (
+        match occupants t p with
+          | _ :: _ :: _ as keys -> Some (Clash (p, keys))
+          | _ -> None)
+    | None -> None
 
-let violation ?(priority = [`R1; `R2; `R3]) t keys =
-  let found = List.concat_map (violations_at t) keys in
-  List.find_map
-    (fun rule -> List.find_opt (fun v -> rule_of v = rule) found)
-    priority
+let cycle_at t : key -> violation option = function
+  | `Folder i -> Option.map (fun ids -> Cycle ids) (cycle_through t i)
+  | `File _ -> None
+
+let violation_at t rule k =
+  match rule with
+    | `R1 -> missing_at t k
+    | `R2 -> clash_at t k
+    | `R3 -> cycle_at t k
+
+let default_priority = [`R1; `R2; `R3]
+
+let violation ?(priority = default_priority) t keys =
+  List.find_map (fun rule -> List.find_map (violation_at t rule) keys) priority
 
 let well_formed t keys =
   match violation t keys with
@@ -397,6 +395,75 @@ let reidentify t i j =
         | `Folder c -> set_folder t c (Option.map into (folder t c)))
     (set_folder t i None) (children t i)
 
+(* The keys of a merge under repair that break each rule. A cycle can run
+   through any folder above a key, so the cycle set is rescanned, when asked,
+   after a repair writes a folder. *)
+type violating = { missing : Keys.t; clash : Keys.t; cycle : Keys.t Lazy.t }
+
+let breaking t rule keys =
+  Keys.filter (fun k -> violation_at t rule k <> None) keys
+
+let violating t keys =
+  {
+    missing = breaking t `R1 keys;
+    clash = breaking t `R2 keys;
+    cycle = lazy (breaking t `R3 keys);
+  }
+
+(* The least key breaking the first rule of [priority] that one breaks: the
+   violation a scan of the keys in order finds. *)
+let first_violation ~priority t v =
+  List.find_map
+    (fun rule ->
+      let keys =
+        match rule with
+          | `R1 -> v.missing
+          | `R2 -> v.clash
+          | `R3 -> Lazy.force v.cycle
+      in
+      Option.bind (Keys.min_elt_opt keys) (violation_at t rule))
+    priority
+
+(* The keys whose R1 or R2 standing a write to [written] can change: those
+   keys, the parents and occupants of the places they left or took, and what
+   a folder holds when it appears or goes. *)
+let affected ~before ~after written =
+  let add_all ks acc = List.fold_left (Fun.flip Keys.add) acc ks in
+  let around k acc =
+    let places = List.filter_map (fun t -> place_of t k) [before; after] in
+    let acc =
+      List.fold_left
+        (fun acc (p : place) ->
+          add_all (occupants after p) (Keys.add (`Folder p.parent) acc))
+        (Keys.add k acc) places
+    in
+    match k with
+      | `Folder d when present before d <> present after d ->
+          add_all (children after d) acc
+      | _ -> acc
+  in
+  Keys.fold around written Keys.empty
+
+let recheck v ~before ~after ~keys written =
+  let rechecked =
+    Keys.filter (fun k -> Keys.mem k keys) (affected ~before ~after written)
+  in
+  let update rule broken =
+    Keys.fold
+      (fun k broken ->
+        if violation_at after rule k <> None then Keys.add k broken
+        else Keys.remove k broken)
+      rechecked broken
+  in
+  let moves_folder =
+    Keys.exists (function `Folder _ -> true | `File _ -> false) written
+  in
+  {
+    missing = update `R1 v.missing;
+    clash = update `R2 v.clash;
+    cycle = (if moves_folder then lazy (breaking after `R3 keys) else v.cycle);
+  }
+
 type rule = [ `R1 | `R2 | `R3 ]
 
 let merge ?priority ~equal ~alike ~join ~aside ~l ~before ~theirs () =
@@ -471,6 +538,21 @@ let merge ?priority ~equal ~alike ~join ~aside ~l ~before ~theirs () =
           in
           fresh ~start n ~is_dir:true { parent = up d; name }
   in
+  (* Every key a repair writes or adds is recorded, for [recheck]. *)
+  let written = ref Keys.empty in
+  let write k = written := Keys.add k !written in
+  let set_file t p v =
+    write (`File p);
+    set_file t p v
+  in
+  let set_folder t i v =
+    write (`Folder i);
+    set_folder t i v
+  in
+  let add_key k keys =
+    write k;
+    Keys.add k keys
+  in
   (* Definition 8: two folders absent from [R], [j] from [M]. *)
   let created_on_both_sides i j =
     folder r i = None
@@ -491,12 +573,12 @@ let merge ?priority ~equal ~alike ~join ~aside ~l ~before ~theirs () =
                   acc with
                   tree =
                     set_folder acc.tree c (Option.map into (folder acc.tree c));
-                  keys = Keys.add k acc.keys;
+                  keys = add_key k acc.keys;
                 }
             | `File p -> (
                 let v = file acc.tree p and q = into p in
                 let tree = set_file acc.tree p None in
-                let keys = Keys.add (`File q) (Keys.add k acc.keys) in
+                let keys = add_key (`File q) (add_key k acc.keys) in
                 match file tree q with
                   | None -> { acc with tree = set_file tree q v; keys }
                   | Some w when similar (Some w) v ->
@@ -510,7 +592,7 @@ let merge ?priority ~equal ~alike ~join ~aside ~l ~before ~theirs () =
                       {
                         acc with
                         tree = set_file tree q' v;
-                        keys = Keys.add (`File q') keys;
+                        keys = add_key (`File q') keys;
                         moved = (q, q') :: acc.moved;
                       }))
         acc (children acc.tree i)
@@ -518,7 +600,7 @@ let merge ?priority ~equal ~alike ~join ~aside ~l ~before ~theirs () =
     {
       acc with
       tree = set_folder acc.tree i None;
-      keys = Keys.add (`Folder i) acc.keys;
+      keys = add_key (`Folder i) acc.keys;
       merged_into = (i, j) :: acc.merged_into;
     }
   in
@@ -528,7 +610,7 @@ let merge ?priority ~equal ~alike ~join ~aside ~l ~before ~theirs () =
           acc with
           tree =
             set_folder acc.tree d (Some (restore ~start:acc.start acc.tree d));
-          keys = Keys.add (`Folder d) acc.keys;
+          keys = add_key (`Folder d) acc.keys;
           back = d :: acc.back;
         }
     | Clash (p, occupants) ->
@@ -545,7 +627,7 @@ let merge ?priority ~equal ~alike ~join ~aside ~l ~before ~theirs () =
                     {
                       acc with
                       tree = set_file (set_file n p None) p' (file n p);
-                      keys = Keys.add (`File p') acc.keys;
+                      keys = add_key (`File p') acc.keys;
                       moved = (p, p') :: acc.moved;
                     }
                 | `Folder i -> (
@@ -576,14 +658,23 @@ let merge ?priority ~equal ~alike ~join ~aside ~l ~before ~theirs () =
           | i :: _ -> { acc with tree = set_folder n i (folder m i) }
           | [] -> failwith "Algebra.merge: a cycle with no local move")
   in
-  let rec fix budget acc =
-    match violation ?priority acc.tree (Keys.elements acc.keys) with
+  let priority = Option.value ~default:default_priority priority in
+  let rec fix budget acc broken =
+    match first_violation ~priority acc.tree broken with
       | None -> acc
       | Some _ when budget = 0 -> failwith "Algebra.merge: repair does not end"
-      | Some v -> fix (budget - 1) (repair acc v)
+      | Some v ->
+          written := Keys.empty;
+          let next = repair acc v in
+          fix (budget - 1) next
+            (recheck broken ~before:acc.tree ~after:next.tree ~keys:next.keys
+               !written)
   in
   let { tree = n; keys; moved = asides; back = restored; merged_into; start } =
-    fix ((10 * Keys.cardinal copied.keys) + 10) copied
+    fix
+      ((10 * Keys.cardinal copied.keys) + 10)
+      copied
+      (violating copied.tree copied.keys)
   in
   (* A file in a folder absent from a state is ∅ there (W1), which [m] cannot
      tell for a folder whose keys [before] does not name. *)
