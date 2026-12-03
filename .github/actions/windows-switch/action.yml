@@ -27,6 +27,24 @@ runs:
         key: opam-test-windows-${{ steps.ocaml.outputs.vnum }}-${{ hashFiles('*.opam', 'scripts/opam_deps.sh') }}
         restore-keys: opam-test-windows-${{ steps.ocaml.outputs.vnum }}-
 
+    # The Cygwin packages the cached switch's conf packages need, installed
+    # here so opam does not run Cygwin's setup from inside the Cygwin shell
+    # that runs it, where the call has died without printing anything.
+    - name: Cygwin packages
+      shell: pwsh
+      run: |
+        $cygwin = "$env:OPAMROOT\.cygwin"
+        $setup = Start-Process -FilePath "$cygwin\setup-x86_64.exe" -Wait -PassThru -NoNewWindow -ArgumentList @(
+          "--root", "$cygwin\root", "--local-package-dir", "$cygwin\cache",
+          "--quiet-mode", "noinput", "--no-shortcuts", "--no-startmenu", "--no-desktop",
+          "--no-admin", "--no-version-check", "--no-write-registry",
+          "--only-site", "--site", "https://cygwin.mirror.constant.com/",
+          "--packages", "mingw64-i686-gmp,mingw64-x86_64-gmp,pkgconf")
+        if ($setup.ExitCode -ne 0) {
+          Get-Content "$cygwin\root\var\log\setup.log.full" -Tail 100 -ErrorAction SilentlyContinue
+          throw "Cygwin setup exited $($setup.ExitCode)"
+        }
+
     - name: OCaml libraries
       shell: bash
       run: ./scripts/opam_deps.sh tsync tsync-tls
