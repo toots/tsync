@@ -423,13 +423,13 @@ module Make (C : Engine_ctx.S) = struct
   let feed ?fids ops =
     if ops <> [] then Applied.note ?fids applied (Feed_key.mint feed_keys) ops
 
+  let kind_with_staged path = function
+    | `Dir -> `Dir
+    | `File -> `File
+    | `Absent -> if Staged.edit staged path <> None then `File else `Absent
+
   let kind path =
-    if path = "" then `Dir
-    else (
-      match Mirror.kind mirror path with
-        | `Dir -> `Dir
-        | `File -> `File
-        | `Absent -> if Staged.edit staged path <> None then `File else `Absent)
+    if path = "" then `Dir else kind_with_staged path (Mirror.kind mirror path)
 
   (* 02 §2.6: a file made here is created now; an edit keeps its creation. *)
   let new_times () =
@@ -509,19 +509,24 @@ module Make (C : Engine_ctx.S) = struct
 
   (* The stat of [path] and the content it was read from, [None] for a
      folder. *)
-  let stat_resolved path =
-    match kind path with
+  let folder_stat ~times folder_id =
+    {
+      kind = `Dir;
+      size = 0;
+      times;
+      content_id = None;
+      etag = "";
+      staged = false;
+      target = None;
+      folder_id;
+    }
+
+  let stat_of_kind path kind =
+    match kind with
       | `Dir ->
-          ( {
-              kind = `Dir;
-              size = 0;
-              times = Mirror.dir_times mirror path;
-              content_id = None;
-              etag = "";
-              staged = false;
-              target = None;
-              folder_id = Mirror.folder_id mirror path;
-            },
+          ( folder_stat
+              ~times:(Mirror.dir_times mirror path)
+              (Mirror.folder_id mirror path),
             None )
       | `Absent -> Fail.absent "%s: no such file or folder" path
       | `File -> (
@@ -544,6 +549,7 @@ module Make (C : Engine_ctx.S) = struct
                   Some c )
             | None -> Fail.absent "%s: no such file" path)
 
+  let stat_resolved path = stat_of_kind path (kind path)
   let stat path = fst (stat_resolved path)
 
   let availability_of = function
@@ -563,6 +569,24 @@ module Make (C : Engine_ctx.S) = struct
      file is listed. The reserved root folder is not (01 §2.3). *)
   let list_children path =
     let published = Mirror.list mirror path in
+    let dir = lazy (Mirror.path mirror path) in
+    let resolved = lazy (Mirror.kind mirror path = `Dir) in
+    (* A child of a folder that resolves is resolved from it, not from the
+       root. *)
+    let folder_child name id =
+      if not (Lazy.force resolved) then stat (Names.join path name)
+      else (
+        let dir = Lazy.force dir in
+        match
+          kind_with_staged (Names.join path name)
+            (Mirror.child_kind mirror ~dir name)
+        with
+          | `Dir ->
+              folder_stat
+                ~times:(Mirror.local_dir_times (Mirror.child_path dir name))
+                id
+          | kind -> fst (stat_of_kind (Names.join path name) kind))
+    in
     let from_mirror =
       List.map
         (fun (c : Mirror.child) ->
@@ -571,7 +595,7 @@ module Make (C : Engine_ctx.S) = struct
                 {
                   name = c.name;
                   is_dir = true;
-                  st = { (stat (Names.join path c.name)) with folder_id = id };
+                  st = { (folder_child c.name id) with folder_id = id };
                 }
             | `File m -> (
                 let p = Names.join path c.name in

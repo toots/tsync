@@ -650,3 +650,25 @@
  (alias runtest)
  (action
   (diff merge_repair_cost_test.expected merge_repair_cost_test.output)))
+
+(executable
+ (name walk_stats_test)
+ (modules walk_stats_test)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  walk_stats_test.output
+  (run ./walk_stats_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff walk_stats_test.expected walk_stats_test.output)))

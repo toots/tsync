@@ -23,6 +23,13 @@ val file : t -> string -> file
 val manifest : t -> string -> Manifest.t option
 val kind : t -> string -> [ `Dir | `File | `Absent ]
 
+(** {!kind} of a child of a folder {!kind} finds, from that folder's {!path}
+    [dir]: a walk resolves each folder once, not each child from the root. *)
+val child_kind : t -> dir:string -> string -> [ `Dir | `File | `Absent ]
+
+(** The {!path} of a child, from its folder's. *)
+val child_path : string -> string -> string
+
 (** 01 §2.8: the name the entry at a path's place records, when the local
     filesystem takes the path's leaf for that other name. *)
 val clash : t -> string -> string option
@@ -109,6 +116,9 @@ val names : t -> string -> string list
 
 (** The time the folder's set of children last changed here. *)
 val dir_times : t -> string -> Fs.times
+
+(** {!dir_times} of a folder by its {!path}. *)
+val local_dir_times : string -> Fs.times
 
 (** The live id, else the id last removed from this path. *)
 val lookup_id_removed : t -> string -> Folder_id.t option

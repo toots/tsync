@@ -181,27 +181,26 @@ let folder_holds t p c st =
 (* 01 §2.8: every component is checked against its record, so a name the
    filesystem takes for another's is absent. [`Clash held]: the leaf's place
    holds [held]. A file entry comes with its one read. *)
-let locate t rel =
-  let rec go dir = function
-    | [] -> `Found (dir, `Other)
-    | c :: rest -> (
-        match Local_name.entry dir c with
-          | _, None -> `Absent
-          | p, Some ({ st_kind = S_DIR; _ } as st) -> (
-              match folder_holds t p c st with
-                | `Yes -> if rest = [] then `Found (p, `Dir) else go p rest
-                | `Held held -> if rest = [] then `Clash held else `Absent)
-          | _, Some _ when rest <> [] -> `Absent
-          | p, Some { st_kind = S_REG; _ } -> (
-              match Option.map Manifest.decode (Fs.read_file_opt p) with
-                | Some (Some m) when m.name <> c -> `Clash m.name
-                | Some (Some m) -> `Found (p, `File m)
-                | Some None -> `Found (p, `Corrupt)
-                | None -> `Absent)
-          | p, Some _ -> `Found (p, `Other))
-  in
-  go t.manifests (split rel)
+let rec locate_from t dir = function
+  | [] -> `Found (dir, `Other)
+  | c :: rest -> (
+      match Local_name.entry dir c with
+        | _, None -> `Absent
+        | p, Some ({ st_kind = S_DIR; _ } as st) -> (
+            match folder_holds t p c st with
+              | `Yes ->
+                  if rest = [] then `Found (p, `Dir) else locate_from t p rest
+              | `Held held -> if rest = [] then `Clash held else `Absent)
+        | _, Some _ when rest <> [] -> `Absent
+        | p, Some { st_kind = S_REG; _ } -> (
+            match Option.map Manifest.decode (Fs.read_file_opt p) with
+              | Some (Some m) when m.name <> c -> `Clash m.name
+              | Some (Some m) -> `Found (p, `File m)
+              | Some None -> `Found (p, `Corrupt)
+              | None -> `Absent)
+        | p, Some _ -> `Found (p, `Other))
 
+let locate t rel = locate_from t t.manifests (split rel)
 let clash t rel = match locate t rel with `Clash held -> Some held | _ -> None
 let clash_error = Names.name_clash
 
@@ -223,13 +222,14 @@ let file t rel : file =
 
 let manifest t rel = match file t rel with `File m -> Some m | _ -> None
 
-let kind t rel =
-  if rel = "" then `Dir
-  else (
-    match locate t rel with
-      | `Found (_, `Dir) -> `Dir
-      | `Found _ -> `File
-      | `Absent | `Clash _ -> `Absent)
+let kind_located = function
+  | `Found (_, `Dir) -> `Dir
+  | `Found _ -> `File
+  | `Absent | `Clash _ -> `Absent
+
+let kind t rel = if rel = "" then `Dir else kind_located (locate t rel)
+let child_kind t ~dir name = kind_located (locate_from t dir [name])
+let child_path dir name = Filename.concat dir (Local_name.leaf dir name)
 
 let folder_id t rel =
   if rel = "" then Some Folder_id.root
@@ -673,8 +673,7 @@ let list t rel =
    replacing one is a rename in the folder.
 
    A subfolder's name rests on its own records, resolved each time. *)
-let names t rel =
-  let dir = path t rel in
+let names_at t dir =
   let read () =
     List.filter_map
       (fun local ->
@@ -697,6 +696,8 @@ let names t rel =
       | File_name name -> name | Subfolder local -> real_name t dir local)
     listed
 
+let names t rel = names_at t (path t rel)
+
 let is_keep_marker local =
   local = ".tsync-keep" || String.starts_with ~prefix:".tsync-keep-" local
 
@@ -707,35 +708,39 @@ let rec clear_keeps t rel =
         let had = keeps_file t rel in
         clear_file_keep t rel;
         had
-    | `Dir ->
-        let dir = path t rel in
-        let markers =
-          List.filter is_keep_marker
-            (Option.value ~default:[] (Fs.readdir_opt dir))
-        in
-        List.iter (fun n -> Fs.unlink_quiet (Filename.concat dir n)) markers;
-        if markers <> [] then Fs.fsync_dir dir;
-        List.fold_left
-          (fun removed name ->
-            let p = Names.join rel name in
-            (kind t p = `Dir && clear_keeps t p) || removed)
-          (markers <> []) (names t rel)
+    | `Dir -> clear_folder_keeps t rel (path t rel)
+
+and clear_folder_keeps t rel dir =
+  let markers =
+    List.filter is_keep_marker (Option.value ~default:[] (Fs.readdir_opt dir))
+  in
+  List.iter (fun n -> Fs.unlink_quiet (Filename.concat dir n)) markers;
+  if markers <> [] then Fs.fsync_dir dir;
+  List.fold_left
+    (fun removed name ->
+      child_kind t ~dir name = `Dir
+      && clear_folder_keeps t (Names.join rel name) (child_path dir name)
+      || removed)
+    (markers <> []) (names_at t dir)
 
 (* A staged-only file's marker counts: it has no entry for {!kept_files}. *)
-let rec any_keep_marker t rel =
-  let locals = Option.value ~default:[] (Fs.readdir_opt (path t rel)) in
-  List.exists is_keep_marker locals
-  || List.exists
-       (fun name ->
-         let p = Names.join rel name in
-         kind t p = `Dir && any_keep_marker t p)
-       (names t rel)
+let any_keep_marker t rel =
+  let rec within ~resolved dir =
+    let locals = Option.value ~default:[] (Fs.readdir_opt dir) in
+    List.exists is_keep_marker locals
+    || resolved
+       && List.exists
+            (fun name ->
+              child_kind t ~dir name = `Dir
+              && within ~resolved (child_path dir name))
+            (names_at t dir)
+  in
+  within ~resolved:(kind t rel = `Dir) (path t rel)
 
 (* 04 §2.3: a folder's marker keeps every file beneath it. Only names are read,
    and a file's marker only in a folder that holds some. *)
 let kept_files t rel =
-  let rec walk rel inherited acc =
-    let dir = path t rel in
+  let rec walk rel dir inherited acc =
     let locals = Option.value ~default:[] (Fs.readdir_opt dir) in
     let inherited = inherited || List.mem ".tsync-keep" locals in
     let file_markers =
@@ -744,20 +749,22 @@ let kept_files t rel =
     List.fold_left
       (fun acc name ->
         let p = Names.join rel name in
-        match kind t p with
-          | `Dir -> walk p inherited acc
+        match child_kind t ~dir name with
+          | `Dir -> walk p (child_path dir name) inherited acc
           | `File when inherited || (file_markers && keeps_file t p) -> p :: acc
           | `File | `Absent -> acc)
-      acc (names t rel)
+      acc (names_at t dir)
   in
   match kind t rel with
-    | `Dir -> walk rel (kept_above t rel <> None) []
+    | `Dir -> walk rel (path t rel) (kept_above t rel <> None) []
     | `File -> if is_kept t rel then [rel] else []
     | `Absent -> []
 
-let dir_times t rel =
-  try Fs.times (path t rel)
+let local_dir_times dir =
+  try Fs.times dir
   with Fail.E { kind = Absent; _ } -> { Fs.mtime = 0; created = 0 }
+
+let dir_times t rel = local_dir_times (path t rel)
 
 (* 04 §4.9 [rebuild]: re-derive every reverse entry from the markers; a folder
    without a marker cuts its subtree's chain. *)

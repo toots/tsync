@@ -193,8 +193,8 @@ module Make (C : Engine_ctx.S) = struct
         (folder_position_path dir) (Key.entry_number n);
       note_held dir (fun h -> h.own <- Some n))
 
-  let pulled_marker dir =
-    Filename.concat (Mirror.path mirror dir) ".tsync-pulled"
+  let pulled_name = ".tsync-pulled"
+  let pulled_marker dir = Filename.concat (Mirror.path mirror dir) pulled_name
 
   let mark_pulled ?(sync = true) dir =
     let text = Printf.sprintf "%.0f" (Unix.gettimeofday () *. 1000.) in
@@ -1729,15 +1729,17 @@ module Make (C : Engine_ctx.S) = struct
 
   (* android §3.2: every folder with a pull marker. *)
   let walk_held () =
-    let rec walk dir acc =
-      let acc = if Fs.exists (pulled_marker dir) then dir :: acc else acc in
+    let rec walk dir local acc =
+      let marked = Fs.exists (Filename.concat local pulled_name) in
+      let acc = if marked then dir :: acc else acc in
       List.fold_left
         (fun acc name ->
-          let path = Names.join dir name in
-          if Mirror.kind mirror path = `Dir then walk path acc else acc)
+          if Mirror.child_kind mirror ~dir:local name = `Dir then
+            walk (Names.join dir name) (Mirror.child_path local name) acc
+          else acc)
         acc (Mirror.names mirror dir)
     in
-    walk "" []
+    walk "" (Mirror.path mirror "") []
 
   let copy_held folders =
     List.sort compare
