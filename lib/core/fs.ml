@@ -60,12 +60,21 @@ let sys ?(op = "") f =
 
 let absent_errno = function Unix.ENOENT | Unix.ENOTDIR -> true | _ -> false
 
+(* Windows answers access denied for a path whose unlink is in flight, until
+   that unlink's handle closes: a short retry then sees it absent. *)
 let opt f =
-  match eintr f with
-    | v -> Some v
-    | exception Unix.Unix_error (e, _, _) when absent_errno e -> None
-    | exception Unix.Unix_error (e, fn, arg) ->
-        raise (Fail.E (Fail.of_unix e fn arg))
+  let rec attempt pending_tries =
+    match eintr f with
+      | v -> Some v
+      | exception Unix.Unix_error (e, _, _) when absent_errno e -> None
+      | exception Unix.Unix_error (Unix.EACCES, _, _)
+        when Sys.win32 && pending_tries > 0 ->
+          Unix.sleepf 0.001;
+          attempt (pending_tries - 1)
+      | exception Unix.Unix_error (e, fn, arg) ->
+          raise (Fail.E (Fail.of_unix e fn arg))
+  in
+  attempt 20
 
 (* 09 §5.7: a test mounts a filesystem of its own at a path; every path-based
    operation below goes to it. Each raises [Unix_error] as the system call

@@ -539,7 +539,9 @@ the live one.)
   ([failure-model §4.1](algorithms/failure-model.md#41-local-filesystem-errors)). A helper that
   answers "absent", "empty", "no entries" or "missing" on an arbitrary error MUST NOT exist,
   except for best-effort cleanup (unlinking a temporary, pruning an empty directory) whose
-  result no caller uses as an answer.
+  result no caller uses as an answer. On Windows, a path whose unlink is in flight answers
+  access denied until that unlink completes, so such a helper retries access denied briefly
+  before raising it.
 - **Atomic replacement.** Replacing a file writes a temporary in the same directory (§2.9),
   then renames it over the target; on failure the temporary is removed and the failure
   re-raised. Readers never see a partial body. When the file is state the system relies on for
