@@ -12,6 +12,25 @@ let present p =
     | None -> false
     | exception Fail.E { kind = Bad_name; _ } -> false
 
+(* The place of [c] in [dir] with its lstat, [None] when nothing is there. A
+   refused plain name with no handle in its place raises, as its lstat does. *)
+let entry dir c =
+  let plain = Names.escape c in
+  let p = Filename.concat dir plain in
+  let handle () =
+    let h = Filename.concat dir (Names.handle c) in
+    match Fs.lstat_opt h with
+      | Some _ as st -> Some (h, st)
+      | None | (exception Fail.E { kind = Bad_name; _ }) -> None
+  in
+  if plain <> c then (p, Fs.lstat_opt p)
+  else (
+    match Fs.lstat_opt p with
+      | Some _ as st -> (p, st)
+      | None -> Option.value (handle ()) ~default:(p, None)
+      | exception (Fail.E { kind = Bad_name; _ } as e) -> (
+          match handle () with Some found -> found | None -> raise e))
+
 let leaf dir c =
   let plain = Names.escape c in
   if plain <> c || present (Filename.concat dir plain) then plain

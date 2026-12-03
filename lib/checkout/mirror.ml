@@ -13,6 +13,16 @@ type t = {
       (** paths written or moved into since the last {!take_touched}; [None]
           until a first call, so a process that never drains keeps nothing *)
   touched_m : Mutex.t;
+  recorded_names : (string, name_record) Hashtbl.t;
+      (** by local path, see {!folder_name} *)
+  recorded_names_m : Mutex.t;
+}
+
+and name_record = {
+  recorded : string option;
+  ino : int;
+  mtime : float;
+  ctime : float;
 }
 
 (** File id → path (04 §2.3). *)
@@ -42,6 +52,8 @@ let create ~cache_root domain =
     folders_moved = Atomic.make 0;
     touched = None;
     touched_m = Mutex.create ();
+    recorded_names = Hashtbl.create 256;
+    recorded_names_m = Mutex.create ();
   }
 
 let folders_moved t = Atomic.get t.folders_moved
@@ -129,27 +141,75 @@ let folder_id_at p =
    renames the directory. *)
 let reverse_leaf t p = Local_name.reverse_leaf ~folders:t.folders p
 
+(* A change stamped within the clock's grain of the read would leave the
+   times as they were: a folder changed that recently is read every time. *)
+let stamp_grain = 2.
+
+(* ponytail: dropped whole at the cap; an LRU if trees past it show in
+   profiles. *)
+let recorded_names_max = 16384
+
+(* {!recorded}, remembered while the entry's inode and times stand: a manifest
+   is only ever replaced by a rename, writing a folder's marker moves the
+   folder's times, and [st] is the caller's lstat of [p]. *)
+let recorded_name t p (st : Unix.LargeFile.stats) =
+  let seen (r : name_record) =
+    r.ino = st.st_ino && r.mtime = st.st_mtime && r.ctime = st.st_ctime
+  in
+  let remembered =
+    Mutex.protect t.recorded_names_m (fun () ->
+        Option.bind (Hashtbl.find_opt t.recorded_names p) (fun r ->
+            if seen r then Some r.recorded else None))
+  in
+  match remembered with
+    | Some recorded -> recorded
+    | None ->
+        let recorded = recorded p st in
+        if
+          Float.max st.st_mtime st.st_ctime
+          < Unix.gettimeofday () -. stamp_grain
+        then
+          Mutex.protect t.recorded_names_m (fun () ->
+              if Hashtbl.length t.recorded_names >= recorded_names_max then
+                Hashtbl.reset t.recorded_names;
+              Hashtbl.replace t.recorded_names p
+                {
+                  recorded;
+                  ino = st.st_ino;
+                  mtime = st.st_mtime;
+                  ctime = st.st_ctime;
+                });
+        recorded
+
+(* 01 §2.8: whether the folder at [p] holds the name [c], by its markers, else
+   by its reverse entry, which a move writes before it renames the directory. *)
+let folder_holds t p c st =
+  match recorded_name t p st with
+    | Some held when held <> c ->
+        if reverse_leaf t p = Some c then `Yes else `Held held
+    | _ -> `Yes
+
 (* 01 §2.8: every component is checked against its record, so a name the
-   filesystem takes for another's is absent. A folder whose marker still names
-   the place a move took it from is found where its reverse entry puts it.
-   [`Clash held]: the leaf's place holds [held].
-   ponytail: a record read per component per lookup; cache per folder if it
-   shows in profiles. *)
+   filesystem takes for another's is absent. [`Clash held]: the leaf's place
+   holds [held]. A file entry comes with its one read. *)
 let locate t rel =
   let rec go dir = function
-    | [] -> `Found dir
+    | [] -> `Found (dir, `Other)
     | c :: rest -> (
-        let p = Filename.concat dir (Local_name.leaf dir c) in
-        match Fs.lstat_opt p with
-          | None -> `Absent
-          | Some st -> (
-              match recorded p st with
-                | Some held
-                  when held <> c
-                       && not (st.st_kind = S_DIR && reverse_leaf t p = Some c)
-                  ->
-                    if rest = [] then `Clash held else `Absent
-                | _ -> go p rest))
+        match Local_name.entry dir c with
+          | _, None -> `Absent
+          | p, Some ({ st_kind = S_DIR; _ } as st) -> (
+              match folder_holds t p c st with
+                | `Yes -> if rest = [] then `Found (p, `Dir) else go p rest
+                | `Held held -> if rest = [] then `Clash held else `Absent)
+          | _, Some _ when rest <> [] -> `Absent
+          | p, Some { st_kind = S_REG; _ } -> (
+              match Option.map Manifest.decode (Fs.read_file_opt p) with
+                | Some (Some m) when m.name <> c -> `Clash m.name
+                | Some (Some m) -> `Found (p, `File m)
+                | Some None -> `Found (p, `Corrupt)
+                | None -> `Absent)
+          | p, Some _ -> `Found (p, `Other))
   in
   go t.manifests (split rel)
 
@@ -161,7 +221,8 @@ type file = [ `File of Manifest.t | `Corrupt | `Dir | `Absent ]
 let file t rel : file =
   match locate t rel with
     | `Absent | `Clash _ -> `Absent
-    | `Found p -> (
+    | `Found (_, ((`Dir | `File _ | `Corrupt) as entry)) -> entry
+    | `Found (p, `Other) -> (
         match Fs.lstat_opt p with
           | None -> `Absent
           | Some { st_kind = S_DIR; _ } -> `Dir
@@ -177,16 +238,13 @@ let kind t rel =
   if rel = "" then `Dir
   else (
     match locate t rel with
-      | `Found p -> (
-          match Fs.lstat_opt p with
-            | Some { st_kind = S_DIR; _ } -> `Dir
-            | Some _ -> `File
-            | None -> `Absent)
+      | `Found (_, `Dir) -> `Dir
+      | `Found _ -> `File
       | `Absent | `Clash _ -> `Absent)
 
 let folder_id t rel =
   if rel = "" then Some Folder_id.root
-  else (match locate t rel with `Found p -> folder_id_at p | _ -> None)
+  else (match locate t rel with `Found (p, _) -> folder_id_at p | _ -> None)
 
 (* The real leaf held by the local name [local] in [dir]: its recorded name,
    since a listing may spell a stored name otherwise (01 §2.8), and for a
@@ -200,8 +258,8 @@ let real_name t dir local =
             | S_DIR -> (
                 match reverse_leaf t p with
                   | Some n -> Some n
-                  | None -> recorded p st)
-            | _ -> recorded p st
+                  | None -> recorded_name t p st)
+            | _ -> recorded_name t p st
         in
         match leaf with
           | Some name -> Some name
@@ -233,18 +291,15 @@ let make_dirs ?(durable = true) ?id t rel =
       go (Names.parent_of rel);
       let p = path t rel in
       match Fs.lstat_opt p with
-        | Some st -> (
-            match recorded p st with
-              | Some held
-                when held <> Names.leaf_of rel
-                     && (id = None || folder_id_at p <> id)
-                     && not
-                          (st.st_kind = S_DIR
-                          && reverse_leaf t p = Some (Names.leaf_of rel)) ->
+        | Some ({ st_kind = S_DIR; _ } as st) -> (
+            match folder_holds t p (Names.leaf_of rel) st with
+              | `Held held when id = None || folder_id_at p <> id ->
                   clash_error rel held
-              | _ ->
-                  if st.st_kind <> S_DIR then
-                    Fail.raise_ Fail.Exists "%s is a file" rel)
+              | `Held _ | `Yes -> ())
+        | Some st -> (
+            match recorded_name t p st with
+              | Some held when held <> Names.leaf_of rel -> clash_error rel held
+              | _ -> Fail.raise_ Fail.Exists "%s is a file" rel)
         | None ->
             let leaf = Names.leaf_of rel in
             Local_name.create p leaf (fun p ->
@@ -410,7 +465,7 @@ let remove_file t rel =
   clear_own t rel;
   clear_file_keep t rel;
   (match locate t rel with
-    | `Found p -> if Fs.release p then Fs.fsync_dir (Filename.dirname p)
+    | `Found (p, _) -> if Fs.release p then Fs.fsync_dir (Filename.dirname p)
     | `Absent | `Clash _ -> ());
   clear_file_id t rel
 
@@ -474,7 +529,7 @@ let remove_folder t rel =
   Atomic.incr t.folders_moved;
   move_fid_subtree t ~src:rel ~dst:None;
   match locate t rel with
-    | `Found p ->
+    | `Found (p, _) ->
         Fs.rm_rf p;
         Fs.fsync_dir (Filename.dirname p)
     | `Absent | `Clash _ -> ()

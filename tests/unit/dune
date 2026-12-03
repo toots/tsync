@@ -360,3 +360,20 @@
   (<> %{os_type} Win32))
  (action
   (diff mock_fs_test.expected mock_fs_test.output)))
+
+(executable
+ (name mirror_folder_name_cache_test)
+ (modules mirror_folder_name_cache_test)
+ (libraries tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  mirror_folder_name_cache_test.output
+  (run ./mirror_folder_name_cache_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff
+   mirror_folder_name_cache_test.expected
+   mirror_folder_name_cache_test.output)))

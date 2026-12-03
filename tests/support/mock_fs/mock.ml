@@ -46,7 +46,7 @@ let find t ~dir entries name =
 let join dir stored = if dir = "" then stored else dir ^ "/" ^ stored
 
 (* The folder holding [p]'s last component: its entries, its stored path and
-   the leaf. *)
+   the leaf. A change of its entries moves its times, as on a real filesystem. *)
 let parent t ~at op p =
   match List.rev (components ~at p) with
     | [] -> fail Unix.EBUSY op p
@@ -59,12 +59,12 @@ let parent t ~at op p =
                 | None -> fail Unix.ENOENT op p)
             (t.root, "") (List.rev rest)
         in
-        (entries op p node, dir, leaf)
+        (entries op p node, dir, leaf, node)
 
 let resolve t ~at op p =
   if components ~at p = [] then t.root
   else (
-    let e, dir, leaf = parent t ~at op p in
+    let e, dir, leaf, _ = parent t ~at op p in
     match find t ~dir e leaf with
       | Some (_, n) -> n
       | None -> fail Unix.ENOENT op p)
@@ -94,20 +94,27 @@ let stats t n : Unix.LargeFile.stats =
     st_ctime = time;
   }
 
-let insert t ~dir op p e leaf node =
+let changed folder = folder.mtime <- now ()
+
+let insert t ~dir op p (e, folder) leaf node =
   admit t ~dir op p leaf;
   match find t ~dir e leaf with
     | Some _ -> fail Unix.EEXIST op p
-    | None -> e := (t.profile.store leaf, node) :: !e
+    | None ->
+        e := (t.profile.store leaf, node) :: !e;
+        changed folder
 
 (* By name: a hard link is a second entry of the same node. *)
-let without e stored = e := List.filter (fun (s, _) -> s <> stored) !e
+let without (e, folder) stored =
+  e := List.filter (fun (s, _) -> s <> stored) !e;
+  changed folder
+
 let is_empty n = match n.content with Dir e -> !e = [] | File _ -> false
 
 (* A case-only rename reaches its own entry: only the spelling changes. *)
 let rename t ~at ~noreplace a b =
-  let ea, dira, la = parent t ~at "rename" a in
-  let eb, dirb, lb = parent t ~at "rename" b in
+  let ea, dira, la, fa = parent t ~at "rename" a in
+  let eb, dirb, lb, fb = parent t ~at "rename" b in
   let stored, node =
     match find t ~dir:dira ea la with
       | Some x -> x
@@ -115,8 +122,9 @@ let rename t ~at ~noreplace a b =
   in
   admit t ~dir:dirb "rename" b lb;
   let move () =
-    without ea stored;
-    eb := (t.profile.store lb, node) :: !eb
+    without (ea, fa) stored;
+    eb := (t.profile.store lb, node) :: !eb;
+    changed fb
   in
   match find t ~dir:dirb eb lb with
     | None -> move ()
@@ -125,10 +133,10 @@ let rename t ~at ~noreplace a b =
     | Some (_, target) -> (
         match (node.content, target.content) with
           | File _, File _ ->
-              without eb (fst (Option.get (find t ~dir:dirb eb lb)));
+              without (eb, fb) (fst (Option.get (find t ~dir:dirb eb lb)));
               move ()
           | Dir _, Dir _ when is_empty target ->
-              without eb (fst (Option.get (find t ~dir:dirb eb lb)));
+              without (eb, fb) (fst (Option.get (find t ~dir:dirb eb lb)));
               move ()
           | Dir _, Dir _ -> fail Unix.ENOTEMPTY "rename" b
           | File _, Dir _ -> fail Unix.EISDIR "rename" b
@@ -152,8 +160,8 @@ let backend t ~at : Fs.backend =
     create =
       (fun p data ->
         locked (fun () ->
-            let e, dir, leaf = parent t ~at "open" p in
-            insert t ~dir "open" p e leaf (mk (File data))));
+            let e, dir, leaf, folder = parent t ~at "open" p in
+            insert t ~dir "open" p (e, folder) leaf (mk (File data))));
     rename =
       (fun a b ->
         !before_rename b;
@@ -170,30 +178,31 @@ let backend t ~at : Fs.backend =
             (match node.content with
               | Dir _ -> fail Unix.EPERM "link" a
               | File _ -> ());
-            let e, dir, leaf = parent t ~at "link" b in
-            insert t ~dir "link" b e leaf node));
+            let e, dir, leaf, folder = parent t ~at "link" b in
+            insert t ~dir "link" b (e, folder) leaf node));
     unlink =
       (fun p ->
         locked (fun () ->
-            let e, dir, leaf = parent t ~at "unlink" p in
+            let e, dir, leaf, folder = parent t ~at "unlink" p in
             match find t ~dir e leaf with
-              | Some (stored, { content = File _; _ }) -> without e stored
+              | Some (stored, { content = File _; _ }) ->
+                  without (e, folder) stored
               | Some _ -> fail Unix.EPERM "unlink" p
               | None -> fail Unix.ENOENT "unlink" p));
     mkdir =
       (fun p _ ->
         locked (fun () ->
             if components ~at p = [] then fail Unix.EEXIST "mkdir" p;
-            let e, dir, leaf = parent t ~at "mkdir" p in
-            insert t ~dir "mkdir" p e leaf (mk (Dir (ref [])))));
+            let e, dir, leaf, folder = parent t ~at "mkdir" p in
+            insert t ~dir "mkdir" p (e, folder) leaf (mk (Dir (ref [])))));
     rmdir =
       (fun p ->
         locked (fun () ->
-            let e, dir, leaf = parent t ~at "rmdir" p in
+            let e, dir, leaf, folder = parent t ~at "rmdir" p in
             match find t ~dir e leaf with
               | Some (stored, { content = Dir d; _ }) ->
                   if !d <> [] then fail Unix.ENOTEMPTY "rmdir" p;
-                  without e stored
+                  without (e, folder) stored
               | Some _ -> fail Unix.ENOTDIR "rmdir" p
               | None -> fail Unix.ENOENT "rmdir" p));
     readdir =
