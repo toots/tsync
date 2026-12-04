@@ -487,6 +487,30 @@ CAMLprim value tsync_unlink(value path) {
   CAMLreturn(Val_unit);
 }
 
+#ifndef STATUS_DELETE_PENDING
+#define STATUS_DELETE_PENDING ((NTSTATUS)0xC0000056L)
+#endif
+NTSTATUS NTAPI RtlGetLastNtStatus(void);
+
+/* Win32 reports a pending delete as access denied; only the NT status, read
+   before any other call replaces it, tells it from a refusal. */
+CAMLprim value tsync_gone_or_going(value path) {
+  CAMLparam1(path);
+  wchar_t *p = wide_path(path);
+  caml_release_runtime_system();
+  HANDLE h = CreateFileW(p, FILE_READ_ATTRIBUTES,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                         NULL);
+  NTSTATUS status = h == INVALID_HANDLE_VALUE ? RtlGetLastNtStatus() : 0;
+  DWORD err = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+  if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+  caml_acquire_runtime_system();
+  caml_stat_free(p);
+  CAMLreturn(Val_bool(status == STATUS_DELETE_PENDING || err == ERROR_FILE_NOT_FOUND ||
+                      err == ERROR_PATH_NOT_FOUND));
+}
+
 CAMLprim value tsync_rename_noreplace(value src, value dst) {
   CAMLparam2(src, dst);
   wchar_t *s = wide_path(src), *d = wide_path(dst);
@@ -888,6 +912,8 @@ CAMLprim value tsync_unlink(value path) {
   if (r < 0) { errno = e; uerror("unlink", path); }
   CAMLreturn(Val_unit);
 }
+
+CAMLprim value tsync_gone_or_going(value path) { return Val_false; }
 
 CAMLprim value tsync_session_event(value unit) {
   CAMLparam1(unit);

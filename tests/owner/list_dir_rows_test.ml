@@ -6,10 +6,11 @@ open Tsync_owner
 open Tsync_protocol
 
 let p fmt = Printf.printf (fmt ^^ "\n%!")
-let root = Filename.temp_dir "tsync-list-dir-rows" ""
+let root = Printf.sprintf "/tmp/tsync-list-dir-rows-%d" (Unix.getpid ())
 let home = Filename.concat root "home"
 
 let () =
+  Fs.rm_rf root;
   List.iter
     (fun d -> Fs.mkdir_p ~perm:0o700 (Filename.concat root d))
     ["home"; "data"; "cache"];
