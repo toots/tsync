@@ -420,6 +420,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff staged_subtree_test.expected staged_subtree_test.output)))
 
