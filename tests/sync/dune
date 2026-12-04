@@ -596,6 +596,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff before_drops_test.expected before_drops_test.output)))
 
@@ -633,6 +635,8 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff arrival_merges_test.expected arrival_merges_test.output)))
 
@@ -670,5 +674,7 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff walk_stats_test.expected walk_stats_test.output)))

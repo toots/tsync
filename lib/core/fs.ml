@@ -23,6 +23,7 @@ external peer_same_user : Unix.file_descr -> bool = "tsync_peer_same_user"
 external raise_nofile : int -> int = "tsync_raise_nofile"
 external unix_rename : string -> string -> unit = "tsync_rename"
 external unix_unlink : string -> unit = "tsync_unlink"
+external gone_or_going : string -> bool = "tsync_gone_or_going"
 external is_private : string -> bool = "tsync_is_private"
 external owned_by_this_user : string -> bool = "tsync_owned_by_this_user"
 external end_with_this_process : int -> unit = "tsync_end_with_this_process"
@@ -60,10 +61,15 @@ let sys ?(op = "") f =
 
 let absent_errno = function Unix.ENOENT | Unix.ENOTDIR -> true | _ -> false
 
+(* Windows answers access denied for a path whose unlink is in flight, until
+   that unlink's handle closes. *)
 let opt f =
   match eintr f with
     | v -> Some v
     | exception Unix.Unix_error (e, _, _) when absent_errno e -> None
+    | exception Unix.Unix_error (Unix.EACCES, _, arg)
+      when Sys.win32 && gone_or_going arg ->
+        None
     | exception Unix.Unix_error (e, fn, arg) ->
         raise (Fail.E (Fail.of_unix e fn arg))
 
