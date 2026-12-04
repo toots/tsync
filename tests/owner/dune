@@ -537,6 +537,7 @@
  (name list_dir_rows_test)
  (modules list_dir_rows_test)
  (libraries
+  yojson
   tsync_core
   tsync_config
   tsync_catalog

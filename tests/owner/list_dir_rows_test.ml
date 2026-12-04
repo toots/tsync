@@ -17,13 +17,15 @@ let () =
   Unix.putenv "XDG_DATA_HOME" (Filename.concat root "data");
   Unix.putenv "XDG_CACHE_HOME" (Filename.concat root "cache")
 
+let json_path p = Yojson.Safe.to_string (`String p)
+
 let config =
   Tsync_config.Config.of_string
     (Printf.sprintf
        {|{"name":"test","domains":[
   {"name":"docs","symlinks":"keep","versioning":true,"extensions":[],"frontends":["http-proxy"],
-   "backends":[{"type":"local","name":"main","role":"main","path":"%s/store"}]}]}|}
-       root)
+   "backends":[{"type":"local","name":"main","role":"main","path":%s}]}]}|}
+       (json_path (Filename.concat root "store")))
 
 let folder_ids = ref 0
 let resolutions = ref 0
