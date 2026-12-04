@@ -80,7 +80,14 @@ let with_run_lock t d f =
           (Fs.openfile ~perm:0o644 p [O_RDWR; O_CREAT])
           (fun fd ->
             match Fs.eintr (fun () -> Unix.lockf fd Unix.F_TLOCK 0) with
-              | () -> Ok (f ())
+              | () ->
+                  (* Windows releases a lock left at close some time later,
+                     so a run that follows at once would find it busy. *)
+                  Fun.protect
+                    ~finally:(fun () ->
+                      try Unix.lockf fd Unix.F_ULOCK 0
+                      with Unix.Unix_error _ -> ())
+                    (fun () -> Ok (f ()))
               | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EACCES), _, _) ->
                   Error `Busy
               | exception Unix.Unix_error (e, fn, a) ->
