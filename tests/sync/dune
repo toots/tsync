@@ -678,3 +678,20 @@
   (<> %{os_type} Win32))
  (action
   (diff walk_stats_test.expected walk_stats_test.output)))
+
+(executable
+ (name applied_page_mem_test)
+ (modules applied_page_mem_test)
+ (libraries tsync_core tsync_sync yojson unix))
+
+(rule
+ (with-stdout-to
+  applied_page_mem_test.output
+  (progn
+   (run ./applied_page_mem_test.exe head)
+   (run ./applied_page_mem_test.exe page))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff applied_page_mem_test.expected applied_page_mem_test.output)))

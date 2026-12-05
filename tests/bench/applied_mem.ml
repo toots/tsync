@@ -62,7 +62,7 @@ let page root n k =
   peak_of "head" (fun () -> Applied.load a);
   match
     peak_of (Printf.sprintf "page of %d" k) (fun () ->
-        Applied.since a (Some (key (n - k))) 512)
+        Applied.since a (Some (key (n - k))) k)
   with
     | `Page p ->
         Printf.printf "  %d entries, more %b\n" (List.length p.entries) p.more

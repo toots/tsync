@@ -249,6 +249,29 @@ let read_file_opt p =
           | None -> None
           | Some fd -> Some (with_fd fd read_fd_all))
 
+(* A line longer than the chunk is assembled in [line]. *)
+let fold_fd_lines fd f acc =
+  let size = Int64.to_int (sys (fun () -> Unix.LargeFile.fstat fd)).st_size in
+  let len = if size = 0 then 1024 else Int.min 65536 (size + 1) in
+  let chunk = Bytes.create len and line = Buffer.create 256 in
+  let rec cut acc off stop =
+    match Bytes.index_from_opt chunk off '\n' with
+      | Some i when i < stop ->
+          Buffer.add_subbytes line chunk off (i - off);
+          let l = Buffer.contents line in
+          Buffer.clear line;
+          cut (f acc l) (i + 1) stop
+      | _ ->
+          Buffer.add_subbytes line chunk off (stop - off);
+          acc
+  in
+  let rec go acc =
+    match sys (fun () -> Unix.read fd chunk 0 len) with
+      | 0 -> f acc (Buffer.contents line)
+      | n -> go (cut acc 0 n)
+  in
+  go acc
+
 let fold_lines_opt p f acc =
   match mounted p with
     | Some b ->
@@ -258,17 +281,7 @@ let fold_lines_opt p f acc =
     | None -> (
         match opt (fun () -> unix_openfile p [O_RDONLY] 0) with
           | None -> None
-          | Some fd ->
-              let ic = Unix.in_channel_of_descr fd in
-              let rec loop acc =
-                match In_channel.input_line ic with
-                  | None -> acc
-                  | Some l -> loop (f acc l)
-              in
-              Some
-                (Fun.protect
-                   ~finally:(fun () -> close_in_noerr ic)
-                   (fun () -> loop acc)))
+          | Some fd -> Some (with_fd fd (fun fd -> fold_fd_lines fd f acc)))
 
 let read_file p =
   match read_file_opt p with
