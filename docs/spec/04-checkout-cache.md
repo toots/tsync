@@ -65,7 +65,7 @@ requires rewriting a valid existing file into another form.
   manifests/<escaped dir>/.tsync-keep-<hex16>  keep marker of a file entry (§2.3)
   scratch/<escaped path>                       frontend scratch; wiped by `full_resync` ([07](07-daemon-cli.md))
   file-ids-complete                            file-id record: a backfill pass completed (§4.10)
-  file-ids-index                               file-id index snapshot, only between a clean stop and the next start (§2.3)
+  file-ids-index                               file-id index base file, only between a clean stop and the next start (§2.3)
   scratch/.tsync-walk                          kept walk of a whole-domain listing ([08 §2.5](08-frontends.md#25-cursors-and-anchors))
   chunks/<shard>/<group key>                   whole cache body
   chunks/<shard>/<group key>.partial           partial cache body
@@ -173,16 +173,27 @@ requires rewriting a valid existing file into another form.
   milliseconds until which the folder's view is answered whatever its age. Written atomically by a
   restore, on the folder of each file it pins and on every ancestor, and only ever raised. Absent
   or past means no hold.
-- **File-id index.** The owner resolves a file id to a path through an index in memory, kept with
-  every marker it writes, moves or removes. The markers are its truth: a lookup answers a path only
-  when that path's marker holds the id. A clean stop writes the index to `file-ids-index`, one
-  record per file: the 32-digit id, a space, the path, a NUL byte. The next start reads it and
-  removes it durably before any marker can change; it cannot be stale, because only an owner writes
-  markers, and a marker change after the snapshot is written removes it. Without the snapshot (a crash, a first start) the start builds the index from the
-  markers in the background, and marker changes made meanwhile are applied when it completes.
-  Building it reads every marker, which takes minutes on a large domain, so it never runs inside a
-  request: a request resolving a file id waits for the index before it takes the metadata
-  serialisation ([08 §2.2](08-frontends.md#22-item-references)), within its deadline.
+- **File-id index.** The owner resolves a file id to a path through an index, kept with every
+  marker it writes, moves or removes. The markers are its truth: a lookup answers a path only
+  when that path's marker holds the id, so an entry naming a wrong path is harmless and a missing
+  entry is not. The index is a base file and the changes since that file was written. The base
+  file holds the 8 bytes `TSFIDX1\n`, the entry count on 8 bytes, one 40-byte record per entry
+  sorted by id (the 32-digit id, then the offset and the length of its path in the file, 4 bytes
+  each), then the paths; integers are little-endian. A base file is never modified. It SHOULD be
+  read through a read-only mapping, so that its size is not charged to the process, and only the
+  changes are held in memory. Where a mapped file cannot be removed (Windows) the owner reads it
+  into memory instead. A clean stop writes a base file holding every entry to `file-ids-index`. The
+  next start maps it and removes it durably before any marker can change; it cannot lack an
+  entry, because only an owner writes markers, and a marker change after it is written removes
+  it. A file that is not a base file is removed and counts as absent. Without it (a crash, a first
+  start, a host that is never stopped) the start builds the index from the markers in the
+  background, and marker changes made meanwhile are applied when it completes. When a build
+  completes, and when the changes held in memory pass 4096 entries, the owner writes a base file
+  holding every entry, maps it and removes it, and holds no change. Moving or removing a folder
+  reads every entry and changes each one under it.
+  Building the index reads every marker, which takes minutes on a large domain, so it never runs
+  inside a request: a request resolving a file id waits for the index before it takes the
+  metadata serialisation ([08 §2.2](08-frontends.md#22-item-references)), within its deadline.
 - Mirror entries are replaced only by rename, never modified in place, so a reader SHOULD read
   them by mapping them read-only.
 - Mirror files are projections: they are written aside and linked into place without replacing an
@@ -770,7 +781,7 @@ brings the checkout to a consistent state:
    crash fell between a write and its close).
 8. Anchor the cache counts ([read-path-and-cache](algorithms/read-path-and-cache.md) §4.9); this
    MAY run lazily.
-9. Load the file-id index (§2.3) from its snapshot and remove the snapshot, else start building
+9. Map the file-id index's base file (§2.3) and remove it, else start building
    it in the background; then give a file-id marker to every mirror file entry without a valid one, durably. On a lazy
    tree this covers the entries present. A crash midway leaves entries without a marker, which the
    next start completes; no id was reported for them yet. Once a pass completes, the

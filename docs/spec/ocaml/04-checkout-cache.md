@@ -96,9 +96,11 @@ Companion to [../04-checkout-cache.md](../04-checkout-cache.md). Not normative. 
   generation under the key lock, uploads chunks without it, and under the lock again fails
   `Rt.Cancelled` if the generation moved or the job was cancelled; otherwise it writes the edit
   as `Uploaded`.
-- **The file-id index is a state machine**: `Unbuilt | Building | Ready | Saved`. Marker changes
-  made during a build are queued and applied when it completes; the first change after a snapshot
-  was saved removes the snapshot; a failed build returns to `Unbuilt` (A-11.19).
+- **The file-id index is a state machine**: `Unbuilt | Building | Ready | Saved`, the last two
+  holding a `Fid_index.t` (the mapped base file and a table of changes, `None` for an id that
+  went). Marker changes made during a build are queued and applied when it completes; the first
+  change after a base file was saved removes it; a failed build returns to `Unbuilt` (A-11.19).
+  A rewrite runs under the index's mutex, so a change made meanwhile waits for it.
 - **A bulk pass writes without a fsync each.** `Mirror` writes take `~durable:false`;
   `Cycle.run_arrival` then calls `Fs.syncfs` once on the mirror root, before the before-values,
   the position and the feed lines claim the result: a group commit

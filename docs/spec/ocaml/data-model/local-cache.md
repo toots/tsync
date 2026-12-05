@@ -13,7 +13,7 @@ formats and operations are mapped in [../04-checkout-cache.md](../04-checkout-ca
 | Owner, ownership lock (§2) | `Paths.ownership_lock`, a `flock` | `Owner.acquire`, `release`, `holder` (`lib/owner`) |
 | File entry, own and file-id markers (§3.1) | `<C>/manifests/<escaped path>`, `.tsync-own-<hex16>`, `.tsync-fid-<hex16>` | `Mirror` |
 | Folder entry, folder and name markers | a directory, `.tsync-dir`, `.tsync-name` | `Mirror`; marker JSON by `Folder` |
-| File-id index snapshot and record | `<C>/file-ids-index`, `<C>/file-ids-complete` | `Mirror.save_file_ids`, `load_file_ids`, `backfill_file_ids` |
+| File-id index base file and record | `<C>/file-ids-index`, `<C>/file-ids-complete` | `Fid_index`, `Mirror.save_file_ids`, `load_file_ids`, `backfill_file_ids` |
 | Pull marker, view hold (lazy tree) | `.tsync-pulled`, `.tsync-view-hold` in the folder | `Engine`: `pulled_at`, `view_hold`, `hold_views` |
 | Pass record (lazy tree) | `.tsync-pass` in the mirror's root | `Cycle`: `pull_pass`, `folder_position`, `pulled_at` |
 | Reverse entry, removed-id record (§3.2) | `<C>/folders/<id>`, `<C>/folders/by-path/<md5>` | `Mirror`: `key_of_id`, `lookup_id_removed`, `whereabouts`, `rebuild_index`, `sweep_removed_records` |

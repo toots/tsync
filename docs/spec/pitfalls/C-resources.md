@@ -223,6 +223,11 @@ Measured numbers from the material:
 - **Check** — Applied-log readers stream a line at a time and `since` stops after its page. `tests/bench/applied_mem` reports the peak of a page read at the end of a large log.
 - **Seen** — 2026-12, build 256 on a phone through a camera backup.
 
+### C-6.9 An index of every file held in the heap
+- **Pitfall** — The file-id index was a table in the heap, every path a string: about 170 bytes per file, 50 MiB for a 300k-file domain, held for the owner's lifetime. Loading it read the whole snapshot into a string and split it, another 53 MiB at every start, so a daemon idle on a large domain sat at 117 MiB of heap.
+- **Check** — The index is a sorted base file read through a mapping, plus the changes since in memory, rewritten past 4096 changes (04 §2.3). `tests/bench/fid_index_bench` at 300k entries: 56.9 MiB table against 0.001 MiB mapped, 0.4 µs a lookup.
+- **Seen** — 2026-12, the Files owner on jelly, measured with memtrace.
+
 ## 7. Disk, descriptors and blocking calls
 
 ### C-7.1 Blocking syscalls on scheduler workers
