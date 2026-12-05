@@ -1,0 +1,3 @@
+8 MiB outside the heap is left alone: true
+a burst's bodies are freed: true
+an idle process is not collected again: true
