@@ -203,6 +203,16 @@ Measured numbers from the material:
 - **Check** — Memory tests report private, anonymous, file-backed and OCaml heap separately and compare retained figures, not peaks. Rebuild memory is benched against a real store. On small hosts, check slab as well as RSS.
 - **Seen** — 63cc235b, 1d5f6f33, c2a52b63; rewrite.
 
+### C-6.5 A 64 KiB read buffer for every small record
+- **Pitfall** — Reading a whole file allocated a 64 KiB chunk and a 4 KiB buffer per call. The mirror reads a manifest, marker or reverse entry, each under a kilobyte, for every key it merges, and each chunk is above OCaml 5's large-block size, so a malloc of its own until a sweep frees it. A lazy client's first pull of a 2,000-file folder peaked 14 MiB above its start, past the iOS extension's 20 MB limit.
+- **Check** — A whole-file read sizes its buffer from the file's length. The bench of a pull (`tests/bench/pull_mem`) reports anonymous memory and the OCaml heap at the peak; anonymous far above the heap is large blocks or C buffers, and `Gc.Memprof` with `alloc_major` names the site.
+- **Seen** — 2026-12, the iOS extension killed through a camera backup.
+
+### C-6.6 A memory sampler that shares the scheduler with the work
+- **Pitfall** — A peak sampler run as a fiber on a single worker ran only when the measured work yielded, and reported a 2,000-file pull at +3.5 MiB when it peaked at +14.
+- **Check** — A peak is sampled from a domain or thread of its own, and once more after the work returns.
+- **Seen** — 2026-12, the paged pull by state judged on that figure and reverted.
+
 ## 7. Disk, descriptors and blocking calls
 
 ### C-7.1 Blocking syscalls on scheduler workers

@@ -42,3 +42,8 @@
  (name mirror_lookups)
  (modules mirror_lookups)
  (libraries tsync_core tsync_checkout unix))
+
+(executable
+ (name pull_mem)
+ (modules pull_mem)
+ (libraries tsync_core tsync_store tsync_checkout tsync_sync unix))

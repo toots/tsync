@@ -488,3 +488,18 @@
   (<> %{os_type} Win32))
  (action
   (diff mirror_spelling_test.expected mirror_spelling_test.output)))
+
+(executable
+ (name read_fd_all_test)
+ (modules read_fd_all_test)
+ (libraries tsync_core unix))
+
+(rule
+ (with-stdout-to
+  read_fd_all_test.output
+  (run ./read_fd_all_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff read_fd_all_test.expected read_fd_all_test.output)))

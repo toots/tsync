@@ -224,10 +224,16 @@ let or_close fd f =
         close fd;
         raise e
 
+(* Most reads are records under a kilobyte, and a block above 256 words is a
+   malloc of its own until the GC sweeps it.
+
+   A length of 0 may be a pipe or a /proc file. *)
 let read_fd_all fd =
-  let buf = Buffer.create 4096 and chunk = Bytes.create 65536 in
+  let size = Int64.to_int (sys (fun () -> Unix.LargeFile.fstat fd)).st_size in
+  let len = if size = 0 then 1024 else Int.min 65536 (size + 1) in
+  let buf = Buffer.create len and chunk = Bytes.create len in
   let rec go () =
-    let n = sys (fun () -> Unix.read fd chunk 0 65536) in
+    let n = sys (fun () -> Unix.read fd chunk 0 len) in
     if n > 0 then (
       Buffer.add_subbytes buf chunk 0 n;
       go ())
