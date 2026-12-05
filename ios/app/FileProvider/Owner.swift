@@ -35,9 +35,14 @@ struct Owner {
         try boot()
         // ios.md §5.1: what the pass brings is announced by its notices.
         if action == "changes_since" {
-            let started = Date()
-            let reply = Core.text("request", domain: domain, #"{"action":"refresh"}"#)
-            Footprint.record(logLabel("refresh", [:], since: started) + passSummary(reply))
+            if Notices.refreshesBeforeChanges(domain) {
+                let started = Date()
+                let reply = Core.text("request", domain: domain, #"{"action":"refresh"}"#)
+                if refreshCounts(reply) { Notices.refreshed(domain) }
+                Footprint.record(logLabel("refresh", [:], since: started) + passSummary(reply))
+            } else {
+                Footprint.append("\(domain) refresh reused")
+            }
         }
         var request = fields
         request["action"] = action
@@ -58,7 +63,19 @@ struct Owner {
         let failed = reply["ok"] as? Bool == false
         Footprint.record(
             failed ? "\(label) failed: \(reply["code"] ?? "?") \(reply["error"] ?? "")" : label + rows(reply))
+        if action == "changes_since", reply["more"] as? Bool == true { Notices.continues(domain) }
         return reply
+    }
+
+    /// ios.md §5.1: one answered while its pass goes on counts, or a backup's
+    /// slow passes would bring a refresh with every write.
+    private func refreshCounts(_ reply: String?) -> Bool {
+        guard
+            let reply, let object = try? JSONSerialization.jsonObject(with: Data(reply.utf8)),
+            let answer = object as? [String: Any], answer["ok"] as? Bool != false
+        else { return false }
+        let end = (answer["pass"] as? [String: Any])?["end"] as? String
+        return end != "failed" && end != "stopped"
     }
 
     /// ios.md §7: the domain, the action, the item it names and how long it took.
