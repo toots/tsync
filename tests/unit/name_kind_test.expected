@@ -3,7 +3,7 @@ ext4-casefold          unknown
 apfs                   preserving
 apfs-cs                preserving
 hfs+                   unknown
-ntfs                   unknown
+ntfs                   preserving
 no-rename-excl         unknown
 vowels-ignored         unknown
 40-bytes               unknown

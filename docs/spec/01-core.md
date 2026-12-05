@@ -267,8 +267,8 @@ is at most `NAME_MAX_LOCAL` bytes, does not have the sentinel (§2.6), and conta
     | Kind | Filesystems | An entry reached by a component holds it iff |
     |---|---|---|
     | exact | ext2, ext3, ext4, XFS, Btrfs, F2FS, tmpfs | always: these conflate no two names |
-    | preserving | APFS, both variants | its stored spelling (the name the filesystem returns for the entry itself) equals the component; otherwise its record decides, as above |
-    | unknown | any other: HFS+ (stores NFD), FAT, exFAT, NTFS, ZFS, a network filesystem | its record decides, as above |
+    | preserving | APFS, both variants; NTFS | its stored spelling (the name the filesystem returns for the entry itself) equals the component; otherwise its record decides, as above |
+    | unknown | any other: HFS+ (stores NFD), FAT, exFAT, ReFS, ZFS, a network filesystem | its record decides, as above |
 
     - The kind is decided once per tree, before its first lookup, from the filesystem's type,
       then confirmed by a probe in a temporary directory (§2.9) of the tree itself, which can sit
@@ -591,7 +591,7 @@ the live one.)
   none where the platform cannot tell; a test filesystem reports its profile's (09 §5.7).
 - **Stored spelling** gives the name a filesystem stores for an entry, which a preserving one
   can spell otherwise than the path that reached it (§2.8): `getattrlist` with `ATTR_CMN_NAME`
-  on Apple systems, none elsewhere. It costs one system call, about an `lstat`.
+  on Apple systems, `FindFirstFileW` on Windows, none elsewhere. It costs one system call, about an `lstat`.
 
 ### 6.5 Scheduling
 

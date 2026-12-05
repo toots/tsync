@@ -666,10 +666,46 @@ CAMLprim value tsync_is_network_fs(value path) {
 
 CAMLprim value tsync_is_macos(value unit) { return Val_false; }
 
-/* ponytail: NTFS is an unknown kind (01 §2.8) until its stored spelling is
-   read here, through FindFirstFileW. */
-CAMLprim value tsync_fs_type(value path) { return Val_none; }
-CAMLprim value tsync_stored_name(value path) { return Val_none; }
+static value some_utf8(const wchar_t *w) {
+  CAMLparam0();
+  CAMLlocal1(s);
+  int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+  s = caml_alloc_string(n > 0 ? n - 1 : 0);
+  if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, (char *)Bytes_val(s), n, NULL, NULL);
+  CAMLreturn(caml_alloc_some(s));
+}
+
+/* The type in lower case, as 01 §2.8 names it: "ntfs", "refs", "exfat". */
+CAMLprim value tsync_fs_type(value path) {
+  CAMLparam1(path);
+  wchar_t *p = wide_path(path);
+  wchar_t root[MAX_PATH + 1], type[MAX_PATH + 1];
+  BOOL ok = GetVolumePathNameW(p, root, MAX_PATH + 1) &&
+            GetVolumeInformationW(root, NULL, 0, NULL, NULL, NULL, type, MAX_PATH + 1);
+  DWORD err = ok ? 0 : GetLastError();
+  caml_stat_free(p);
+  if (!ok) win_fail(err, "statfs", path);
+  for (wchar_t *c = type; *c; c++)
+    if (*c >= L'A' && *c <= L'Z') *c += L'a' - L'A';
+  CAMLreturn(some_utf8(type));
+}
+
+/* 01 §2.8: the spelling NTFS stores for the entry at [path], which a
+   case-insensitive lookup or a short 8.3 name reaches under another. */
+CAMLprim value tsync_stored_name(value path) {
+  CAMLparam1(path);
+  WIN32_FIND_DATAW d;
+  wchar_t *p = wide_path(path);
+  caml_release_runtime_system();
+  HANDLE h = FindFirstFileExW(p, FindExInfoBasic, &d, FindExSearchNameMatch, NULL, 0);
+  DWORD err = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+  if (h != INVALID_HANDLE_VALUE) FindClose(h);
+  caml_acquire_runtime_system();
+  caml_stat_free(p);
+  if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) CAMLreturn(Val_none);
+  if (err) win_fail(err, "FindFirstFileW", path);
+  CAMLreturn(some_utf8(d.cFileName));
+}
 
 CAMLprim value tsync_memory_split(value unit) {
   CAMLparam1(unit);

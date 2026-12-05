@@ -17,7 +17,7 @@ let of_string = function
 
 let of_type = function
   | "ext4" | "xfs" | "btrfs" | "f2fs" | "tmpfs" -> Exact
-  | "apfs" -> Preserving
+  | "apfs" | "ntfs" -> Preserving
   | _ -> Unknown
 
 let nfc = "A\xc3\xa9"
