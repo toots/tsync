@@ -130,7 +130,11 @@ logs `core started` when its process starts it, so the log shows when the system
 extension.
 
 The cleartext rule of android §4.1 applies. Each callback runs on a new thread, which ends when the
-callback completes ([android.md §4.3](android.md#43-threads)).
+callback completes ([android.md §4.3](android.md#43-threads)). At most two writes are in the core at
+once: a write stays there until its upload is done, holding a thread of the runtime (about 200 KiB,
+[memory.md §M.5](../ocaml/memory.md#m5-a-memory-capped-host)) and polling the metadata lock, and the
+system hands over a camera backup's creations by the dozen. A write beyond the two waits on its own
+thread before entering the core, and a cancellation ends that wait.
 
 ### 4.1 The keystore
 
@@ -332,6 +336,7 @@ addition:
 - A build missing any identifier of §3.1 fails before compiling, naming each one missing.
 - A thousand callbacks, each on a new thread, leave the extension's footprint where one thread's
   would.
+- On a device, fifty photos created at once leave the extension below its memory limit.
 - The self-test passes with the extension below its memory limit on a device.
 - On a device, a camera backup of 1,000 photos with the app in the background shows in the
   footprint log at most one `refresh` per `notice_refresh_reuse` between `refresh reused` lines,

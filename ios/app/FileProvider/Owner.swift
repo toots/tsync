@@ -110,9 +110,22 @@ struct Owner {
     func bulk(
         _ action: String, _ fields: [String: Any], cancellation: Cancellation
     ) throws -> [String: Any] {
+        guard action == "write" else { return try call(action, fields, cancellation: cancellation) }
         var fields = fields
-        if action == "write" { fields["await"] = true }
+        fields["await"] = true
+        try Self.enterWrite(cancellation)
+        defer { Self.writes.signal() }
         return try call(action, fields, cancellation: cancellation)
+    }
+
+    /// ios.md §4: a write holds a runtime thread in the core until its upload
+    /// is done, so only two enter at once.
+    private static let writes = DispatchSemaphore(value: 2)
+
+    private static func enterWrite(_ cancellation: Cancellation) throws {
+        while writes.wait(timeout: .now() + .milliseconds(500)) == .timedOut {
+            if cancellation.isCancelled { throw OwnerFailure.cancelled }
+        }
     }
 
     /// Idempotent per domain in the core; a failure answers `internal`. The
