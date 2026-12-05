@@ -39,8 +39,10 @@ let id x = x
 let plain ~dir:_ x = x
 
 let profile ?(slot = plain) ?(store = id) ?(list = id)
-    ?(refuse = fun ~dir:_ _ -> None) ?(rename_excl = true) name =
-  { name; slot; store; refuse; list; rename_excl }
+    ?(refuse = fun ~dir:_ _ -> None) ?(rename_excl = true) ?fs_type
+    ?(keeps_spelling = false) name =
+  let fs_type = Option.value fs_type ~default:name in
+  { name; slot; store; refuse; list; rename_excl; fs_type; keeps_spelling }
 
 let ext4 = profile "ext4" ~refuse:(fun ~dir:_ n -> bytes_over 255 n)
 
@@ -61,10 +63,14 @@ let apfs_refuse ~dir:_ n =
   if not (utf8 n) then Some eilseq else bytes_over 255 n
 
 let apfs =
-  profile "apfs" ~slot:(fun ~dir:_ n -> casefold (nfd n)) ~refuse:apfs_refuse
+  profile "apfs" ~fs_type:"apfs" ~keeps_spelling:true
+    ~slot:(fun ~dir:_ n -> casefold (nfd n))
+    ~refuse:apfs_refuse
 
 let apfs_cs =
-  profile "apfs-cs" ~slot:(fun ~dir:_ n -> nfd n) ~refuse:apfs_refuse
+  profile "apfs-cs" ~fs_type:"apfs" ~keeps_spelling:true
+    ~slot:(fun ~dir:_ n -> nfd n)
+    ~refuse:apfs_refuse
 
 let hfs =
   profile "hfs+"

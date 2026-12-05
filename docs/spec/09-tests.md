@@ -223,7 +223,9 @@ kills at a chosen step, and keeps the volatile overlay of §7.3.
 A harness can also put a test filesystem under a directory: one held in memory, whose rules for names
 (which names are one, what it stores, lists and refuses) are a profile of the test's choosing. Profiles
 SHOULD cover the filesystems tsync runs on and synthetic ones that push each rule further, and a test
-SHOULD check the profile of the disk it runs on against that disk.
+SHOULD check the profile of the disk it runs on against that disk. A profile also names its filesystem
+type, answers the stored spelling of an entry, and says whether a replacing rename keeps the spelling
+of the entry it replaces, so the kinds of 01 §2.8 are decided on it as on a real disk.
 
 ### 5.8 Processes
 

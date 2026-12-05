@@ -1,0 +1,22 @@
+ext4                   exact
+ext4-casefold          unknown
+apfs                   preserving
+apfs-cs                preserving
+hfs+                   unknown
+ntfs                   unknown
+no-rename-excl         unknown
+vowels-ignored         unknown
+40-bytes               unknown
+one-slot               unknown
+utf8-strict            unknown
+ascii-only             unknown
+latin1                 unknown
+40-utf16-units         unknown
+lossy-utf8             unknown
+best-fit               unknown
+colon-remap            unknown
+lists-latin1           unknown
+apfs that stores NFD   unknown
+ext4 that folds case   unknown
+ext4 that folds NFD    unknown
+the disk of this test has its platform's kind: true
