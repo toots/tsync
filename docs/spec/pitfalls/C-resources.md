@@ -213,6 +213,11 @@ Measured numbers from the material:
 - **Check** — A peak is sampled from a domain or thread of its own, and once more after the work returns.
 - **Seen** — 2026-12, the paged pull by state judged on that figure and reverted.
 
+### C-6.7 Garbage waits for a collection an idle process never runs
+- **Pitfall** — OCaml's major collector advances only as the program allocates. A store server idle after a burst of 8 MiB puts kept 76 MiB outside a 5.5 MiB heap for hours: bodies no longer referenced, whose finalisers no collection ran, so the trim that followed every minute had nothing to return. The heap's free-space count is as old, so a compaction decided on it never comes either.
+- **Check** — Housekeeping runs a full major collection when the heap or the anonymous memory outside it grew by 16 MiB since the last one it ran (`Usage.collect_if_grown`), then decides compaction and trims. `tests/bench/server_mem` holds 65 to 72 MiB after 24 puts and 26 to 28 after one housekeeping.
+- **Seen** — 2026-12, jelly's store server beside a phone's camera backup.
+
 ## 7. Disk, descriptors and blocking calls
 
 ### C-7.1 Blocking syscalls on scheduler workers

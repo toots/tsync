@@ -120,6 +120,12 @@ collections and little retained heap is a garbage storm, not a leak.
   folders; a long-lived owner pays for each large job until something compacts. Measured on an
   owner importing 20,000 small files (22 MiB before): 125 and 361 MiB resident after the job in two
   runs without the release, 85 and 81 MiB with it.
+- **An idle process collects nothing.** The major collector advances with allocation, so what a
+  burst leaves unreferenced stays, bodies outside the heap included, and `free_words` is as old
+  as the last collection. Housekeeping (`Usage.release_if_fragmented`) first runs a full major
+  collection when the heap or the anonymous memory outside it grew by 16 MiB since the last one
+  it ran. A store server after 24 puts of 8 MiB: 65 to 72 MiB private before its housekeeping,
+  26 to 28 after (`tests/bench/server_mem`, which holds 8 MiB of its own).
 - Peaks vary by about 100 MiB between identical runs with scheduling; compare retained figures.
 
 ## M.5 A memory-capped host

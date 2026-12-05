@@ -503,3 +503,18 @@
  (alias runtest)
  (action
   (diff read_fd_all_test.expected read_fd_all_test.output)))
+
+(executable
+ (name collect_if_grown_test)
+ (modules collect_if_grown_test)
+ (libraries tsync_core unix))
+
+(rule
+ (with-stdout-to
+  collect_if_grown_test.output
+  (run ./collect_if_grown_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff collect_if_grown_test.expected collect_if_grown_test.output)))

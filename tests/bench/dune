@@ -47,3 +47,14 @@
  (name pull_mem)
  (modules pull_mem)
  (libraries tsync_core tsync_store tsync_checkout tsync_sync unix))
+
+(executable
+ (name server_mem)
+ (modules server_mem)
+ (libraries
+  tsync_core
+  tsync_store
+  tsync_http
+  tsync_http_proxy_client
+  tsync_http_proxy
+  unix))

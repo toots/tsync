@@ -45,7 +45,23 @@ let release () =
   trim ();
   Atomic.set compacted_heap (bytes (Gc.quick_stat ()).heap_words)
 
+(* The heap and the memory outside it as the last {!collect_if_grown} left
+   them. *)
+let collected = Atomic.make (0, 0)
+
+let held () =
+  let u = sample () in
+  (u.heap, max 0 (Option.value ~default:u.private_ u.anonymous - u.heap))
+
+let collect_if_grown ?(growth = 16 * 1024 * 1024) () =
+  let heap, outside = held () and heap0, outside0 = Atomic.get collected in
+  if heap > heap0 + growth || outside > outside0 + growth then (
+    Gc.full_major ();
+    Atomic.set collected (held ()))
+  else Atomic.set collected (min heap heap0, min outside outside0)
+
 let release_if_fragmented ?(free = 16 * 1024 * 1024) () =
+  collect_if_grown ();
   let before = Gc.quick_stat () in
   if bytes before.free_words > free then (
     release ();

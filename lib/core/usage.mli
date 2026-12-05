@@ -33,13 +33,19 @@ val trim : unit -> unit
     domain while it compacts. *)
 val release : unit -> unit
 
-(** {!release} when more than [free] bytes (default 16 MiB) of the major heap
-    are free, as the last collection counted them, logging the heap before and
-    after; else {!trim}. For work that never ends, such as a daemon's background
-    copies. A collection gives back the pools it empties; the free space of
-    pools still holding a live block, such as a burst's scattered survivors,
-    only a compaction does, and a heap growing with live data has none to give.
-*)
+(** A full major collection when the heap, or the anonymous memory outside it,
+    grew by [growth] (default 16 MiB) since the last one made here. An idle
+    process runs no collection of its own, so a burst's garbage, and the bodies
+    it holds outside the heap, would stay until the next burst. *)
+val collect_if_grown : ?growth:int -> unit -> unit
+
+(** {!collect_if_grown}, then {!release} when more than [free] bytes (default 16
+    MiB) of the major heap are free, as the last collection counted them,
+    logging the heap before and after; else {!trim}. For work that never ends,
+    such as a daemon's background copies. A collection gives back the pools it
+    empties; the free space of pools still holding a live block, such as a
+    burst's scattered survivors, only a compaction does, and a heap growing with
+    live data has none to give. *)
 val release_if_fragmented : ?free:int -> unit -> unit
 
 (** The growth {!compact_if_grown} allows: 64 MiB unless the host set it
