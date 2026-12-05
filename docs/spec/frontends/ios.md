@@ -188,14 +188,16 @@ whole change feed of [file-provider.md](file-provider.md) §6.5, over the feed a
   those changes are already in the local log, and a refresh after each of a backup's writes keeps a
   pass running beside every change read, which together pass the memory limit. A refresh counts
   unless its request failed or its pass ended `failed` or `stopped`; one answered while its pass
-  goes on counts. A `recovered` notice always brings a refresh. The system coalesces signals, so a
+  goes on counts. A `recovered` notice brings a refresh unless writes hold it. The system coalesces signals, so a
   signal from the app or a push may be folded into a read that skips: each skip has the extension
-  signal the domain once more when the window ends, and that read refreshes. A change read also
-  skips the refresh while a write in that domain is in flight, waiting for its turn included (§4):
-  the pass queues behind the uploads on the metadata lock, reaches `refresh_patience`, and with
-  the writes it passes the memory limit, so a camera backup's extension was killed every 20 s,
-  each kill cancelling the writes. The last write to end signals the domain, and that read
-  refreshes.
+  signal the domain once more when the window ends, and that read refreshes. Writes hold the
+  refresh: a change read skips it while a write in that domain is in flight, waiting for its turn
+  included (§4), and for `write_quiet` after the last one ended, unless the hold has lasted
+  `write_hold_limit` since the last refresh. The pass queued behind the uploads on the metadata lock,
+  reached `refresh_patience`, and with the writes passed the memory limit, so a camera backup's
+  extension was killed every 20 s, each kill cancelling the writes. `write_quiet` after a write
+  ends with none in flight or ended since, the extension signals the domain, and that read
+  refreshes: between a backup's bursts, not inside one.
 - **Signals**: the extension signals the working set of a domain after each `changed` and
   `recovered` notice naming it, read from the bridge's notices
   ([android.md §4.2](android.md#42-notices)), and once at each domain boot. The app signals every
@@ -209,6 +211,8 @@ the domain's server signals (§5.3), else the app's background runs do (§5.2).
 | Parameter | Recommended | Constraint |
 |---|---|---|
 | `notice_refresh_reuse` | 60 s | above `refresh_patience`, so a stream of notices refreshes about once a minute |
+| `write_quiet` | 5 s | longer than the system's gap between creations of one burst |
+| `write_hold_limit` | 600 s | how long a backup may keep other devices' changes out |
 
 ### 5.2 In the background
 
@@ -308,7 +312,8 @@ of a listing (`items`) or of a change read (`ops`) with `more` when more follow,
 ([android.md §3.2](android.md#32-freshness-without-a-background-cycle)). Between requests, a thread samples
 the footprint every 250 ms; from 16 MiB up it appends a `high:` line naming the requests running
 (domain, action, `ref`), with the footprint and peak, each time the footprint has grown by half a
-MiB or the requests changed since its last line. It also appends a line for each push, each notice it signals a working set for,
+MiB since its last line, or the requests changed and its last line is 2 s old. A change read that
+skips its refresh logs `refresh reused` or `refresh held by writes`. It also appends a line for each push, each notice it signals a working set for,
 and the signal's error when the system refuses it. At 1 MiB the log is renamed to `footprint.old.log`, replacing the previous one,
 and a new log begins. The app shows the log.
 
@@ -344,8 +349,9 @@ addition:
 - A thousand callbacks, each on a new thread, leave the extension's footprint where one thread's
   would.
 - On a device, fifty photos created at once leave the extension below its memory limit.
-- On a device, during a camera backup the footprint log shows `refresh` lines only between writes,
-  and a `refresh` after the last write.
+- On a device, during a camera backup the footprint log shows `refresh held by writes` while it
+  uploads, a refresh at most once per `write_hold_limit` meanwhile, and a refresh after the last
+  write.
 - The self-test passes with the extension below its memory limit on a device.
 - On a device, a camera backup of 1,000 photos with the app in the background shows in the
   footprint log at most one `refresh` per `notice_refresh_reuse` between `refresh reused` lines,

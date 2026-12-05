@@ -36,15 +36,15 @@ struct Owner {
         try boot()
         // ios.md §5.1: what the pass brings is announced by its notices.
         if action == "changes_since" {
-            if Notices.refreshesBeforeChanges(domain) {
+            if let skip = Notices.refreshSkip(domain) {
+                Footprint.append("\(domain) refresh \(skip)")
+            } else {
                 let started = Date()
                 let reply = Footprint.during("\(domain) refresh") {
                     Core.text("request", domain: domain, #"{"action":"refresh"}"#)
                 }
                 if refreshCounts(reply) { Notices.refreshed(domain) }
                 Footprint.record(logLabel("refresh", [:], since: started) + passSummary(reply))
-            } else {
-                Footprint.append("\(domain) refresh reused")
             }
         }
         var request = fields

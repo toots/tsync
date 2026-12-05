@@ -8,6 +8,7 @@ enum Footprint {
     private static let lock = NSLock()
     static let limit: UInt64 = 1 << 20
     static let watchFrom: UInt64 = 16 << 20
+    private static let runningLock = NSLock()
     private static var running: [Int: String] = [:]
     private static var nextRequest = 0
     private static var watching = false
@@ -37,28 +38,29 @@ enum Footprint {
 
     /// Names a request for `watch` while it runs.
     static func during<T>(_ label: String, _ body: () throws -> T) rethrows -> T {
-        lock.lock()
+        runningLock.lock()
         nextRequest += 1
         let id = nextRequest
         running[id] = label
-        lock.unlock()
+        runningLock.unlock()
         defer {
-            lock.lock()
+            runningLock.lock()
             running[id] = nil
-            lock.unlock()
+            runningLock.unlock()
         }
         return try body()
     }
 
     /// ios.md §7: from `watchFrom` up, a line naming the requests running each
-    /// time the footprint grows by half a MiB or they change, sampled every 250 ms.
+    /// time the footprint grows by half a MiB, or they change at most every 2 s;
+    /// sampled every 250 ms.
     static func watch() {
         lock.lock()
         defer { lock.unlock() }
         if watching { return }
         watching = true
         Thread.detachNewThread {
-            var logged: (bytes: UInt64, names: [String])?
+            var logged: (bytes: UInt64, names: [String], at: Date)?
             while true {
                 Thread.sleep(forTimeInterval: 0.25)
                 let value = now
@@ -66,11 +68,13 @@ enum Footprint {
                     logged = nil
                     continue
                 }
-                lock.lock()
+                runningLock.lock()
                 let names = running.sorted { $0.key < $1.key }.map(\.value)
-                lock.unlock()
-                if let last = logged, names == last.names, value.current < last.bytes + (1 << 19) { continue }
-                logged = (value.current, names)
+                runningLock.unlock()
+                if let last = logged, value.current < last.bytes + (1 << 19),
+                    names == last.names || Date().timeIntervalSince(last.at) < 2
+                { continue }
+                logged = (value.current, names, Date())
                 record("high: " + (names.isEmpty ? "no request" : names.joined(separator: ", ")) + ",")
             }
         }
