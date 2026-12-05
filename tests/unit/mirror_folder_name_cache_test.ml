@@ -12,7 +12,7 @@ let marker name id =
 
 let () =
   let cache_root = Filename.temp_dir "tsync-folder-name-cache" "" in
-  let t = Mirror.create ~cache_root (Domain_name.v "docs") in
+  let t = Mirror.create ~kind:Unknown ~cache_root (Domain_name.v "docs") in
   let a = Option.get (Folder_id.of_string "3f2a9c1b7d4e-1") in
   let b = Option.get (Folder_id.of_string "3f2a9c1b7d4f-1") in
   ignore (Mirror.record_folder t "A" a);

@@ -231,6 +231,14 @@ val clone : string -> string -> unit
     answers true, so a store that cannot be told is treated as shared. *)
 val is_network_fs : string -> bool
 
+(** 01 §6.4: the type of the filesystem holding [p], or of its nearest existing
+    ancestor; [None] where the platform cannot tell. *)
+val fs_type : string -> string option
+
+(** 01 §6.4: the name the filesystem stores for the entry at [p]; [None] when
+    nothing is there or the platform cannot tell. *)
+val stored_name : string -> string option
+
 (** Built for macOS. *)
 val is_macos : bool
 
@@ -309,6 +317,8 @@ type backend = {
   readdir : string -> string list;
   file_times : string -> int * int;  (** mtime and creation, in ns *)
   fsync_dir : string -> unit;
+  fs_type : string;
+  stored_name : string -> string;
 }
 
 (** Every path at or under [at] goes to the backend from now on. An operation

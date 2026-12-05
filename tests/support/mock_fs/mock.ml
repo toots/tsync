@@ -13,6 +13,10 @@ type profile = {
   refuse : dir:string -> string -> Unix.error option;
   list : string -> string;  (** the spelling a listing gives for a stored one *)
   rename_excl : bool;  (** whether a rename can refuse to replace *)
+  fs_type : string;  (** what {!Fs.fs_type} reports *)
+  keeps_spelling : bool;
+      (** whether a rename that replaces another entry of its name's class keeps
+          that entry's spelling, as APFS does *)
 }
 
 type node = { ino : int; mutable content : content; mutable mtime : int }
@@ -121,23 +125,23 @@ let rename t ~at ~noreplace a b =
       | None -> fail Unix.ENOENT "rename" a
   in
   admit t ~dir:dirb "rename" b lb;
-  let move () =
+  let move ?(spelling = t.profile.store lb) () =
     without (ea, fa) stored;
-    eb := (t.profile.store lb, node) :: !eb;
+    eb := (spelling, node) :: !eb;
     changed fb
+  in
+  let replace held =
+    without (eb, fb) held;
+    if t.profile.keeps_spelling then move ~spelling:held () else move ()
   in
   match find t ~dir:dirb eb lb with
     | None -> move ()
     | Some _ when noreplace -> fail Unix.EEXIST "rename" b
     | Some (_, target) when target == node -> move ()
-    | Some (_, target) -> (
+    | Some (held, target) -> (
         match (node.content, target.content) with
-          | File _, File _ ->
-              without (eb, fb) (fst (Option.get (find t ~dir:dirb eb lb)));
-              move ()
-          | Dir _, Dir _ when is_empty target ->
-              without (eb, fb) (fst (Option.get (find t ~dir:dirb eb lb)));
-              move ()
+          | File _, File _ -> replace held
+          | Dir _, Dir _ when is_empty target -> replace held
           | Dir _, Dir _ -> fail Unix.ENOTEMPTY "rename" b
           | File _, Dir _ -> fail Unix.EISDIR "rename" b
           | Dir _, File _ -> fail Unix.ENOTDIR "rename" b)
@@ -217,6 +221,14 @@ let backend t ~at : Fs.backend =
             let n = resolve t ~at "times" p in
             (n.mtime, n.mtime)));
     fsync_dir = ignore;
+    fs_type = t.profile.fs_type;
+    stored_name =
+      (fun p ->
+        locked (fun () ->
+            let e, dir, leaf, _ = parent t ~at "getattrlist" p in
+            match find t ~dir e leaf with
+              | Some (stored, _) -> stored
+              | None -> fail Unix.ENOENT "getattrlist" p));
   }
 
 (* A fresh filesystem of this profile at [at], which must not exist on disk. *)

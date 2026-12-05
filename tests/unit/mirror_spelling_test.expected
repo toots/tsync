@@ -1,0 +1,29 @@
+== apfs, X Of Y.txt and Photos spelled x of y.txt and photos
+  names: Photos, X Of Y.txt
+  X Of Y.txt: file
+  x of y.txt: absent
+  Photos: folder
+  photos: absent
+  spelled now: X Of Y.txt, Photos
+  record: preserving preserving
+== ext4, a.txt and Photos spelled b.txt and Pictures
+  names: Photos, a.txt
+  a.txt: absent
+  b.txt: absent
+  Photos: absent
+  Pictures: absent
+  spelled now: nothing, nothing
+  record: exact unknown
+== a file rewritten under its record
+  spelled: notes.txt
+  names: notes.txt
+== a case-only folder move cut short
+  names: a
+  A: folder
+  a: folder
+  record: preserving preserving
+== an apfs tree in an ext4 domain
+  record: preserving preserving
+== words held after walking 50 folders
+  exact, detected: under 100: true
+  unknown: over 1000: true

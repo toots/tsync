@@ -37,3 +37,8 @@
  (name project_latency)
  (modules project_latency)
  (libraries tsync_core tsync_store tsync_remote unix))
+
+(executable
+ (name mirror_lookups)
+ (modules mirror_lookups)
+ (libraries tsync_core tsync_checkout unix))
