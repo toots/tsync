@@ -11,6 +11,7 @@ enum Notices {
     private static var continued = Set<String>()
     private static var resignals = Set<String>()
     private static var lastRefresh: [String: TimeInterval] = [:]
+    private static var writing: [String: Int] = [:]
     static let noticeRefreshReuse: TimeInterval = 60
 
     /// One thread for the process, blocked on the bridge between notices.
@@ -49,14 +50,16 @@ enum Notices {
         return booted.insert(domain).inserted
     }
 
-    /// ios.md §5.1: false for a read that `changed` notices signalled or that
-    /// continues a `more` answer, within `noticeRefreshReuse` of a refresh; a skip
-    /// signals once more as the window ends, for a signal the system folded in.
+    /// ios.md §5.1: false while a write is in flight, and for a read that
+    /// `changed` notices signalled or that continues a `more` answer, within
+    /// `noticeRefreshReuse` of a refresh; a skip in the window signals once more
+    /// as it ends, for a signal the system folded in.
     static func refreshesBeforeChanges(_ domain: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let byNotice = noticed.remove(domain) != nil
         let continuing = continued.remove(domain) != nil
+        if writing[domain, default: 0] > 0 { return false }
         guard byNotice || continuing, let last = lastRefresh[domain] else { return true }
         let left = noticeRefreshReuse - (ProcessInfo.processInfo.systemUptime - last)
         guard left > 0 else { return true }
@@ -75,6 +78,22 @@ enum Notices {
         lock.lock()
         defer { lock.unlock() }
         lastRefresh[domain] = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Brackets a write, waiting included; the last one out signals, so the
+    /// read the writes held back refreshes.
+    static func write<T>(_ domain: String, _ body: () throws -> T) rethrows -> T {
+        lock.lock()
+        writing[domain, default: 0] += 1
+        lock.unlock()
+        defer {
+            lock.lock()
+            writing[domain, default: 0] -= 1
+            let last = writing[domain] == 0
+            lock.unlock()
+            if last { signal(domain) }
+        }
+        return try body()
     }
 
     static func continues(_ domain: String) {

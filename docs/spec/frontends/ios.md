@@ -190,7 +190,12 @@ whole change feed of [file-provider.md](file-provider.md) §6.5, over the feed a
   unless its request failed or its pass ended `failed` or `stopped`; one answered while its pass
   goes on counts. A `recovered` notice always brings a refresh. The system coalesces signals, so a
   signal from the app or a push may be folded into a read that skips: each skip has the extension
-  signal the domain once more when the window ends, and that read refreshes.
+  signal the domain once more when the window ends, and that read refreshes. A change read also
+  skips the refresh while a write in that domain is in flight, waiting for its turn included (§4):
+  the pass queues behind the uploads on the metadata lock, reaches `refresh_patience`, and with
+  the writes it passes the memory limit, so a camera backup's extension was killed every 20 s,
+  each kill cancelling the writes. The last write to end signals the domain, and that read
+  refreshes.
 - **Signals**: the extension signals the working set of a domain after each `changed` and
   `recovered` notice naming it, read from the bridge's notices
   ([android.md §4.2](android.md#42-notices)), and once at each domain boot. The app signals every
@@ -300,8 +305,10 @@ The extension appends one line per core request to the footprint log: the domain
 of a listing (`items`) or of a change read (`ops`) with `more` when more follow, the process's
 `phys_footprint` after it, and the kernel's record of its peak since the process started
 (`ledger_phys_footprint_peak`). A `refresh` line adds its pass's summary when the answer carries one
-([android.md §3.2](android.md#32-freshness-without-a-background-cycle)). Nothing samples in between, so the log costs one system call and one
-append per request. It also appends a line for each push, each notice it signals a working set for,
+([android.md §3.2](android.md#32-freshness-without-a-background-cycle)). Between requests, a thread samples
+the footprint every 250 ms; from 16 MiB up it appends a `high:` line naming the requests running
+(domain, action, `ref`), with the footprint and peak, each time the footprint has grown by half a
+MiB or the requests changed since its last line. It also appends a line for each push, each notice it signals a working set for,
 and the signal's error when the system refuses it. At 1 MiB the log is renamed to `footprint.old.log`, replacing the previous one,
 and a new log begins. The app shows the log.
 
@@ -337,6 +344,8 @@ addition:
 - A thousand callbacks, each on a new thread, leave the extension's footprint where one thread's
   would.
 - On a device, fifty photos created at once leave the extension below its memory limit.
+- On a device, during a camera backup the footprint log shows `refresh` lines only between writes,
+  and a `refresh` after the last write.
 - The self-test passes with the extension below its memory limit on a device.
 - On a device, a camera backup of 1,000 photos with the app in the background shows in the
   footprint log at most one `refresh` per `notice_refresh_reuse` between `refresh reused` lines,

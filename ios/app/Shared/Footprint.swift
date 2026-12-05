@@ -7,6 +7,10 @@ import Foundation
 enum Footprint {
     private static let lock = NSLock()
     static let limit: UInt64 = 1 << 20
+    static let watchFrom: UInt64 = 16 << 20
+    private static var running: [Int: String] = [:]
+    private static var nextRequest = 0
+    private static var watching = false
 
     /// The current footprint and the peak since the process started.
     static var now: (current: UInt64, peak: UInt64) {
@@ -29,6 +33,47 @@ enum Footprint {
         let value = now
         let mib = { (bytes: UInt64) in String(format: "%.1f", Double(bytes) / 1_048_576) }
         append("\(label) now \(mib(value.current)) peak \(mib(value.peak))")
+    }
+
+    /// Names a request for `watch` while it runs.
+    static func during<T>(_ label: String, _ body: () throws -> T) rethrows -> T {
+        lock.lock()
+        nextRequest += 1
+        let id = nextRequest
+        running[id] = label
+        lock.unlock()
+        defer {
+            lock.lock()
+            running[id] = nil
+            lock.unlock()
+        }
+        return try body()
+    }
+
+    /// ios.md §7: from `watchFrom` up, a line naming the requests running each
+    /// time the footprint grows by half a MiB or they change, sampled every 250 ms.
+    static func watch() {
+        lock.lock()
+        defer { lock.unlock() }
+        if watching { return }
+        watching = true
+        Thread.detachNewThread {
+            var logged: (bytes: UInt64, names: [String])?
+            while true {
+                Thread.sleep(forTimeInterval: 0.25)
+                let value = now
+                guard value.current >= watchFrom else {
+                    logged = nil
+                    continue
+                }
+                lock.lock()
+                let names = running.sorted { $0.key < $1.key }.map(\.value)
+                lock.unlock()
+                if let last = logged, names == last.names, value.current < last.bytes + (1 << 19) { continue }
+                logged = (value.current, names)
+                record("high: " + (names.isEmpty ? "no request" : names.joined(separator: ", ")) + ",")
+            }
+        }
     }
 
     /// One line, stamped, at the end of the log; callbacks append from many
