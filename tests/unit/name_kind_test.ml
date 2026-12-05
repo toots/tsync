@@ -25,13 +25,4 @@ let liars =
 let () =
   List.iter
     (fun p -> Printf.printf "%-22s %s\n" p.Mock.name (kind_of p))
-    (Profiles.real @ Profiles.synthetic @ liars);
-  let disk = Filename.get_temp_dir_name () in
-  let expected : Name_kind.t =
-    if Fs.is_macos then Preserving
-    else
-      Option.fold ~none:Name_kind.Unknown ~some:Name_kind.of_type
-        (Fs.fs_type disk)
-  in
-  Printf.printf "the disk of this test has its platform's kind: %b\n"
-    (Name_kind.detect disk = expected)
+    (Profiles.real @ Profiles.synthetic @ liars)

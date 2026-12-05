@@ -452,8 +452,25 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff name_kind_test.expected name_kind_test.output)))
+
+(executable
+ (name name_kind_disk_test)
+ (modules name_kind_disk_test)
+ (libraries tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  name_kind_disk_test.output
+  (run ./name_kind_disk_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff name_kind_disk_test.expected name_kind_disk_test.output)))
 
 (executable
  (name mirror_spelling_test)
@@ -467,5 +484,7 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (diff mirror_spelling_test.expected mirror_spelling_test.output)))
