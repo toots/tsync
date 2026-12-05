@@ -63,3 +63,8 @@
  (name applied_mem)
  (modules applied_mem)
  (libraries tsync_core tsync_sync yojson unix))
+
+(executable
+ (name fid_index_bench)
+ (modules fid_index_bench)
+ (libraries tsync_core tsync_checkout unix))

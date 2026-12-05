@@ -8,6 +8,7 @@ type t = {
   key_prefix : string;
   by_fid : fid_index ref;
   by_fid_m : Mutex.t;
+  fid_rewrite_at : int ref;  (** changes that start the next rewrite *)
   folders_moved : int Atomic.t;  (** folders moved or removed *)
   mutable touched : (string, unit) Hashtbl.t option;
       (** paths written or moved into since the last {!take_touched}; [None]
@@ -29,12 +30,12 @@ and listed = File_name of string option | Subfolder of string
 and fid_index =
   | Unbuilt  (** nothing to keep: the build's walk sees every marker *)
   | Building of building
-  | Ready of (string, string) Hashtbl.t
-  | Saved of (string, string) Hashtbl.t
-      (** written to the snapshot, which the next change removes *)
+  | Ready of Fid_index.t
+  | Saved of Fid_index.t
+      (** written to the base file, which the next change removes *)
 
 and building = {
-  pending : ((string, string) Hashtbl.t -> unit) Queue.t;
+  pending : (Fid_index.t -> unit) Queue.t;
       (** changes made during the build, applied when it completes *)
   ready : unit Rt.Promise.t;  (** this build's outcome *)
 }
@@ -43,6 +44,7 @@ and building = {
    in all at most. *)
 let folders_remembered = 4096
 let names_remembered = 32768
+let min_fid_rewrite = 4096
 
 let create ?kind ~cache_root domain =
   let root = Filename.concat cache_root (Domain_name.to_string domain) in
@@ -54,6 +56,7 @@ let create ?kind ~cache_root domain =
     key_prefix = Key.prefix_to_string (Key.manifests domain);
     by_fid = ref Unbuilt;
     by_fid_m = Mutex.create ();
+    fid_rewrite_at = ref min_fid_rewrite;
     folders_moved = Atomic.make 0;
     touched = None;
     touched_m = Mutex.create ();
@@ -87,16 +90,46 @@ let take_touched t =
 
 let fid_snapshot t = Filename.concat t.root "file-ids-index"
 
+(* 04 §2.3: every entry to an unsynced temporary file, mapped and removed, so
+   only later changes are held in memory; on failure they all stay there. *)
+let compact_fid_index t idx =
+  let rewritten =
+    if Fid_index.changes idx = 0 then Some idx
+    else (
+      match Fid_index.write_temp ~sync:false idx ~dir:t.root with
+        | exception e ->
+            Log.warn "cannot write the file-id index: %s" (Printexc.to_string e);
+            None
+        | tmp ->
+            let mapped = Fid_index.map tmp in
+            ignore (Fs.release tmp);
+            mapped)
+  in
+  match rewritten with
+    | Some m ->
+        t.fid_rewrite_at := max min_fid_rewrite (Fid_index.base_entries m / 8);
+        m
+    | None ->
+        t.fid_rewrite_at := 2 * Fid_index.changes idx;
+        idx
+
 let with_fid_index t f =
+  let apply idx =
+    f idx;
+    t.by_fid :=
+      Ready
+        (if Fid_index.changes idx > !(t.fid_rewrite_at) then
+           compact_fid_index t idx
+         else idx)
+  in
   Mutex.protect t.by_fid_m (fun () ->
       match !(t.by_fid) with
         | Unbuilt -> ()
         | Building b -> Queue.push f b.pending
-        | Ready h -> f h
-        | Saved h ->
+        | Ready idx -> apply idx
+        | Saved idx ->
             ignore (Fs.release (fid_snapshot t));
-            t.by_fid := Ready h;
-            f h)
+            apply idx)
 
 let root t = t.root
 let path t rel = Local_name.path t.manifests rel
@@ -487,7 +520,7 @@ let set_file_id ?durable t rel id =
   write ?durable
     (fid_marker (path t (Names.parent_of rel)) leaf)
     (id ^ "\n" ^ leaf);
-  with_fid_index t (fun h -> Hashtbl.replace h id rel)
+  with_fid_index t (fun idx -> Fid_index.set idx id rel)
 
 let ensure_file_id ?durable t rel =
   match file_id t rel with
@@ -499,32 +532,13 @@ let ensure_file_id ?durable t rel =
 
 let clear_file_id t rel =
   Option.iter
-    (fun id ->
-      with_fid_index t (fun h ->
-          if Hashtbl.find_opt h id = Some rel then Hashtbl.remove h id))
+    (fun id -> with_fid_index t (fun idx -> Fid_index.remove idx id ~path:rel))
     (file_id t rel);
   let dir = path t (Names.parent_of rel) in
   if Fs.release (fid_marker dir (Names.leaf_of rel)) then Fs.fsync_dir dir
 
-(* Index paths under [src] move to [dst], or go when [dst] is [None]. *)
 let move_fid_subtree t ~src ~dst =
-  with_fid_index t (fun h ->
-      let under =
-        Hashtbl.fold
-          (fun id p acc ->
-            if Names.is_under ~dir:src p then (id, p) :: acc else acc)
-          h []
-      in
-      List.iter
-        (fun (id, p) ->
-          match dst with
-            | Some dst ->
-                Hashtbl.replace h id
-                  (dst
-                  ^ String.sub p (String.length src)
-                      (String.length p - String.length src))
-            | None -> Hashtbl.remove h id)
-        under)
+  with_fid_index t (fun idx -> Fid_index.move_subtree idx ~src ~dst)
 
 (* 01 §2.8: linked into place without replacing an entry this did not look at.
    The entry a case-only move takes from [moving] is its own. *)
@@ -985,7 +999,7 @@ let backfill_file_ids t =
 
 (* Every marker, a staged-only file's included: those have no entry to list. *)
 let scan_file_ids t =
-  let h = Hashtbl.create 4096 in
+  let idx = Fid_index.create () in
   let rec walk rel =
     let dir = path t rel in
     List.iter
@@ -996,7 +1010,7 @@ let scan_file_ids t =
                 let id = String.sub body 0 32 in
                 let leaf = String.sub body 33 (String.length body - 33) in
                 if Names.valid_file_id id && Names.valid_leaf leaf then
-                  Hashtbl.replace h id (Names.join rel leaf)
+                  Fid_index.set idx id (Names.join rel leaf)
             | _ -> ()))
       (Option.value ~default:[] (Fs.readdir_opt dir));
     List.iter
@@ -1007,7 +1021,7 @@ let scan_file_ids t =
       (list t rel)
   in
   walk "";
-  h
+  idx
 
 (* Pitfall A-11.19: a failed build returns to [Unbuilt], so the next caller
    starts another; its waiters see its error once. *)
@@ -1034,10 +1048,10 @@ let start_fid_build t =
           ignore (Rt.Promise.try_resolve_result ready (Error e))
         in
         let build () =
-          let h = scan_file_ids t in
+          let idx = scan_file_ids t in
           Mutex.protect t.by_fid_m (fun () ->
-              Queue.iter (fun f -> f h) pending;
-              t.by_fid := Ready h)
+              Queue.iter (fun f -> f idx) pending;
+              t.by_fid := Ready (compact_fid_index t idx))
         in
         try
           Rt.spawn ~name:"file-id index" (fun () ->
@@ -1052,43 +1066,35 @@ let start_fid_build t =
     | `Start { ready; _ } | `Wait ready -> Some ready
     | `Done -> None
 
+(* The base file goes before any marker can change, so it never lacks an
+   entry. *)
 let load_file_ids t =
-  let snapshot = fid_snapshot t in
-  match Fs.read_file_opt snapshot with
-    | Some body when Mutex.protect t.by_fid_m (fun () -> !(t.by_fid) = Unbuilt)
-      ->
-        let h = Hashtbl.create 4096 in
-        List.iter
-          (fun record ->
-            match String.index_opt record ' ' with
-              | Some 32 ->
-                  Hashtbl.replace h (String.sub record 0 32)
-                    (String.sub record 33 (String.length record - 33))
-              | _ -> ())
-          (String.split_on_char '\000' body);
-        (* Gone before any marker can change, so it never outlives the index. *)
-        ignore (Fs.release snapshot);
-        Fs.fsync_dir t.root;
-        Mutex.protect t.by_fid_m (fun () -> t.by_fid := Ready h)
-    | Some _ ->
-        ignore (Fs.release snapshot);
-        Fs.fsync_dir t.root
-    | None -> ignore (start_fid_build t)
+  let file = fid_snapshot t in
+  let unbuilt () =
+    Mutex.protect t.by_fid_m (fun () ->
+        match !(t.by_fid) with Unbuilt -> true | _ -> false)
+  in
+  let mapped =
+    if Sys.file_exists file && unbuilt () then Fid_index.map file else None
+  in
+  if Fs.release file then Fs.fsync_dir t.root;
+  let installed =
+    Option.fold mapped ~none:false ~some:(fun idx ->
+        Mutex.protect t.by_fid_m (fun () ->
+            match !(t.by_fid) with
+              | Unbuilt ->
+                  t.by_fid := Ready idx;
+                  true
+              | _ -> false))
+  in
+  if not installed then ignore (start_fid_build t)
 
 let save_file_ids t =
   Mutex.protect t.by_fid_m (fun () ->
       match !(t.by_fid) with
-        | Ready h | Saved h ->
-            let b = Buffer.create (Hashtbl.length h * 64) in
-            Hashtbl.iter
-              (fun id rel ->
-                Buffer.add_string b id;
-                Buffer.add_char b ' ';
-                Buffer.add_string b rel;
-                Buffer.add_char b '\000')
-              h;
-            write (fid_snapshot t) (Buffer.contents b);
-            t.by_fid := Saved h
+        | Ready idx | Saved idx ->
+            Fid_index.write idx (fid_snapshot t);
+            t.by_fid := Saved idx
         | _ -> ())
 
 let await_file_ids t = Option.iter Rt.Promise.await (start_fid_build t)
@@ -1098,7 +1104,7 @@ let path_of_file_id t id =
   let lookup () =
     Mutex.protect t.by_fid_m (fun () ->
         match !(t.by_fid) with
-          | Ready h | Saved h -> Hashtbl.find_opt h id
+          | Ready idx | Saved idx -> Fid_index.find idx id
           | Unbuilt | Building _ -> None)
   in
   match lookup () with Some p when file_id t p = Some id -> Some p | _ -> None

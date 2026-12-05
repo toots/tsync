@@ -518,3 +518,18 @@
  (alias runtest)
  (action
   (diff collect_if_grown_test.expected collect_if_grown_test.output)))
+
+(executable
+ (name fid_index_test)
+ (modules fid_index_test)
+ (libraries tsync_core tsync_checkout unix))
+
+(rule
+ (with-stdout-to
+  fid_index_test.output
+  (run ./fid_index_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff fid_index_test.expected fid_index_test.output)))
