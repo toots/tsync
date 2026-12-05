@@ -425,7 +425,9 @@ An implementation MUST exhibit:
   key.
 - **Applied log.** `since` returns oldest first, is exclusive of the anchor, sets `more` only when
   entries remain, crosses shard boundaries, and answers stale for an anchor not kept; a torn line
-  does not stop the reader; the head is found past a line longer than any read-ahead window.
+  does not stop the reader; the head is found past a line longer than any read-ahead window;
+  `since`, `head` and `prune` hold one line at a time, and `since` stops reading after its page, so
+  a page costs memory in proportion to the page, not to the log.
 - **Identity.** Concurrent processes agree on one client uuid; folder ids minted by forked and
   concurrent processes are distinct.
 

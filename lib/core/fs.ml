@@ -249,6 +249,27 @@ let read_file_opt p =
           | None -> None
           | Some fd -> Some (with_fd fd read_fd_all))
 
+let fold_lines_opt p f acc =
+  match mounted p with
+    | Some b ->
+        Option.map
+          (fun s -> List.fold_left f acc (String.split_on_char '\n' s))
+          (opt (fun () -> b.read p))
+    | None -> (
+        match opt (fun () -> unix_openfile p [O_RDONLY] 0) with
+          | None -> None
+          | Some fd ->
+              let ic = Unix.in_channel_of_descr fd in
+              let rec loop acc =
+                match In_channel.input_line ic with
+                  | None -> acc
+                  | Some l -> loop (f acc l)
+              in
+              Some
+                (Fun.protect
+                   ~finally:(fun () -> close_in_noerr ic)
+                   (fun () -> loop acc)))
+
 let read_file p =
   match read_file_opt p with
     | Some s -> s

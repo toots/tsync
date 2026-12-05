@@ -58,3 +58,8 @@
   tsync_http_proxy_client
   tsync_http_proxy
   unix))
+
+(executable
+ (name applied_mem)
+ (modules applied_mem)
+ (libraries tsync_core tsync_sync yojson unix))
