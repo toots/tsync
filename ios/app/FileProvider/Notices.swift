@@ -8,7 +8,9 @@ enum Notices {
     private static var started = false
     private static var booted = Set<String>()
     private static var noticed = Set<String>()
-    private static var lastRefresh: [String: Date] = [:]
+    private static var continued = Set<String>()
+    private static var resignals = Set<String>()
+    private static var lastRefresh: [String: TimeInterval] = [:]
     static let noticeRefreshReuse: TimeInterval = 60
 
     /// One thread for the process, blocked on the bridge between notices.
@@ -30,9 +32,11 @@ enum Notices {
                     event == "changed" || event == "recovered"
                 else { continue }
                 Footprint.append("\(domain) notice \(event)")
-                lock.lock()
-                noticed.insert(domain)
-                lock.unlock()
+                if event == "changed" {
+                    lock.lock()
+                    noticed.insert(domain)
+                    lock.unlock()
+                }
                 signal(domain)
             }
         }
@@ -45,20 +49,38 @@ enum Notices {
         return booted.insert(domain).inserted
     }
 
-    /// ios.md §5.1: false when a notice signalled this change read and a refresh
-    /// ended within `noticeRefreshReuse`; each read takes the notices before it.
+    /// ios.md §5.1: false for a read that `changed` notices signalled or that
+    /// continues a `more` answer, within `noticeRefreshReuse` of a refresh; a skip
+    /// signals once more as the window ends, for a signal the system folded in.
     static func refreshesBeforeChanges(_ domain: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let byNotice = noticed.remove(domain) != nil
-        let recent = lastRefresh[domain].map { Date().timeIntervalSince($0) < noticeRefreshReuse } ?? false
-        return !(byNotice && recent)
+        let continuing = continued.remove(domain) != nil
+        guard byNotice || continuing, let last = lastRefresh[domain] else { return true }
+        let left = noticeRefreshReuse - (ProcessInfo.processInfo.systemUptime - last)
+        guard left > 0 else { return true }
+        if resignals.insert(domain).inserted {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + left) {
+                lock.lock()
+                resignals.remove(domain)
+                lock.unlock()
+                signal(domain)
+            }
+        }
+        return false
     }
 
     static func refreshed(_ domain: String) {
         lock.lock()
         defer { lock.unlock() }
-        lastRefresh[domain] = Date()
+        lastRefresh[domain] = ProcessInfo.processInfo.systemUptime
+    }
+
+    static func continues(_ domain: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        continued.insert(domain)
     }
 
     /// The system coalesces signals, so each notice signals.

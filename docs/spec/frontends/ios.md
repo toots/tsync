@@ -178,12 +178,15 @@ whole change feed of [file-provider.md](file-provider.md) §6.5, over the feed a
 - **Changes**: `refresh`, then `changes_since`. The refresh waits for its pass up to
   `refresh_patience` ([android.md §3.2](android.md#32-freshness-without-a-background-cycle)), so
   the changes answered include what the pass brought; a pass longer than that announces the rest
-  by its notices, and the system asks again. A change read signalled only by the extension's own
-  notices skips the refresh when one ended in that domain within `notice_refresh_reuse`: those
-  changes are already in the local log, and a refresh after each of a backup's writes keeps a pass
-  running beside every change read, which together pass the memory limit. The system coalesces
-  signals, so a signal from the app or a push folded into such a read gets its pass from the next
-  read that refreshes.
+  by its notices, and the system asks again. A change read skips the refresh when a refresh in
+  that domain ended within `notice_refresh_reuse`, by the monotonic clock, and the read was
+  signalled only by the extension's own `changed` notices or continues an answer that had `more`:
+  those changes are already in the local log, and a refresh after each of a backup's writes keeps a
+  pass running beside every change read, which together pass the memory limit. A refresh counts
+  unless its request failed or its pass ended `failed` or `stopped`; one answered while its pass
+  goes on counts. A `recovered` notice always brings a refresh. The system coalesces signals, so a
+  signal from the app or a push may be folded into a read that skips: each skip has the extension
+  signal the domain once more when the window ends, and that read refreshes.
 - **Signals**: the extension signals the working set of a domain after each `changed` and
   `recovered` notice naming it, read from the bridge's notices
   ([android.md §4.2](android.md#42-notices)), and once at each domain boot. The app signals every
@@ -330,6 +333,9 @@ addition:
 - A thousand callbacks, each on a new thread, leave the extension's footprint where one thread's
   would.
 - The self-test passes with the extension below its memory limit on a device.
+- On a device, a camera backup of 1,000 photos with the app in the background shows in the
+  footprint log at most one `refresh` per `notice_refresh_reuse` between `refresh reused` lines,
+  and the system log no kill of the extension for its memory limit.
 - The browser test ([ios-app §5](ios-app.md#5-settings)) passes in the simulator and on a device:
   a taken name changes nothing, a second upload of a name is numbered, a moved file is listed in
   its new folder with its contents and no longer in the old one.
