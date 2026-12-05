@@ -75,6 +75,10 @@ val or_close : Unix.file_descr -> (Unix.file_descr -> 'a) -> 'a
 val read_fd_all : Unix.file_descr -> string
 val read_file_opt : string -> string option
 
+(** Folds over the lines of a file read a line at a time, [None] when it is
+    missing. A test filesystem's file is read whole. *)
+val fold_lines_opt : string -> ('a -> string -> 'a) -> 'a -> 'a option
+
 (** Raises ABSENT for a missing file. *)
 val read_file : string -> string
 

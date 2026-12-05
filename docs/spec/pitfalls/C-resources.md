@@ -218,6 +218,11 @@ Measured numbers from the material:
 - **Check** — Housekeeping runs a full major collection when the heap or the anonymous memory outside it grew by 16 MiB since the last one it ran (`Usage.collect_if_grown`), then decides compaction and trims. `tests/bench/server_mem` holds 65 to 72 MiB after 24 puts and 26 to 28 after one housekeeping.
 - **Seen** — 2026-12, jelly's store server beside a phone's camera backup.
 
+### C-6.8 A page of the change feed built from the whole log
+- **Pitfall** — `Applied.since` read the month's shard into one string, split it into lines, decoded every line into a list, then dropped to the anchor and kept the page. A camera backup appends a line per photo, so each `changes_since` cost memory in proportion to the backlog: 111 rows took the iOS extension from 12 to 19.3 MiB, and it was killed at 20 MB every 20 to 45 s.
+- **Check** — Applied-log readers stream a line at a time and `since` stops after its page. `tests/bench/applied_mem` reports the peak of a page read at the end of a large log.
+- **Seen** — 2026-12, build 256 on a phone through a camera backup.
+
 ## 7. Disk, descriptors and blocking calls
 
 ### C-7.1 Blocking syscalls on scheduler workers

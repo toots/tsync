@@ -25,41 +25,53 @@ let op_to_json ?fid op =
     | `Assoc f, Some id -> `Assoc (f @ [("fid", `String id)])
     | j, _ -> j
 
+let key_of_line l =
+  match String.index_opt l '\t' with
+    | None -> None
+    | Some i -> Option.map (fun k -> (k, i)) (Feed_key.parse (String.sub l 0 i))
+
 (* A line with no tab, a key that does not parse or a second field that is not
    an array is a torn record, dropped. *)
 let parse_line l =
-  match String.index_opt l '\t' with
+  match key_of_line l with
     | None -> None
-    | Some i -> (
-        match Feed_key.parse (String.sub l 0 i) with
-          | None -> None
-          | Some k -> (
-              match
-                Yojson.Safe.from_string
-                  (String.sub l (i + 1) (String.length l - i - 1))
-              with
-                | `List l ->
-                    Some
-                      ( k,
-                        List.filter_map
-                          (fun j ->
-                            match Op.of_json j with
-                              | Some op -> Some { op; fid = fid_of j }
-                              | None | (exception Op.Bad _) -> None)
-                          l )
-                | _ -> None
-                | exception _ -> None))
+    | Some (k, i) -> (
+        match
+          Yojson.Safe.from_string
+            (String.sub l (i + 1) (String.length l - i - 1))
+        with
+          | `List l ->
+              Some
+                ( k,
+                  List.filter_map
+                    (fun j ->
+                      match Op.of_json j with
+                        | Some op -> Some { op; fid = fid_of j }
+                        | None | (exception Op.Bad _) -> None)
+                    l )
+          | _ -> None
+          | exception _ -> None)
 
-let lines_of t shard =
-  List.filter_map parse_line
-    (String.split_on_char '\n'
-       (Option.value ~default:""
-          (Fs.read_file_opt (Filename.concat t.dir shard))))
+(* One line at a time: a camera backup grows the month's shard by a line per
+   photo, and the iOS extension reads it on every page of the feed. *)
+let fold_shard_lines t shard f acc =
+  Option.value ~default:acc
+    (Fs.fold_lines_opt (Filename.concat t.dir shard) f acc)
+
+let fold_shard t shard f acc =
+  fold_shard_lines t shard
+    (fun acc l -> Option.fold ~none:acc ~some:(f acc) (parse_line l))
+    acc
+
+let exists_in_shard t shard p =
+  let exception Found in
+  try
+    fold_shard t shard (fun () e -> if p e then raise Found) ();
+    false
+  with Found -> true
 
 let fold t f acc =
-  List.fold_left
-    (fun acc shard -> List.fold_left f acc (lines_of t shard))
-    acc (shards t)
+  List.fold_left (fun acc shard -> fold_shard t shard f acc) acc (shards t)
 
 let load t =
   let head = fold t (fun _ (k, _) -> Some k) None in
@@ -88,34 +100,47 @@ let note ?(fids = []) t k ops =
 
 type page = { entries : (Feed_key.t * op list) list; more : bool }
 
-(* Positions are line order, the earliest line of a key being its position. *)
+(* Positions are line order, the earliest line of a key being its position.
+   [Feed_key.mint] makes keys grow along the log, so a key not past the last
+   one taken repeats an earlier line, and lines before the anchor need only
+   their key. *)
 let since t anchor limit =
-  let all = List.rev (fold t (fun acc (k, ops) -> (k, ops) :: acc) []) in
-  let seen = Hashtbl.create 64 in
-  let all =
-    List.filter
-      (fun (k, _) ->
-        if Hashtbl.mem seen k then false
-        else (
-          Hashtbl.replace seen k ();
-          true))
-      all
+  let found = ref (Option.is_none anchor)
+  and last = ref None
+  and page = ref []
+  and taken = ref 0 in
+  let exception Page_full in
+  let seek l =
+    match key_of_line l with
+      | Some (k, _) when Option.equal Feed_key.equal anchor (Some k) ->
+          found := true;
+          last := Some k
+      | _ -> ()
   in
-  let rest =
-    match anchor with
-      | None -> Some all
-      | Some a ->
-          let rec drop = function
-            | [] -> None
-            | (k, _) :: tl -> if Feed_key.equal k a then Some tl else drop tl
-          in
-          drop all
+  let past k =
+    Option.fold ~none:true ~some:(fun p -> Feed_key.compare k p > 0)
   in
-  match rest with
-    | None -> `Stale
-    | Some rest ->
-        let entries = List.filteri (fun i _ -> i < limit) rest in
-        `Page { entries; more = List.length rest > limit }
+  let take l =
+    match parse_line l with
+      | Some (k, ops) when past k !last ->
+          if !taken = limit then raise Page_full;
+          page := (k, ops) :: !page;
+          incr taken;
+          last := Some k
+      | _ -> ()
+  in
+  let more =
+    try
+      List.iter
+        (fun shard ->
+          fold_shard_lines t shard
+            (fun () l -> if !found then take l else seek l)
+            ())
+        (shards t);
+      false
+    with Page_full -> true
+  in
+  if !found then `Page { entries = List.rev !page; more } else `Stale
 
 (* 03 §2.9: a shard goes only when it is not the newest, every key
    in it is older than [keep], and it comes before the shard holding [hold]'s
@@ -130,25 +155,20 @@ let prune ?(hold = `Nothing) ?(before_drop = ignore) t ~now ~keep =
       | `From k ->
           List.find_opt
             (fun shard ->
-              List.exists
-                (fun (k', _) -> Feed_key.equal k k')
-                (lines_of t shard))
+              exists_in_shard t shard (fun (k', _) -> Feed_key.equal k k'))
             all
   in
   List.fold_left
     (fun removed shard ->
       let held = match held_from with Some h -> shard >= h | None -> false in
       if shard = newest || held then removed
-      else (
-        let lines = lines_of t shard in
-        if
-          List.for_all
-            (fun (k, _) ->
-              Int64.to_float (Feed_key.ms k) /. 1000. < now -. keep)
-            lines
-        then (
-          before_drop ();
-          ignore (Fs.release (Filename.concat t.dir shard));
-          removed + 1)
-        else removed))
+      else if
+        not
+          (exists_in_shard t shard (fun (k, _) ->
+               not (Int64.to_float (Feed_key.ms k) /. 1000. < now -. keep)))
+      then (
+        before_drop ();
+        ignore (Fs.release (Filename.concat t.dir shard));
+        removed + 1)
+      else removed)
     0 all
