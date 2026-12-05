@@ -1,10 +1,10 @@
 == 10 folders at depth 7
   list_children (10):                      48 lstats
-  kept_files (0):                          64 lstats
-  unkeep (0):                              141 lstats
-  a pass walking the held folders (17):    430 lstats
+  kept_files (0):                          53 lstats
+  unkeep (0):                              96 lstats
+  a pass walking the held folders (17):    413 lstats
 == 20 folders at depth 7
   list_children (20):                      78 lstats
-  kept_files (0):                          94 lstats
-  unkeep (0):                              231 lstats
-  a pass walking the held folders (27):    750 lstats
+  kept_files (0):                          73 lstats
+  unkeep (0):                              156 lstats
+  a pass walking the held folders (27):    723 lstats

@@ -108,7 +108,8 @@ let () =
          and a stat taken around that moment would disagree. *)
       let rec uploaded n =
         let r = Handler.call h (Protocol.Stat (Rel "f/staged")) in
-        if r.content_id = None && n > 0 then (
+        if r.content_id = None then (
+          if n = 0 then failwith "the staged file was never uploaded";
           Rt.sleep 0.01;
           uploaded (n - 1))
       in

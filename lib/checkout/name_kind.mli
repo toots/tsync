@@ -9,6 +9,9 @@ type t =
 val to_string : t -> string
 val of_string : string -> t option
 
+(** The kind a filesystem type claims, which [detect] confirms. *)
+val of_type : string -> t
+
 (** The kind of the filesystem holding [root], by its type, confirmed by a probe
     in a temporary directory of [root], which it creates. *)
 val detect : string -> t

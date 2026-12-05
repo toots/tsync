@@ -538,16 +538,15 @@ let rec fs_type p =
   match mounted p with
     | Some b -> Some b.fs_type
     | None -> (
-        match fs_type_ p with
-          | t -> t
-          | exception Unix.Unix_error (ENOENT, _, _)
-            when Filename.dirname p <> p ->
-              fs_type (Filename.dirname p))
+        match opt (fun () -> fs_type_ p) with
+          | Some t -> t
+          | None when Filename.dirname p <> p -> fs_type (Filename.dirname p)
+          | None -> None)
 
 let stored_name p =
   match mounted p with
     | Some b -> opt (fun () -> b.stored_name p)
-    | None -> stored_name_ p
+    | None -> Option.join (opt (fun () -> stored_name_ p))
 
 (* ELOOP means the last component is a symbolic link. *)
 let open_nofollow p =

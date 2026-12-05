@@ -184,6 +184,7 @@ let respell_to dir local record =
   && Fs.same_entry p r
   &&
   (Fs.rename p r;
+   Fs.fsync_dir dir;
    true)
 
 (* 01 §2.8: whether every entry below [dir] is spelled as its record, or can
@@ -210,6 +211,7 @@ let rec spelled_as_recorded t dir =
                   = Some local
                   || respell_to dir local r)
             && spelled_as_recorded t p
+        | Some { st_kind = S_REG; _ } when Local_name.is_handle p -> true
         | Some { st_kind = S_REG; _ } -> (
             match Option.bind (Fs.read_file_opt p) Manifest.decode with
               | Some m when m.name <> local -> respell_to dir local m.name
@@ -245,7 +247,9 @@ let name_kind t =
             match Atomic.get t.kind with
               | Some k -> k
               | None ->
-                  let k = settle_kind t in
+                  let k =
+                    try settle_kind t with Fail.E _ -> Name_kind.Unknown
+                  in
                   Atomic.set t.kind (Some k);
                   k)
 
@@ -806,12 +810,12 @@ let names_at t dir =
       (locals ())
   in
   let listed =
-    match Fs.lstat_opt dir with
-      | _ when name_kind t <> Unknown ->
-          List.map (fun l -> Subfolder l) (locals ())
-      | Some ({ st_kind = S_DIR; _ } as st) ->
-          Stat_memo.find_or_read t.listings dir st read
-      | _ -> read ()
+    if name_kind t <> Unknown then List.map (fun l -> Subfolder l) (locals ())
+    else (
+      match Fs.lstat_opt dir with
+        | Some ({ st_kind = S_DIR; _ } as st) ->
+            Stat_memo.find_or_read t.listings dir st read
+        | _ -> read ())
   in
   List.filter_map
     (function

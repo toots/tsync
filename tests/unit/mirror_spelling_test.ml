@@ -59,6 +59,17 @@ let () =
   respelled Profiles.ext4 "ext4" ~file:("a.txt", "b.txt")
     ~folder:("Photos", "Pictures")
 
+(* A name the mirror escapes sits at its handle, which is never its spelling. *)
+let () =
+  mounted Profiles.ext4 "handle" (fun at ->
+      let old = Mirror.create ~kind:Unknown ~cache_root:at d in
+      Mirror.write_file old "Meeting 12:30.txt" (link "Meeting 12:30.txt");
+      ignore (Mirror.record_folder old "Q1: plans" (id "3f2a9c1b7d4e-2"));
+      let t = Mirror.create ~cache_root:at d in
+      p "== escaped names at their handles\n  names: %s\n"
+        (String.concat ", " (Mirror.names t ""));
+      p "  record: %s\n" (record at))
+
 (* An entry drifted from its record after the walk: rewriting it under its
    record gives it the record's spelling, which a rename over it would not. *)
 let () =
