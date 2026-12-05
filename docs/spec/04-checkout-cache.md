@@ -185,11 +185,15 @@ requires rewriting a valid existing file into another form.
   into memory instead. A clean stop writes a base file holding every entry to `file-ids-index`. The
   next start maps it and removes it durably before any marker can change; it cannot lack an
   entry, because only an owner writes markers, and a marker change after it is written removes
-  it. A file that is not a base file is removed and counts as absent. Without it (a crash, a first
+  it. A file that is not a base file (another magic, a count or a path passing its end) is removed
+  and counts as absent. Without it (a crash, a first
   start, a host that is never stopped) the start builds the index from the markers in the
   background, and marker changes made meanwhile are applied when it completes. When a build
-  completes, and when the changes held in memory pass 4096 entries, the owner writes a base file
-  holding every entry, maps it and removes it, and holds no change. Moving or removing a folder
+  completes, and when the changes held in memory pass 4096 entries or an eighth of the base
+  file's, the owner writes every entry to a temporary file, maps it and removes it, and holds no
+  change. That file is never named `file-ids-index` and is not synced, so a crash in between leaves
+  no base file to trust. After a failed write the index stays in memory and the next write waits
+  for twice as many changes. Moving or removing a folder
   reads every entry and changes each one under it.
   Building the index reads every marker, which takes minutes on a large domain, so it never runs
   inside a request: a request resolving a file id waits for the index before it takes the

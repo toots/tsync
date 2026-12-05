@@ -30,6 +30,22 @@ let read_base path =
   if Sys.win32 then Bigstring.of_string (Fs.read_file path)
   else Fs.map_file path
 
+let record_at i = header + (i * record)
+
+(* Every path inside the file and after the records, so no lookup reads past
+   the mapping. *)
+let valid { map; count } =
+  let length = Bigstring.length map in
+  let strings = header + (count * record) in
+  let rec paths_fit i =
+    i = count
+    ||
+    let off = record_at i + id_length in
+    let start = le map off 4 and len = le map (off + 4) 4 in
+    start >= strings && start + len <= length && paths_fit (i + 1)
+  in
+  count >= 0 && count <= (length - header) / record && paths_fit 0
+
 let map path =
   match read_base path with
     | exception _ -> None
@@ -37,11 +53,9 @@ let map path =
     | m when Bigstring.to_string ~off:0 ~len:(String.length magic) m <> magic ->
         None
     | m ->
-        let count = le m (String.length magic) 8 in
-        if count < 0 || header + (count * record) > Bigstring.length m then None
-        else Some { base = Some { map = m; count }; delta = Hashtbl.create 64 }
-
-let record_at i = header + (i * record)
+        let b = { map = m; count = le m (String.length magic) 8 } in
+        if valid b then Some { base = Some b; delta = Hashtbl.create 64 }
+        else None
 
 let compare_at b id i =
   let off = record_at i in
@@ -115,6 +129,7 @@ let move_subtree t ~src ~dst =
     !under
 
 let changes t = Hashtbl.length t.delta
+let base_entries t = match t.base with Some b -> b.count | None -> 0
 
 (* Every entry in id order: the base merged with the changes, which are few. *)
 let iter_sorted t f =
@@ -143,8 +158,7 @@ let put_le buf v n =
     Buffer.add_char buf (Char.chr ((v lsr (8 * i)) land 0xff))
   done
 
-let write t path =
-  let dir = Filename.dirname path in
+let write_temp ?sync t ~dir =
   let count = ref 0 and paths = ref 0 in
   iter_sorted t (fun _ p ->
       incr count;
@@ -153,7 +167,7 @@ let write t path =
   if strings + !paths > 0xffff_ffff then
     Fail.raise_ Fail.Local "the file-id index passes 4 GiB";
   let tmp =
-    Fs.write_temp_with dir (fun fd ->
+    Fs.write_temp_with ?sync dir (fun fd ->
         let buf = Buffer.create 65536 in
         let flush () =
           Fs.write_all fd (Buffer.contents buf);
@@ -176,5 +190,13 @@ let write t path =
         iter_sorted t (fun _ p -> add (fun b -> Buffer.add_string b p));
         flush ())
   in
-  Unix.rename tmp path;
+  tmp
+
+let write t path =
+  let dir = Filename.dirname path in
+  let tmp = write_temp t ~dir in
+  (try Fs.rename tmp path
+   with e ->
+     Fs.unlink_quiet tmp;
+     raise e);
   Fs.fsync_dir dir

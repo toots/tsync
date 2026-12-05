@@ -8,6 +8,7 @@ type t = {
   key_prefix : string;
   by_fid : fid_index ref;
   by_fid_m : Mutex.t;
+  fid_rewrite_at : int ref;  (** changes that start the next rewrite *)
   folders_moved : int Atomic.t;  (** folders moved or removed *)
   mutable touched : (string, unit) Hashtbl.t option;
       (** paths written or moved into since the last {!take_touched}; [None]
@@ -43,6 +44,7 @@ and building = {
    in all at most. *)
 let folders_remembered = 4096
 let names_remembered = 32768
+let min_fid_rewrite = 4096
 
 let create ?kind ~cache_root domain =
   let root = Filename.concat cache_root (Domain_name.to_string domain) in
@@ -54,6 +56,7 @@ let create ?kind ~cache_root domain =
     key_prefix = Key.prefix_to_string (Key.manifests domain);
     by_fid = ref Unbuilt;
     by_fid_m = Mutex.create ();
+    fid_rewrite_at = ref min_fid_rewrite;
     folders_moved = Atomic.make 0;
     touched = None;
     touched_m = Mutex.create ();
@@ -87,30 +90,36 @@ let take_touched t =
 
 let fid_snapshot t = Filename.concat t.root "file-ids-index"
 
-(* 04 §2.3: every entry to a base file, mapped and removed, so only later
-   changes are held in memory; on failure they all stay there. *)
+(* 04 §2.3: every entry to an unsynced temporary file, mapped and removed, so
+   only later changes are held in memory; on failure they all stay there. *)
 let compact_fid_index t idx =
-  if Fid_index.changes idx = 0 then idx
-  else (
-    let file = fid_snapshot t in
-    match Fid_index.write idx file with
-      | exception e ->
-          Log.warn "cannot write the file-id index: %s" (Printexc.to_string e);
-          idx
-      | () ->
-          let mapped = Fid_index.map file in
-          ignore (Fs.release file);
-          Fs.fsync_dir t.root;
-          Option.value ~default:idx mapped)
-
-let max_fid_changes = 4096
+  let rewritten =
+    if Fid_index.changes idx = 0 then Some idx
+    else (
+      match Fid_index.write_temp ~sync:false idx ~dir:t.root with
+        | exception e ->
+            Log.warn "cannot write the file-id index: %s" (Printexc.to_string e);
+            None
+        | tmp ->
+            let mapped = Fid_index.map tmp in
+            ignore (Fs.release tmp);
+            mapped)
+  in
+  match rewritten with
+    | Some m ->
+        t.fid_rewrite_at := max min_fid_rewrite (Fid_index.base_entries m / 8);
+        m
+    | None ->
+        t.fid_rewrite_at := 2 * Fid_index.changes idx;
+        idx
 
 let with_fid_index t f =
   let apply idx =
     f idx;
     t.by_fid :=
       Ready
-        (if Fid_index.changes idx > max_fid_changes then compact_fid_index t idx
+        (if Fid_index.changes idx > !(t.fid_rewrite_at) then
+           compact_fid_index t idx
          else idx)
   in
   Mutex.protect t.by_fid_m (fun () ->
@@ -1069,9 +1078,16 @@ let load_file_ids t =
     if Sys.file_exists file && unbuilt () then Fid_index.map file else None
   in
   if Fs.release file then Fs.fsync_dir t.root;
-  match mapped with
-    | Some idx -> Mutex.protect t.by_fid_m (fun () -> t.by_fid := Ready idx)
-    | None -> ignore (start_fid_build t)
+  let installed =
+    Option.fold mapped ~none:false ~some:(fun idx ->
+        Mutex.protect t.by_fid_m (fun () ->
+            match !(t.by_fid) with
+              | Unbuilt ->
+                  t.by_fid := Ready idx;
+                  true
+              | _ -> false))
+  in
+  if not installed then ignore (start_fid_build t)
 
 let save_file_ids t =
   Mutex.protect t.by_fid_m (fun () ->

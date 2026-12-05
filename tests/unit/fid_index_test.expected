@@ -26,4 +26,6 @@
   00000000000000000000000000000003 -> -
   00000000000000000000000000000004 -> -
   00000000000000000000000000000005 -> top.txt
+== a path cut short maps: false
+== a count past the end maps: false
 == a file of another format maps: false

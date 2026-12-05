@@ -15,7 +15,9 @@ let show label t =
 
 let () =
   let dir =
-    Filename.concat (Filename.get_temp_dir_name ()) "tsync-fid-index-test"
+    Filename.concat
+      (Filename.get_temp_dir_name ())
+      (Printf.sprintf "tsync-fid-index-%d" (Unix.getpid ()))
   in
   Fs.rm_rf dir;
   Fs.mkdir_p dir;
@@ -38,6 +40,15 @@ let () =
   show "== a removed folder" t;
   Fid_index.write t file;
   show "== rewritten and mapped again" (Option.get (Fid_index.map file));
+  let base = In_channel.with_open_bin file In_channel.input_all in
+  let maps label content =
+    Out_channel.with_open_bin file (fun oc -> output_string oc content);
+    Printf.printf "== %s maps: %b\n" label (Fid_index.map file <> None)
+  in
+  maps "a path cut short" (String.sub base 0 (String.length base - 1));
+  maps "a count past the end"
+    (String.sub base 0 8 ^ String.make 7 '\255' ^ "\127"
+    ^ String.sub base 16 (String.length base - 16));
   Out_channel.with_open_bin file (fun oc -> output_string oc "file-id path\000");
   Printf.printf "== a file of another format maps: %b\n"
     (Fid_index.map file <> None);

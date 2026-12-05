@@ -25,5 +25,12 @@ val move_subtree : t -> src:string -> dst:string option -> unit
 (** The changes held in memory. *)
 val changes : t -> int
 
+(** The entries of the base file. *)
+val base_entries : t -> int
+
+(** Writes every entry, sorted, to a new temporary file in [dir], synced unless
+    [sync] is false, and returns its path. *)
+val write_temp : ?sync:bool -> t -> dir:string -> string
+
 (** Writes every entry, sorted, to a base file at [path], durably. *)
 val write : t -> string -> unit
