@@ -466,7 +466,7 @@ let () =
           in
           Sync_state.set_arrival state
             {
-              head = Some 2;
+              head = 2;
               view = None;
               steps =
                 List.filter_map

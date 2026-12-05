@@ -267,7 +267,7 @@ let () =
   Sync_state.set_in_flight state { n = 8; body };
   let arrival : Sync_state.arrival =
     {
-      head = Some 9;
+      head = 9;
       view = None;
       steps =
         [

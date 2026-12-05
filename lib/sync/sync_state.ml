@@ -14,7 +14,7 @@ type settled =
   | Before_folder of Algebra.place option
 
 type arrival = {
-  head : int option;
+  head : int;
   view : Folder_id.t option;
   steps : step list;
   before : (Algebra.key * settled) list;
@@ -299,8 +299,8 @@ let encode_arrival a =
        ((match a.view with
           | Some id -> [("view", `String (Folder_id.to_string id))]
           | None -> [])
-       @ (match a.head with Some h -> [("head", `Int h)] | None -> [])
        @ [
+           ("head", `Int a.head);
            ("steps", `List (List.map step_to_json a.steps));
            ( "before",
              `List
@@ -327,10 +327,7 @@ let decode_arrival body =
             List.assoc_opt "steps" l,
             List.assoc_opt "before" l )
         with
-          | ( ((Some (`Int _) | None) as h),
-              Some (`List steps),
-              Some (`List before) ) ->
-              let head = match h with Some (`Int n) -> Some n | _ -> None in
+          | Some (`Int head), Some (`List steps), Some (`List before) ->
               let* steps = all step_of_json steps in
               let* before = all settled_of_json before in
               let view =

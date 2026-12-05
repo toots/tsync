@@ -155,8 +155,7 @@ and one record:
    ([04 §2.3](../04-checkout-cache.md#23-mirror-entries-and-markers)), with no sync barrier, and a
    folder it merged has its position written by the merge. A lost record costs the next pass a
    longer read, never a wrong view.
-4. A folder whose position the log no longer holds is pulled by state, on its own, after the read,
-   merged a page at a time ([publication §4.11](../algorithms/publication.md)).
+4. A folder whose position the log no longer holds is pulled by state, on its own, after the read.
 
 **What a pass reads.** A process keeps its held folders in memory: each one's path, folder id,
 position and pull-marker time. It learns them from one walk of the mirror at its first pass, and

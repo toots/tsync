@@ -678,29 +678,3 @@
   (<> %{os_type} Win32))
  (action
   (diff walk_stats_test.expected walk_stats_test.output)))
-
-(executable
- (name pull_pages_test)
- (modules pull_pages_test)
- (libraries
-  test_support
-  mock_fs
-  tsync_core
-  tsync_store
-  tsync_checkout
-  tsync_sync
-  unix))
-
-(rule
- (with-stdout-to
-  pull_pages_test.output
-  (run ./pull_pages_test.exe)))
-
-; The test filesystems take '/' paths, which Windows does not give.
-
-(rule
- (alias runtest)
- (enabled_if
-  (<> %{os_type} Win32))
- (action
-  (diff pull_pages_test.expected pull_pages_test.output)))

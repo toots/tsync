@@ -69,11 +69,9 @@ type settled =
   | Before_file of Log_entry.value option
   | Before_folder of Algebra.place option
 
-(** [view]: on a lazy tree, the folder whose position the arrival sets; [head]
-    [None] on a page of a pull by state other than its last (publication §4.11),
-    which sets none. *)
+(** [view]: on a lazy tree, the folder whose position the arrival sets. *)
 type arrival = {
-  head : int option;
+  head : int;
   view : Folder_id.t option;
   steps : step list;
   before : (Algebra.key * settled) list;

@@ -645,10 +645,6 @@ opened. It runs the same protocol **per folder**:
   its keys in the entries above that tree head (§4.7). It then merges (§4.4) with the folder's
   local values and before-values, and sets $h_f$ to the head it read. A folder with nothing
   pending simply takes the main's values.
-- **A pull by state is merged a page at a time**, `pull_page` keys per arrival, the keys it
-  removes first, so a folder of thousands of entries never has them all in one merge. Only the
-  last page sets $h_f$. A pull cut short leaves the folder at its earlier position, or none, so
-  the next pull reads it by state again; the pages already merged then change nothing.
 - **A folder key belongs to the folder it is placed in.** A move of a folder between two folders
   held changes a key of each, and each learns of it at its own pull.
 - **A push** is attempted only when every folder that holds a key of a pending command, and every
