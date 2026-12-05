@@ -228,18 +228,30 @@ let or_close fd f =
    malloc of its own until the GC sweeps it.
 
    A length of 0 may be a pipe or a /proc file. *)
+(* Read straight into a string of the file's length; only a file that grew or
+   reports no length (a pipe, procfs) reads on into a buffer. *)
 let read_fd_all fd =
   let size = Int64.to_int (sys (fun () -> Unix.LargeFile.fstat fd)).st_size in
-  let len = if size = 0 then 1024 else Int.min 65536 (size + 1) in
-  let buf = Buffer.create len and chunk = Bytes.create len in
-  let rec go () =
-    let n = sys (fun () -> Unix.read fd chunk 0 len) in
-    if n > 0 then (
-      Buffer.add_subbytes buf chunk 0 n;
-      go ())
+  let bytes = Bytes.create size in
+  let rec fill off =
+    if off = size then off
+    else (
+      let n = sys (fun () -> Unix.read fd bytes off (size - off)) in
+      if n = 0 then off else fill (off + n))
   in
-  go ();
-  Buffer.contents buf
+  let filled = fill 0 in
+  if filled < size then Bytes.sub_string bytes 0 filled
+  else (
+    let rest = Buffer.create 1024 and chunk = Bytes.create 4096 in
+    let rec go () =
+      let n = sys (fun () -> Unix.read fd chunk 0 4096) in
+      if n > 0 then (
+        Buffer.add_subbytes rest chunk 0 n;
+        go ())
+    in
+    go ();
+    if Buffer.length rest = 0 then Bytes.unsafe_to_string bytes
+    else Bytes.unsafe_to_string bytes ^ Buffer.contents rest)
 
 let read_file_opt p =
   match mounted p with

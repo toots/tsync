@@ -1,4 +1,5 @@
 a 200,000-byte file          true
 an empty file                true
 a 3-byte file                true
+a large file allocated once  true
 a pipe                       true
