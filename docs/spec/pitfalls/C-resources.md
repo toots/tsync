@@ -205,7 +205,7 @@ Measured numbers from the material:
 
 ### C-6.5 A 64 KiB read buffer for every small record
 - **Pitfall** — Reading a whole file allocated a 64 KiB chunk and a 4 KiB buffer per call. The mirror reads a manifest, marker or reverse entry, each under a kilobyte, for every key it merges, and each chunk is above OCaml 5's large-block size, so a malloc of its own until a sweep frees it. A lazy client's first pull of a 2,000-file folder peaked 14 MiB above its start, past the iOS extension's 20 MB limit.
-- **Check** — A whole-file read sizes its buffer from the file's length. The bench of a pull (`tests/bench/pull_mem`) reports anonymous memory and the OCaml heap at the peak; anonymous far above the heap is large blocks or C buffers, and `Gc.Memprof` with `alloc_major` names the site.
+- **Check** — A whole-file read reads into one string of the file's length, and grows only past it (a file that grew, a pipe). A buffer doubling from 64 KiB allocated about 3.5 times the size of a large file, 256 MiB on a large owner's start. The bench of a pull (`tests/bench/pull_mem`) reports anonymous memory and the OCaml heap at the peak; anonymous far above the heap is large blocks or C buffers, and `Gc.Memprof` with `alloc_major` names the site.
 - **Seen** — 2026-12, the iOS extension killed through a camera backup.
 
 ### C-6.6 A memory sampler that shares the scheduler with the work

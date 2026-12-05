@@ -29,6 +29,11 @@ let () =
       ("an empty file", "");
       ("a 3-byte file", "abc");
     ];
+  let p = file "allocation" big in
+  let before = Gc.allocated_bytes () in
+  ignore (Sys.opaque_identity (Fs.read_file p));
+  Printf.printf "%-28s %b\n" "a large file allocated once"
+    (Gc.allocated_bytes () -. before < 1.2 *. float_of_int (String.length big));
   let r, w = Unix.pipe () in
   let piped = String.make 2000 'x' in
   ignore (Unix.write_substring w piped 0 (String.length piped));
