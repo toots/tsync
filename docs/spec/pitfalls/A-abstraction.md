@@ -843,6 +843,11 @@ This file covers mistakes that are true of any implementation in any language: s
 - **Check** — Removals are enacted before placements in a folder (conflict-resolution §4.3), so a clash that exists only inside an arrival never reaches the disk. Every write links without replacing an entry it did not look at, and compares the recorded name of what the filesystem reached (01 §2.8); a name clash goes aside under a name every client computes alike (conflict-resolution §4.1). Test INV-names (conflict-resolution §10) on a case-insensitive filesystem.
 - **Seen** — 2026-11-27, macOS.
 
+### A-8.11 Every lookup paid for the filesystems that conflate names
+- **Pitfall** — The fix of A-8.10 read a record for every component of every lookup, on every filesystem, ext4 included, which conflates nothing. Lookups became 6 to 45 times slower; a cache of the records won the time back and held up to 6 MiB, which the iOS extension, killed at 20 MB, cannot spare.
+- **Check** — The filesystems tsync runs on are known: an exact one conflates nothing, and a preserving one returns the spelling it stores (01 §2.8). Only an unknown one reads records on every lookup. A preserving filesystem keeps the old spelling when a rename replaces an entry under another name of its class, so a write respells the entry first, and a tree written before is checked once.
+- **Seen** — 2026-12, PRs #219 and #220.
+
 ## 9. Security boundaries
 
 ### A-9.1 Multi-key request authorised by its first key
