@@ -11,6 +11,7 @@ struct Owner {
         Core.start(bounded: true)
         Owner.becomeHost
         Notices.start()
+        Footprint.watch()
     }
 
     /// ios.md §4.1: once per process, the keychain as the vault's keystore,
@@ -35,20 +36,23 @@ struct Owner {
         try boot()
         // ios.md §5.1: what the pass brings is announced by its notices.
         if action == "changes_since" {
-            if Notices.refreshesBeforeChanges(domain) {
+            if let skip = Notices.refreshSkip(domain) {
+                Footprint.append("\(domain) refresh \(skip)")
+            } else {
                 let started = Date()
-                let reply = Core.text("request", domain: domain, #"{"action":"refresh"}"#)
+                let reply = Footprint.during("\(domain) refresh") {
+                    Core.text("request", domain: domain, #"{"action":"refresh"}"#)
+                }
                 if refreshCounts(reply) { Notices.refreshed(domain) }
                 Footprint.record(logLabel("refresh", [:], since: started) + passSummary(reply))
-            } else {
-                Footprint.append("\(domain) refresh reused")
             }
         }
         var request = fields
         request["action"] = action
         let line = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
         let started = Date()
-        let text = Core.text("request", domain: domain, line)
+        let ref = (fields["ref"] as? String).map { " \($0)" } ?? ""
+        let text = Footprint.during("\(domain) \(action)\(ref)") { Core.text("request", domain: domain, line) }
         let label = logLabel(action, fields, since: started)
         guard let text else {
             throw OwnerFailure.transport("the core is not started")
@@ -113,9 +117,11 @@ struct Owner {
         guard action == "write" else { return try call(action, fields, cancellation: cancellation) }
         var fields = fields
         fields["await"] = true
-        try Self.enterWrite(cancellation)
-        defer { Self.writes.signal() }
-        return try call(action, fields, cancellation: cancellation)
+        return try Notices.write(domain) {
+            try Self.enterWrite(cancellation)
+            defer { Self.writes.signal() }
+            return try call(action, fields, cancellation: cancellation)
+        }
     }
 
     /// ios.md §4: a write holds a runtime thread in the core until its upload
