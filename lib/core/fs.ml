@@ -224,9 +224,10 @@ let or_close fd f =
         close fd;
         raise e
 
-(* Sized by the file's length: most reads are of records under a kilobyte, and
-   a block above 256 words is a malloc of its own until the GC sweeps it. One
-   byte more sees the end in the first read; a length of 0 may be a /proc file. *)
+(* Most reads are records under a kilobyte, and a block above 256 words is a
+   malloc of its own until the GC sweeps it.
+
+   A length of 0 may be a pipe or a /proc file. *)
 let read_fd_all fd =
   let size = Int64.to_int (sys (fun () -> Unix.LargeFile.fstat fd)).st_size in
   let len = if size = 0 then 1024 else Int.min 65536 (size + 1) in

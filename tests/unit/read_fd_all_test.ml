@@ -1,5 +1,5 @@
-(* Fs.read_fd_all sizes its buffer by the file's length: whatever that length
-   says, it reads the whole content. Linux gives a pipe a length of 0. *)
+(* Linux gives a pipe a length of 0, and a Windows pipe holds 4096 bytes before
+   a write blocks with no reader. *)
 
 open Tsync_core
 
@@ -30,7 +30,7 @@ let () =
       ("a 3-byte file", "abc");
     ];
   let r, w = Unix.pipe () in
-  let piped = String.make 5000 'x' in
+  let piped = String.make 2000 'x' in
   ignore (Unix.write_substring w piped 0 (String.length piped));
   Unix.close w;
   check "a pipe" piped (fun () -> Fs.read_fd_all r);
