@@ -17,6 +17,8 @@ external clone_ : string -> string -> unit = "tsync_clone"
 external terminal_columns_ : Unix.file_descr -> int = "tsync_terminal_columns"
 external drop_mapped_pages : bigstring -> unit = "tsync_drop_mapped_pages"
 external is_network_fs_ : string -> bool = "tsync_is_network_fs"
+external fs_type_ : string -> string option = "tsync_fs_type"
+external stored_name_ : string -> string option = "tsync_stored_name"
 external open_nofollow_ : string -> Unix.file_descr = "tsync_open_nofollow"
 external is_macos_ : unit -> bool = "tsync_is_macos"
 external peer_same_user : Unix.file_descr -> bool = "tsync_peer_same_user"
@@ -90,6 +92,8 @@ type backend = {
   readdir : string -> string list;
   file_times : string -> int * int;
   fsync_dir : string -> unit;
+  fs_type : string;
+  stored_name : string -> string;
 }
 
 let mounts : (string * backend) list Atomic.t = Atomic.make []
@@ -529,6 +533,20 @@ let rec is_network_fs p =
       | exception Unix.Unix_error (ENOENT, _, _) when Filename.dirname p <> p ->
           is_network_fs (Filename.dirname p)
       | exception _ -> true)
+
+let rec fs_type p =
+  match mounted p with
+    | Some b -> Some b.fs_type
+    | None -> (
+        match opt (fun () -> fs_type_ p) with
+          | Some t -> t
+          | None when Filename.dirname p <> p -> fs_type (Filename.dirname p)
+          | None -> None)
+
+let stored_name p =
+  match mounted p with
+    | Some b -> opt (fun () -> b.stored_name p)
+    | None -> Option.join (opt (fun () -> stored_name_ p))
 
 (* ELOOP means the last component is a symbolic link. *)
 let open_nofollow p =

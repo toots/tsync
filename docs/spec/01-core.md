@@ -258,6 +258,38 @@ is at most `NAME_MAX_LOCAL` bytes, does not have the sentinel (§2.6), and conta
     valid marker has no record to compare: it is taken to hold the name it is filed under (its
     name marker when escaped), operations beneath it stay UNPREPARED (04 §2.3), and it is never
     treated as free nor as a clash. A listing names each entry by its recorded name too.
+  - **Known filesystems.** On a filesystem whose kind is known, an entry's spelling on disk
+    stands for its record, so the questions that need no record (does a folder on a path hold
+    its component, is an entry a file or a folder, what names a folder holds) are answered
+    without reading one. A question that reads the record anyway, such as a file's manifest,
+    still compares it.
+
+    | Kind | Filesystems | An entry reached by a component holds it iff |
+    |---|---|---|
+    | exact | ext2, ext3, ext4, XFS, Btrfs, F2FS, tmpfs | always: these conflate no two names |
+    | preserving | APFS, both variants; NTFS | its stored spelling (the name the filesystem returns for the entry itself) equals the component; otherwise its record decides, as above |
+    | unknown | any other: HFS+ (stores NFD), FAT, exFAT, ReFS, ZFS, a network filesystem | its record decides, as above |
+
+    - The kind is decided once per tree, before its first lookup, from the filesystem's type,
+      then confirmed by a probe in a temporary directory (§2.9) of the tree itself, which can sit
+      on another filesystem than the directory holding it. An exact kind
+      finds an entry created as `Aé` (NFC) under neither `aé` nor its NFD spelling. A preserving
+      kind returns the stored spelling `Aé`, then the new spelling after a rename to the NFD one,
+      then after a rename to `aé`. Any other answer makes the kind unknown.
+    - **Spelling follows the record.** A preserving filesystem keeps the old spelling when a
+      rename replaces an entry under another name of its class (APFS does). A write that keeps an
+      entry under a record whose spelling differs first renames the entry to that spelling, and a
+      folder marker is written only on a directory spelled as its name.
+    - **A tree written before.** A tree is taken at its spelling only once a walk has checked
+      every entry's spelling against its record. An entry whose spelling differs from a record
+      the filesystem takes for the same name is renamed to the record's spelling; a folder whose
+      reverse entry ([04](04-checkout-cache.md) §4.9) names its spelling is a move in progress and
+      stays. Any other difference leaves the tree unknown. The walk's outcome is recorded in the
+      tree with the kind it was made under, and the walk is made again when the kind differs.
+    - A folder whose move stopped before its directory was renamed is listed under its old
+      spelling until recovery completes the move, as a lookup finds it there.
+    - A casefold attribute set by hand on a directory of an exact tree is not supported: tsync
+      creates every directory there, and the attribute can only be set on an empty one.
   - A write never replaces an entry it did not look at. A new entry is linked into place with a
     no-replace rename or an exclusive create; a refusal is then checked against the recorded name
     of the entry the filesystem reached. A filesystem with no no-replace rename (NFS, CIFS, some
@@ -555,6 +587,11 @@ the live one.)
   preallocation) and fall back to setting the size when the filesystem cannot reserve.
 - **Disk space** reports available, free and total bytes; a failure to query is reported as
   unknown, never as zero or full.
+- **Filesystem type** names the type of the filesystem holding a path (`apfs`, `ext4`, …), or
+  none where the platform cannot tell; a test filesystem reports its profile's (09 §5.7).
+- **Stored spelling** gives the name a filesystem stores for an entry, which a preserving one
+  can spell otherwise than the path that reached it (§2.8): `getattrlist` with `ATTR_CMN_NAME`
+  on Apple systems, `FindFirstFileW` on Windows, none elsewhere. It costs one system call, about an `lstat`.
 
 ### 6.5 Scheduling
 

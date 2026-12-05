@@ -9,7 +9,9 @@ open Tsync_core
 
 type t
 
-val create : cache_root:string -> Domain_name.t -> t
+(** [kind] fixes the filesystem's kind (01 §2.8) instead of detecting it at the
+    first lookup. *)
+val create : ?kind:Name_kind.t -> cache_root:string -> Domain_name.t -> t
 
 (** [<cache_root>/<domain>]. *)
 val root : t -> string

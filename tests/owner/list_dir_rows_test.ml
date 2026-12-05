@@ -104,6 +104,16 @@ let () =
               }));
       ignore (Handler.call h (Protocol.Sync { full = false }));
       create "staged";
+      (* A staged file's content id appears once its upload is done, so a page
+         and a stat taken around that moment would disagree. *)
+      let rec uploaded n =
+        let r = Handler.call h (Protocol.Stat (Rel "f/staged")) in
+        if r.content_id = None then (
+          if n = 0 then failwith "the staged file was never uploaded";
+          Rt.sleep 0.01;
+          uploaded (n - 1))
+      in
+      uploaded 500;
       let rec pages after =
         folder_ids := 0;
         resolutions := 0;

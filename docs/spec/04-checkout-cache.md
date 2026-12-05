@@ -511,6 +511,10 @@ What a pull does, and what a push requires of the folders held, is
   ([01](01-core.md) §2.8).
 - Every write of a mirror entry or a staged manifest links it into place without replacing an
   entry it did not look at, and every lookup checks the recorded name ([01](01-core.md) §2.8).
+- **Spelling record** `names-checked`, in the domain's directory: the kind of filesystem
+  ([01](01-core.md) §2.8) the mirror tree was found to have, a space, and the kind its lookups
+  use: the same, or `unknown` when the walk found an entry it could not respell. Until its first
+  word names the kind found now, the walk is made again and lookups read records.
 
 ### 4.2 Resolution
 

@@ -666,6 +666,47 @@ CAMLprim value tsync_is_network_fs(value path) {
 
 CAMLprim value tsync_is_macos(value unit) { return Val_false; }
 
+static value some_utf8(const wchar_t *w) {
+  CAMLparam0();
+  CAMLlocal1(s);
+  int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+  s = caml_alloc_string(n > 0 ? n - 1 : 0);
+  if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, (char *)Bytes_val(s), n, NULL, NULL);
+  CAMLreturn(caml_alloc_some(s));
+}
+
+/* The type in lower case, as 01 §2.8 names it: "ntfs", "refs", "exfat". */
+CAMLprim value tsync_fs_type(value path) {
+  CAMLparam1(path);
+  wchar_t *p = wide_path(path);
+  wchar_t root[MAX_PATH + 1], type[MAX_PATH + 1];
+  BOOL ok = GetVolumePathNameW(p, root, MAX_PATH + 1) &&
+            GetVolumeInformationW(root, NULL, 0, NULL, NULL, NULL, type, MAX_PATH + 1);
+  DWORD err = ok ? 0 : GetLastError();
+  caml_stat_free(p);
+  if (!ok) win_fail(err, "statfs", path);
+  for (wchar_t *c = type; *c; c++)
+    if (*c >= L'A' && *c <= L'Z') *c += L'a' - L'A';
+  CAMLreturn(some_utf8(type));
+}
+
+/* 01 §2.8: the spelling NTFS stores for the entry at [path], which a
+   case-insensitive lookup or a short 8.3 name reaches under another. */
+CAMLprim value tsync_stored_name(value path) {
+  CAMLparam1(path);
+  WIN32_FIND_DATAW d;
+  wchar_t *p = wide_path(path);
+  caml_release_runtime_system();
+  HANDLE h = FindFirstFileExW(p, FindExInfoBasic, &d, FindExSearchNameMatch, NULL, 0);
+  DWORD err = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+  if (h != INVALID_HANDLE_VALUE) FindClose(h);
+  caml_acquire_runtime_system();
+  caml_stat_free(p);
+  if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) CAMLreturn(Val_none);
+  if (err) win_fail(err, "FindFirstFileW", path);
+  CAMLreturn(some_utf8(d.cFileName));
+}
+
 CAMLprim value tsync_memory_split(value unit) {
   CAMLparam1(unit);
   CAMLlocal1(res);
@@ -1160,6 +1201,35 @@ CAMLprim value tsync_is_network_fs(value path) {
 
 CAMLprim value tsync_is_macos(value unit) { return Val_false; }
 
+/* The types 01 §2.8 knows; any other is reported by its magic number. */
+CAMLprim value tsync_fs_type(value path) {
+  CAMLparam1(path);
+  CAMLlocal1(name);
+  struct statfs s;
+  char *p = caml_stat_strdup(String_val(path));
+  caml_release_runtime_system();
+  int r = statfs(p, &s), e = errno;
+  caml_acquire_runtime_system();
+  caml_stat_free(p);
+  if (r < 0) { errno = e; uerror("statfs", path); }
+  const char *n;
+  char hex[32];
+  switch ((unsigned long)s.f_type) {
+  case 0xEF53:     n = "ext4"; break; /* ext2, ext3 and ext4 share it */
+  case 0x58465342: n = "xfs"; break;
+  case 0x9123683E: n = "btrfs"; break;
+  case 0xF2F52010: n = "f2fs"; break;
+  case 0x01021994: n = "tmpfs"; break;
+  default:
+    snprintf(hex, sizeof hex, "0x%lx", (unsigned long)s.f_type);
+    n = hex;
+  }
+  name = caml_copy_string(n);
+  CAMLreturn(caml_alloc_some(name));
+}
+
+CAMLprim value tsync_stored_name(value path) { return Val_none; }
+
 /* Resident anonymous and file-backed bytes, from /proc/self/status. */
 CAMLprim value tsync_memory_split(value unit) {
   CAMLparam1(unit);
@@ -1395,6 +1465,47 @@ CAMLprim value tsync_is_network_fs(value path) {
 }
 
 CAMLprim value tsync_is_macos(value unit) { return Val_true; }
+
+CAMLprim value tsync_fs_type(value path) {
+  CAMLparam1(path);
+  CAMLlocal1(name);
+  struct statfs s;
+  char *p = caml_stat_strdup(String_val(path));
+  caml_release_runtime_system();
+  int r = statfs(p, &s), e = errno;
+  caml_acquire_runtime_system();
+  caml_stat_free(p);
+  if (r < 0) { errno = e; uerror("statfs", path); }
+  name = caml_copy_string(s.f_fstypename);
+  CAMLreturn(caml_alloc_some(name));
+}
+
+/* 01 §2.8: the spelling the filesystem stores for the entry at [path], which
+   APFS keeps when another spelling of its name replaced it. */
+CAMLprim value tsync_stored_name(value path) {
+  CAMLparam1(path);
+  CAMLlocal1(name);
+  struct attrlist al = {0};
+  struct {
+    u_int32_t len;
+    attrreference_t ref;
+    char data[NAME_MAX * 3 + 1];
+  } __attribute__((aligned(4), packed)) buf;
+  al.bitmapcount = ATTR_BIT_MAP_COUNT;
+  al.commonattr = ATTR_CMN_NAME;
+  char *p = caml_stat_strdup(String_val(path));
+  caml_release_runtime_system();
+  int r = getattrlist(p, &al, &buf, sizeof buf, FSOPT_NOFOLLOW), e = errno;
+  caml_acquire_runtime_system();
+  caml_stat_free(p);
+  if (r < 0) {
+    if (e == ENOENT || e == ENOTDIR) CAMLreturn(Val_none);
+    errno = e;
+    uerror("getattrlist", path);
+  }
+  name = caml_copy_string((char *)&buf.ref + buf.ref.attr_dataoffset);
+  CAMLreturn(caml_alloc_some(name));
+}
 
 /* Resident anonymous (internal) and file-backed (external) bytes. */
 CAMLprim value tsync_memory_split(value unit) {
