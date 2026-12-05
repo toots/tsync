@@ -203,7 +203,8 @@ Under `<data_dir>/sync/<domain>/`, each written by durable replace, in the order
  "before":[{"file":["3f9a0c1b2d4e-40a","a (conflicted copy from laptop).txt"],"before":null}]}
 ```
 
-- `head`: the position the arrival ends at.
+- `head`: the position the arrival ends at. Absent on a page of a pull by state other than its
+  last ([publication.md](algorithms/publication.md) §4.11): such a page sets no position.
 - `view` (lazy tree only): the id of the folder whose position the arrival sets
   ([publication.md](algorithms/publication.md) §4.11). Absent on a full tree.
 - `steps`, in an order in which each can be applied to the local tree

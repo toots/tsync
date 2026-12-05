@@ -687,11 +687,12 @@ module Make (C : Engine_ctx.S) = struct
           | `Folder i, Before_folder v -> Sync_state.set_folder sync_state i v
           | _ -> ())
       !diverted;
-    (match a.view with
-      | None -> Sync_state.set_position sync_state a.head
-      | Some id ->
+    (match (a.view, a.head) with
+      | _, None -> ()
+      | None, Some head -> Sync_state.set_position sync_state head
+      | Some id, Some head ->
           Option.iter
-            (fun dir -> set_folder_position dir a.head)
+            (fun dir -> set_folder_position dir head)
             (Mirror.key_of_id mirror id));
     if recovered then stamp_generation ()
     else
@@ -1307,7 +1308,7 @@ module Make (C : Engine_ctx.S) = struct
   let arrive_by_state ?narrate () =
     let { head; theirs; read } = state_read ?narrate () in
     Sync_state.clear_in_flight sync_state;
-    let changed = merge_and_enact ~head theirs in
+    let changed = merge_and_enact ~head:(Some head) theirs in
     Sync_state.state_read sync_state;
     (read, changed)
 
@@ -1577,7 +1578,7 @@ module Make (C : Engine_ctx.S) = struct
                         with
                         | Ok () ->
                             ( `Entries (List.length entries),
-                              merge_and_enact ~head theirs )
+                              merge_and_enact ~head:(Some head) theirs )
                         | Error why ->
                             Log.warn
                               "%s: entries %d to %d do not apply to the local \
@@ -1696,7 +1697,32 @@ module Make (C : Engine_ctx.S) = struct
          gives it, since the next pull marker leaves that record. *)
       if own_position dir <> Some head then set_folder_position dir head;
       0)
-    else merge_and_enact ~view:id ~head theirs
+    else merge_and_enact ~view:id ~head:(Some head) theirs
+
+  let removes : Log_entry.command -> bool = function
+    | `File (_, _, None) | `Folder (_, _, None) -> true
+    | _ -> false
+
+  (* publication §4.11: a pull by state, [page] keys per arrival, its removals
+     first; only the last page sets the folder's position, so a pull cut short
+     is read by state again. *)
+  let merge_by_state ~page dir id =
+    let head, commands = by_state dir id in
+    let removals, rest = List.partition removes commands in
+    let rec pages n changed = function
+      | cs when List.compare_length_with cs page <= 0 ->
+          Log.debug "pull of %s by state: %d keys in %d arrivals" dir
+            (List.length commands) n;
+          changed + merge_view dir id (head, cs)
+      | cs ->
+          let now = leaving id (List.take page cs) in
+          let changed =
+            if now = [] then changed
+            else changed + merge_and_enact ~view:id ~head:None now
+          in
+          pages (n + 1) changed (List.drop page cs)
+    in
+    pages 1 0 (removals @ rest)
 
   (* publication §4.11, a pull: an arrival for one folder, by the entries
      after its position, or by state when it has none or they are pruned;
@@ -1707,10 +1733,10 @@ module Make (C : Engine_ctx.S) = struct
     let merge = merge_view dir id in
     let rec pages h changed =
       match fetch ~max:page h with
-        | `Pruned -> changed + merge (by_state dir id)
+        | `Pruned -> changed + merge_by_state ~page dir id
         | `Entries entries -> (
             match followable entries with
-              | `By_state -> changed + merge (by_state dir id)
+              | `By_state -> changed + merge_by_state ~page dir id
               | `Yes ->
                   let head = h + List.length entries in
                   let changed =
@@ -1721,7 +1747,7 @@ module Make (C : Engine_ctx.S) = struct
     in
     let changed =
       match folder_position dir with
-        | None -> merge (by_state dir id)
+        | None -> merge_by_state ~page dir id
         | Some h -> pages h 0
     in
     mark_pulled dir;

@@ -45,7 +45,7 @@ let () =
             in
             Sync_state.set_arrival state
               {
-                head = Option.value ~default:0 (M.activity ()).position;
+                head = Some (Option.value ~default:0 (M.activity ()).position);
                 view = None;
                 steps =
                   [
