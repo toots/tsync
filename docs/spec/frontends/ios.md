@@ -178,7 +178,12 @@ whole change feed of [file-provider.md](file-provider.md) §6.5, over the feed a
 - **Changes**: `refresh`, then `changes_since`. The refresh waits for its pass up to
   `refresh_patience` ([android.md §3.2](android.md#32-freshness-without-a-background-cycle)), so
   the changes answered include what the pass brought; a pass longer than that announces the rest
-  by its notices, and the system asks again.
+  by its notices, and the system asks again. A change read signalled only by the extension's own
+  notices skips the refresh when one ended in that domain within `notice_refresh_reuse`: those
+  changes are already in the local log, and a refresh after each of a backup's writes keeps a pass
+  running beside every change read, which together pass the memory limit. The system coalesces
+  signals, so a signal from the app or a push folded into such a read gets its pass from the next
+  read that refreshes.
 - **Signals**: the extension signals the working set of a domain after each `changed` and
   `recovered` notice naming it, read from the bridge's notices
   ([android.md §4.2](android.md#42-notices)), and once at each domain boot. The app signals every
@@ -188,6 +193,10 @@ whole change feed of [file-provider.md](file-provider.md) §6.5, over the feed a
 A refresh pass runs only while the system lets the extension run, which is while one of its
 callbacks is pending: one cut short by suspension is taken up by the next signal. While neither the Files app nor the tsync app is in use, a push from
 the domain's server signals (§5.3), else the app's background runs do (§5.2).
+
+| Parameter | Recommended | Constraint |
+|---|---|---|
+| `notice_refresh_reuse` | 60 s | above `refresh_patience`, so a stream of notices refreshes about once a minute |
 
 ### 5.2 In the background
 

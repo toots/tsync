@@ -7,6 +7,9 @@ enum Notices {
     private static let lock = NSLock()
     private static var started = false
     private static var booted = Set<String>()
+    private static var noticed = Set<String>()
+    private static var lastRefresh: [String: Date] = [:]
+    static let noticeRefreshReuse: TimeInterval = 60
 
     /// One thread for the process, blocked on the bridge between notices.
     static func start() {
@@ -27,6 +30,9 @@ enum Notices {
                     event == "changed" || event == "recovered"
                 else { continue }
                 Footprint.append("\(domain) notice \(event)")
+                lock.lock()
+                noticed.insert(domain)
+                lock.unlock()
                 signal(domain)
             }
         }
@@ -37,6 +43,22 @@ enum Notices {
         lock.lock()
         defer { lock.unlock() }
         return booted.insert(domain).inserted
+    }
+
+    /// ios.md §5.1: false when a notice signalled this change read and a refresh
+    /// ended within `noticeRefreshReuse`; each read takes the notices before it.
+    static func refreshesBeforeChanges(_ domain: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let byNotice = noticed.remove(domain) != nil
+        let recent = lastRefresh[domain].map { Date().timeIntervalSince($0) < noticeRefreshReuse } ?? false
+        return !(byNotice && recent)
+    }
+
+    static func refreshed(_ domain: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        lastRefresh[domain] = Date()
     }
 
     /// The system coalesces signals, so each notice signals.

@@ -302,6 +302,11 @@ Measured numbers from the material:
 - **Check** — Paged enumeration snapshots once and pages over the snapshot.
 - **Seen** — fed3bc67.
 
+### C-8.10 A refresh after each local write
+- **Pitfall** — The iOS extension ran a 20 s `refresh` before every change read, and during a camera backup every write's own `changed` notice signalled one. A pass that ran past its patience overlapped the next change read; peaks reached 19.9 MiB, and the system killed the extension at 20 MB about every 21 s, ending the backup each time.
+- **Check** — A change read that only the process's own notices signalled reuses a recent refresh (`ios §5.1`, `notice_refresh_reuse`). Memory budgets under a hard cap are measured with real uploads, not only against a local store.
+- **Seen** — device logs 2026-12-04, after #217.
+
 ## 9. Round trips and network cost
 
 ### C-9.1 Cost proportional to the shard space, not the data
