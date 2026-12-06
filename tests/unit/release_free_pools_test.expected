@@ -1,2 +1,3 @@
 emptied pools stay outside the heap: true
+the heap's free space alone would not compact: true
 housekeeping gives them back: true
