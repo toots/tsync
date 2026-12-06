@@ -383,8 +383,8 @@ let () =
   p "private: %b\n" (Fs.is_private path);
   Fs.rm_rf dir
 
-(* A collection gives back the pools it emptied, so the heap a compaction
-   frees is one whose survivors are scattered: one block in ten kept. *)
+(* A heap whose survivors are scattered, one block in ten kept, holds free
+   space only a compaction gives back. *)
 let scattered = ref [||]
 
 let scatter_over ~at_peak bytes =

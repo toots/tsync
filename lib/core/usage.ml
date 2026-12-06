@@ -40,11 +40,6 @@ let sample () =
 let bytes words = words * (Sys.word_size / 8)
 let compacted_heap = Atomic.make 0
 
-let release () =
-  Gc.compact ();
-  trim ();
-  Atomic.set compacted_heap (bytes (Gc.quick_stat ()).heap_words)
-
 (* The heap and the memory outside it as the last {!collect_if_grown} left
    them. *)
 let collected = Atomic.make (0, 0)
@@ -53,6 +48,15 @@ let held () =
   let u = sample () in
   (u.heap, max 0 (Option.value ~default:u.private_ u.anonymous - u.heap))
 
+(* Memory outside the heap as the last {!release} left it. *)
+let released_outside = Atomic.make 0
+
+let release () =
+  Gc.compact ();
+  trim ();
+  Atomic.set compacted_heap (bytes (Gc.quick_stat ()).heap_words);
+  Atomic.set released_outside (snd (held ()))
+
 let collect_if_grown ?(growth = 16 * 1024 * 1024) () =
   let heap, outside = held () and heap0, outside0 = Atomic.get collected in
   if heap > heap0 + growth || outside > outside0 + growth then (
@@ -60,16 +64,27 @@ let collect_if_grown ?(growth = 16 * 1024 * 1024) () =
     Atomic.set collected (held ()))
   else Atomic.set collected (min heap heap0, min outside outside0)
 
+(* The baseline starts at 0, so a process's first call compacts once: one set
+   on first use could be taken at a start-up peak and never fire. *)
 let release_if_fragmented ?(free = 16 * 1024 * 1024) () =
   collect_if_grown ();
   let before = Gc.quick_stat () in
-  if bytes before.free_words > free then (
+  let compact () =
+    let outside = snd (held ()) in
     release ();
-    Log.info "compacted the heap from %s to %s (%s live)"
+    Log.info "compacted the heap from %s to %s (%s live), %s outside it to %s"
       (Narrate.size (bytes before.heap_words))
       (Narrate.size (bytes (Gc.quick_stat ()).heap_words))
-      (Narrate.size (bytes before.live_words)))
-  else trim ()
+      (Narrate.size (bytes before.live_words))
+      (Narrate.size outside)
+      (Narrate.size (Atomic.get released_outside))
+  in
+  if bytes before.free_words > free then compact ()
+  else (
+    trim ();
+    let outside = snd (held ()) and baseline = Atomic.get released_outside in
+    if outside > baseline + free then compact ()
+    else Atomic.set released_outside (min baseline outside))
 
 let release_growth = Atomic.make (64 * 1024 * 1024)
 let set_release_growth bytes = Atomic.set release_growth bytes
