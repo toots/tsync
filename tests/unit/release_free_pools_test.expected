@@ -1,0 +1,2 @@
+emptied pools stay outside the heap: true
+housekeeping gives them back: true

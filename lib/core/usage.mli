@@ -40,12 +40,12 @@ val release : unit -> unit
 val collect_if_grown : ?growth:int -> unit -> unit
 
 (** {!collect_if_grown}, then {!release} when more than [free] bytes (default 16
-    MiB) of the major heap are free, as the last collection counted them,
+    MiB) of the major heap are free, as the last collection counted them, or
+    when the memory outside the heap grew by [free] since the last {!release},
     logging the heap before and after; else {!trim}. For work that never ends,
-    such as a daemon's background copies. A collection gives back the pools it
-    empties; the free space of pools still holding a live block, such as a
-    burst's scattered survivors, only a compaction does, and a heap growing with
-    live data has none to give. *)
+    such as a daemon's background copies. Pools a collection empties stay mapped
+    and uncounted until a compaction, as does the free space of pools holding a
+    burst's scattered survivors. *)
 val release_if_fragmented : ?free:int -> unit -> unit
 
 (** The growth {!compact_if_grown} allows: 64 MiB unless the host set it

@@ -228,6 +228,11 @@ Measured numbers from the material:
 - **Check** — The index is a sorted base file read through a mapping, plus the changes since in memory, rewritten past 4096 changes (04 §2.3). `tests/bench/fid_index_bench` at 300k entries: 56.9 MiB table against 0.001 MiB mapped, 0.4 µs a lookup.
 - **Seen** — 2026-12, the Files owner on jelly, measured with memtrace.
 
+### C-6.10 Emptied heap pools no counter shows
+- **Pitfall** — OCaml 5 keeps a pool a sweep empties mapped on a global free list, for reuse, and counts it neither in `heap_words` nor in `free_words`; only `Gc.compact` unmaps it. After a start-up peak of 124 MiB the Files owner's heap read 7 MiB while 128 MiB of emptied pools stayed resident, and housekeeping, which compacted on free words only, never ran a compaction, and `malloc_trim` cannot reach memory malloc did not hand out.
+- **Check** — Housekeeping also compacts when the anonymous memory outside the heap grew by 16 MiB since the last compaction (`Usage.release_if_fragmented`). `tests/unit/release_free_pools_test` drops about 100 MiB of small blocks and checks that one housekeeping gives it back.
+- **Seen** — 2026-12, the Files owner on jelly after a file-id index rebuild.
+
 ## 7. Disk, descriptors and blocking calls
 
 ### C-7.1 Blocking syscalls on scheduler workers

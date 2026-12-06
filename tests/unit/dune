@@ -533,3 +533,18 @@
  (alias runtest)
  (action
   (diff fid_index_test.expected fid_index_test.output)))
+
+(executable
+ (name release_free_pools_test)
+ (modules release_free_pools_test)
+ (libraries tsync_core unix))
+
+(rule
+ (with-stdout-to
+  release_free_pools_test.output
+  (run ./release_free_pools_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff release_free_pools_test.expected release_free_pools_test.output)))
