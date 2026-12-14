@@ -71,6 +71,51 @@ let fresh ~now timestamp =
 let verify ~secret ~meth ~target ~timestamp ~signature:given body =
   Eqaf.equal given (signature ~secret ~meth ~target ~timestamp body)
 
+let receipt_header = "x-tsync-received"
+let answer_header = "x-tsync-answer"
+let answer_signature_header = "x-tsync-answer-signature"
+let body_hash body = Digestif.SHA256.(to_hex (digest_bigstring body))
+
+let pieces_hash write =
+  let hash = ref Digestif.SHA256.empty in
+  write (fun piece -> hash := Digestif.SHA256.feed_bigstring !hash piece);
+  Digestif.SHA256.(to_hex (get !hash))
+
+let signed_headers headers =
+  List.filter_map
+    (fun (name, value) ->
+      let name = String.lowercase_ascii name in
+      if
+        String.starts_with ~prefix:"x-tsync-" name
+        && name <> receipt_header
+        && name <> answer_signature_header
+      then Some (name, value)
+      else None)
+    headers
+  |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+  |> List.map (fun (name, value) -> name ^ ":" ^ value ^ "\n")
+  |> String.concat ""
+
+let answer_signature ~secret ~request ~status ~headers body_hash =
+  Digestif.SHA256.(
+    to_hex
+      (hmac_string ~key:secret
+         (String.concat "\n"
+            [
+              "ANSWER";
+              request;
+              Printf.sprintf "%03d" status;
+              to_hex (digest_string (signed_headers headers));
+              body_hash;
+            ])))
+
+let answer_verifies ~secret ~request ~status ~headers body =
+  match List.assoc_opt answer_signature_header headers with
+    | Some given ->
+        Eqaf.equal given
+          (answer_signature ~secret ~request ~status ~headers (body_hash body))
+    | None -> false
+
 let upload_max_lifetime = 30. *. 86400.
 
 let upload_hmac ~secret ~target expires =
@@ -263,7 +308,6 @@ let read_body c =
 
 let read_text c = Bigstring.to_string (bytes c (u32 c))
 let partial_header = "x-tsync-partial"
-let receipt_header = "x-tsync-received"
 let receipt ~epoch at = Printf.sprintf "%s:%.0f" epoch (at *. 1e6)
 
 let receipt_of_string v =

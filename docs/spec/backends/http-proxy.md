@@ -17,7 +17,7 @@ A backend entry in a domain's `backends` array:
 
 | Field | Type | Default | Rule |
 |---|---|---|---|
-| `url` | string | required | `http(s)://host[:port][/base/path]`. No userinfo, query or fragment; a trailing `/` is dropped. `http` is accepted only for a loopback host ([security §9](../algorithms/security-model.md#9-tls)). Anything else is refused by config validation. |
+| `url` | string | required | `http(s)://host[:port][/base/path]`. No userinfo, query or fragment; a trailing `/` is dropped. `http` is accepted only for a loopback host or a local-network host ([security §9](../algorithms/security-model.md#9-tls)), and every answer acted on is then verified (§3.5). Anything else is refused by config validation. |
 | `secret` | string, secret | required | Shared HMAC key; equals the `secret` of the server's binding for this domain. At least `min_secret_length` characters ([security §10.1](../algorithms/security-model.md#101-generation-and-strength)). Masked in every report. |
 | `ca_certificate` | path | blank | PEM bundle replacing the system trust store for this backend ([security §9](../algorithms/security-model.md#9-tls)). |
 
@@ -34,7 +34,7 @@ One driver instance serves one domain; the domain's prefix is fixed at construct
 - HTTP/1.1 over TCP, or TLS for `https`, verified per [security §9](../algorithms/security-model.md#9-tls).
 - Keep-alive connections MAY be reused. A client MUST close an idle connection before the server's `keepalive_timeout` ([security §11](../algorithms/security-model.md#11-request-size-and-time-limits-listener)), and redials once a reused connection found dead before the request left, signing the request again for that attempt: the first signature may be older than the clock-skew window, as after a suspend that held the request.
 - **Stall timeout** `stall_timeout` (300 s): a request whose body upload or answer goes that long without a byte moving is abandoned as TRANSIENT/LINK. It is not a latency budget; a slow but moving transfer never trips it.
-- Request headers: `x-tsync-timestamp`, `x-tsync-signature`, `host`, `content-length`. Clients MUST send `content-length` (never a chunked request body) so a server can refuse an oversized body before reading it.
+- Request headers: `x-tsync-timestamp`, `x-tsync-signature`, `host`, `content-length`, and `x-tsync-answer` in cleartext (§3.5). Clients MUST send `content-length` (never a chunked request body) so a server can refuse an oversized body before reading it.
 - Answers may use `content-length` or chunked encoding. A client MUST accept both.
 - **Receipt stamp.** Every answer to a signed request (§5.1–§5.4) carries `x-tsync-received: <epoch>:<µs>`. `µs`, decimal digits, is the server's monotonic clock in microseconds when it finished reading the request head. `epoch`, 16 lowercase hex digits drawn at random when the server starts, names that clock's origin ([uplink-governor A10](../algorithms/uplink-governor.md#2-system-model-and-assumptions)). It is not signed: it steers only upload pacing.
 - A reverse proxy in front of a server MUST allow ≥ 35 s without response bytes (watch long-poll), MUST pass `x-tsync-*` headers unaltered, and MUST forward the query unaltered.
@@ -90,6 +90,40 @@ Secret `s3cret`, timestamp `1727600000`. Canonical strings shown with each line 
 | `PUT /o/dHN5bmMvZG9jcy9tYW5pZmVzdHMvYWIvZi0w?if_absent=1`, body `hello` | `PUT\n/o/…?if_absent=1\n1727600000\n2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824` | `aaad0b84828445ef41805f42d64c59c051d88f21456c8308b72e691dfbc40ad5` |
 | `GET /list?mode=all&prefix=tsync/docs/manifests/` | `GET\n/list?mode=all&prefix=tsync/docs/manifests/\n1727600000\ne3b0…b855` | `4dda143e2738745c9629ec63e6e4904e5073531994ffa52d1a4cfed35e080f87` |
 | `GET /domains` | `GET\n/domains\n1727600000\ne3b0…b855` | `88bfa097567658cbf464de58b53601df613701a09f172016c78f22a9148b3e2d` |
+
+### 3.5 Answer signature
+
+A client whose URL is `http://` sends, on every request of §3.1:
+
+```
+x-tsync-answer: signed
+```
+
+A server that authenticated such a request adds to its answer, whatever the status:
+
+```
+x-tsync-answer-signature: lowercase-hex( HMAC-SHA256( key = UTF-8 bytes of the secret,
+                            msg = "ANSWER" "\n" REQUEST_SIGNATURE "\n" STATUS "\n" HEADERS "\n"
+                                  lowercase-hex(SHA-256(body)) ) )
+```
+
+- `REQUEST_SIGNATURE`: the request's `x-tsync-signature`, byte for byte.
+- `STATUS`: the status code, three decimal digits.
+- `HEADERS`: `lowercase-hex(SHA-256(lines))`, where `lines` has one `name ":" value "\n"` per answer header whose name starts with `x-tsync-`, names in lower case and in byte order. `x-tsync-received` (§2) and `x-tsync-answer-signature` are left out. No such header gives the hash of the empty string.
+- `body`: the exact body bytes after any transfer decoding; empty for a `HEAD` answer.
+- The secret is the one that verified the request: for §5.4, where several routes may verify, they hold the same secret.
+
+`x-tsync-answer` is not part of the signed request, and need not be: removing it yields an answer the client refuses, and adding it only adds a header to the answer.
+
+**Client.** With `x-tsync-answer` sent, every answer MUST carry a signature equal, in constant time, to the one recomputed from the request signature of the attempt that was answered. Otherwise the answer is CORRUPT ([security §4.3](../algorithms/security-model.md#43-answers)). The exceptions are the statuses a server gives before it authenticates or instead of answering: 400, 401, 405, 408, 413, 414, 429, 431 and every status from 500. They are taken as the failures they name, signed or not.
+
+**Server.** The answers of §5.5 and §5.7 are never signed. A server MAY compute the body hash of a streamed answer by producing the body twice.
+
+Test vector: secret `s3cret`, the `GET /domains` request of §3.4, answer `200` with no `x-tsync-` header and body `{"domains":[]}`:
+
+| Canonical string | Signature |
+|---|---|
+| `ANSWER\n88bf…3e2d\n200\ne3b0…b855\n9682f312f23e078bb135f23ea5a178b178e75c02d33672f20044d18c6d258928` | `1fab8d6638194b7c7f2c9536d4ba89d2918ffe4dc267bbb2cfeb01d632731caa` |
 
 ---
 
@@ -430,6 +464,7 @@ There is no version negotiation. The **core** every server answers is: the objec
 | `x-tsync-kind` on 409 | header absent | REFUSED/`other` |
 | `x-tsync-received` | header absent or malformed | `probe` answers none: the governor reads the round trip only |
 | 204 on DELETE of nothing | a 200 | reads as "removed" |
+| Answer signature (§3.5) | an answer without `x-tsync-answer-signature` | a cleartext client refuses the answer as CORRUPT: there is no unsigned fallback. The 404 of a missing endpoint is unsigned too, so over cleartext none of the fallbacks above applies; a server that signs has every endpoint here |
 | 409 for permanent failures | a 500 | retried by the ladder before failing |
 | 401 for an unserved domain | a 404 with a non-empty body | REFUSED (§6.3, §8.1). A HEAD, which has no body, relies on the binding memo, refreshed whenever the capability memo is. |
 
@@ -463,6 +498,8 @@ A server MUST answer every client that uses only the core correctly: new endpoin
 - Read-only: a 403 surfaces as the contract's not-writable failure.
 - Permanent failures: a 409 costs exactly one request and its text and kind reach the caller; two 500s then a 409 cost three requests; a `missing_chunks` 409 delivers the named keys to the writer.
 - A 401 carries `Date`; a client whose clock is off by more than the window reports clock skew.
+- Answer signature: the vector of §3.5 reproduces; a changed status, body, `x-tsync-` header or request signature fails, and `x-tsync-received` changes nothing. A server signs a 200, a 404, a 412 and a store failure of a request that asked, a listing included, and signs nothing unasked. A cleartext client against a server that does not sign fails CORRUPT on a 200 and on a 404, in one request each, and never reads them as data; so does an answer whose body or `x-tsync-` header changed on the way, and an unsigned 403. Header lines are ordered by name.
+- URL: `http://` to a loopback host, a `.local` name and each local-network range is accepted; to any other host, and to a name that only resembles such an address, it is refused.
 - Capabilities: a failed first ask is not remembered; the next ask sends all four again.
 - Watch: sends `wait=30` and `last_seen` exactly as its token, none when it has none; returns at once on an answer with `x-tsync-watched`; sleeps the floor on one without or on a failure, which costs one request.
 - `/domains` and `/stats` require a valid signature from some route and list only the domains that secret opens.

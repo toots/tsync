@@ -31,7 +31,7 @@ https://tsync.example.org/join/<token>#<key>
   characters, generated, never caller-chosen.
 - `key` is 32 bytes from the platform CSPRNG, base64url without padding (43 characters). It is in the
   fragment, which an HTTP client never sends: no server, store, proxy or log sees it.
-- The link MUST use `https://` unless its host is a loopback address.
+- The link MUST use `https://` unless its host is a loopback address or a local-network host ([security §9](security-model.md#9-tls)). Fetched in cleartext, a link's answer carries no signature, since no secret is held yet: only the sealed payload is authentic, by the key. What travels beside it (the preview, the expiry, a 404 or 410) can be altered on the path: it MAY be shown or refuse the join, and MUST NOT add to what the payload grants.
 
 ---
 

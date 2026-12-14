@@ -48,27 +48,7 @@ let is_token s =
   n >= 32 && n <= 128
   && String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) s
 
-(* §2: https, or http to a loopback host. *)
-let scheme_allowed base =
-  let host_of rest =
-    let stop =
-      Option.value ~default:(String.length rest) (String.index_opt rest '/')
-    in
-    let authority = String.sub rest 0 stop in
-    if String.starts_with ~prefix:"[" authority then
-      String.sub authority 0
-        (Option.value ~default:(String.length authority)
-           (Option.map succ (String.index_opt authority ']')))
-    else
-      String.sub authority 0
-        (Option.value ~default:stop (String.index_opt authority ':'))
-  in
-  if String.starts_with ~prefix:"https://" base then true
-  else if String.starts_with ~prefix:"http://" base then (
-    let host = host_of (String.sub base 7 (String.length base - 7)) in
-    host = "localhost" || host = "[::1]"
-    || String.starts_with ~prefix:"127." host)
-  else false
+let scheme_allowed base = Field_spec.http_url ~local_network:true base = None
 
 let rec last_join s i =
   if i < 0 then None

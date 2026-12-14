@@ -38,9 +38,17 @@ type value =
 
 val is_loopback : string -> bool
 
-(** Refuses plain http to a host that is not a loopback address; a bare host is
-    accepted when [bare_host]. *)
-val http_url : ?bare_host:bool -> string -> string option
+(** security §9: a [.local] name or a private or link-local address literal, an
+    IPv6 one in its brackets or bare. *)
+val is_local_network : string -> bool
+
+(** Whether a host may be reached without TLS; [local_network] is the exception
+    of the http-proxy backend and of setup links. *)
+val cleartext_allowed : local_network:bool -> string -> bool
+
+(** Refuses plain http to a host that is not {!cleartext_allowed}; a bare host
+    is accepted when [bare_host]. *)
+val http_url : ?bare_host:bool -> ?local_network:bool -> string -> string option
 
 val min_secret_length : int
 val secret_length : string -> string option

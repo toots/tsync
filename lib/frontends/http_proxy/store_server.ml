@@ -496,6 +496,29 @@ let verifies (r : Server.request) params body secret =
              body
     | _ -> false
 
+(* wire §3.5. A streamed body is produced twice, so its writer must give the
+   same bytes each time. *)
+let signed (r : Server.request) secret (response : Server.response) =
+  match (header r W.answer_header, header r "x-tsync-signature") with
+    | Some "signed", Some request ->
+        let hash =
+          match response.body with
+            | _ when r.meth = "HEAD" -> W.body_hash Bigstring.empty
+            | Empty -> W.body_hash Bigstring.empty
+            | String s -> W.body_hash (Bigstring.of_string s)
+            | Bigstring bytes | Held { bytes; _ } -> W.body_hash bytes
+            | Stream { write; _ } -> W.pieces_hash write
+        in
+        let signature =
+          W.answer_signature ~secret ~request ~status:response.status
+            ~headers:response.headers hash
+        in
+        {
+          response with
+          headers = (W.answer_signature_header, signature) :: response.headers;
+        }
+    | _ -> response
+
 let fresh (r : Server.request) =
   match header r "x-tsync-timestamp" with
     | Some ts -> W.fresh ~now:(Unix.gettimeofday ()) ts
@@ -1085,20 +1108,21 @@ let listener_endpoint t (r : Server.request) params =
         match verified_routes t r params with
           | [] -> unauthorized t
           | routes ->
-              json
-                (`Assoc
-                   [
-                     ( "domains",
-                       `List
-                         (List.map
-                            (fun route ->
-                              `Assoc
-                                [
-                                  ("name", `String route.name);
-                                  ("readOnly", `Bool route.read_only);
-                                ])
-                            routes) );
-                   ]))
+              signed r (List.hd routes).secret
+              @@ json
+                   (`Assoc
+                      [
+                        ( "domains",
+                          `List
+                            (List.map
+                               (fun route ->
+                                 `Assoc
+                                   [
+                                     ("name", `String route.name);
+                                     ("readOnly", `Bool route.read_only);
+                                   ])
+                               routes) );
+                      ]))
     | "GET", ("/stats" | "/api/v1/stats") -> (
         count t "stats";
         match verified_routes t r params with
@@ -1124,11 +1148,12 @@ let listener_endpoint t (r : Server.request) params =
                   warnings = [];
                 }
               in
-              if r.path = "/stats" then
-                text 200
-                  (Tsync_status.Status_text.render ~now:(Unix.gettimeofday ())
-                     machine)
-              else json (R.machine_to_yojson machine))
+              signed r (List.hd routes).secret
+                (if r.path = "/stats" then
+                   text 200
+                     (Tsync_status.Status_text.render
+                        ~now:(Unix.gettimeofday ()) machine)
+                 else json (R.machine_to_yojson machine)))
     | _ -> raise Not_found
 
 (* §A9.8: a thumbnailer reads a share through this listener, on loopback when
@@ -1317,7 +1342,7 @@ let answer_request t (r : Server.request) read_body route =
           in
           match listener_endpoint t r params with
             | response -> response
-            | exception Not_found ->
+            | exception Not_found -> (
                 let op = parse_op t r params in
                 count t (tally op);
                 let limit = body_limit t op in
@@ -1369,10 +1394,15 @@ let answer_request t (r : Server.request) read_body route =
                   let partial =
                     Codec.header r.headers W.partial_header = Some "1"
                   in
-                  try counted t route body (execute ~partial t route op body)
-                  with Fail.E f -> store_failure t f
+                  (* Signed before it is counted: hashing a streamed body
+                     produces it once more, which is not traffic. *)
+                  try
+                    counted t route body
+                      (signed r route.secret (execute ~partial t route op body))
+                  with Fail.E f -> signed r route.secret (store_failure t f)
                 in
-                if is_data op then admitted t go else go ())
+                try if is_data op then admitted t go else go ()
+                with Answer response -> signed r route.secret response))
   with Answer response -> response
 
 let stamped t (r : Server.request) =

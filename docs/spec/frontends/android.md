@@ -286,7 +286,8 @@ Before the core initialises:
 
 **Cleartext.** The core's network traffic does not go through the platform's network stack, so the
 platform's cleartext switch does not reach it. On this host the core MUST refuse to connect to a
-cleartext URL whose host is not a loopback address, even when a config names one, and
+cleartext URL whose host is neither a loopback address nor a local-network host
+([security §9](../algorithms/security-model.md#9-tls)), even when a config names one, and
 `check_config` MUST refuse such a config.
 
 ### 4.2 Notices
@@ -425,7 +426,7 @@ checked. Properties of the shared handler are [08](../08-frontends.md)'s.
 - Concurrent reads from foreign threads return exact bytes; a read after close is −EBADF; an open of
   an absent reference is −ENOENT; a handle keeps serving the version it opened after the file is
   rewritten.
-- A cleartext backend URL to a non-loopback host is refused by `check_config` and by the core.
+- A cleartext backend URL to a host that is neither loopback nor on the local network is refused by `check_config` and by the core.
 
 **Freshness**
 - With the mirror wiped, listing root works without any sync and reads only root; descending reads

@@ -65,7 +65,7 @@ link on a local store                    refused: domains[0].backends[0]: "link"
 relative local path                      refused: domains[0].backends[0].path: must be absolute or start with ~/
 member named ..                          refused: domains[0].backends[0].name: invalid backend name ".."
 short http-proxy secret                  refused: domains[0].frontends[0].secret: must have at least 32 characters
-plain http to a remote host              refused: domains[0].backends[0].url: plain http is refused for a host that is not a loopback address
+plain http to a remote host              refused: domains[0].backends[0].url: plain http is refused for a host that is neither a loopback address nor on the local network (a .local name or a private address)
 plain http to loopback                   ok: F ro=false backends=nas:main
 two presenting frontends                 refused: domains[0].frontends: at most one presenting frontend (fuse, file_provider, android) per domain
 backend type not built                   refused: domains[0].backends[0].type: backend type "ftp" is unknown or not compiled into this build (built: gcs, http-proxy, local, s3)

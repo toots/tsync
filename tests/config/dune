@@ -90,3 +90,18 @@
  (alias runtest)
  (action
   (diff summary_test.expected summary_test.output)))
+
+(executable
+ (name cleartext_host_test)
+ (modules cleartext_host_test)
+ (libraries tsync_core))
+
+(rule
+ (with-stdout-to
+  cleartext_host_test.output
+  (run ./cleartext_host_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff cleartext_host_test.expected cleartext_host_test.output)))

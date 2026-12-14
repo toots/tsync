@@ -1,0 +1,19 @@
+== a server that signs
+  get: body
+  get of an absent key: none
+  head: 4
+  listing, streamed: 1 entries
+  read-only put: refused/read_only
+== signatures removed on the way
+  get: corrupt/other in 1 request(s)
+  get of an absent key: corrupt/other in 1 request(s)
+  head: corrupt/other in 1 request(s)
+  listing: corrupt/other
+  read-only put: corrupt/other
+== a body changed on the way
+  get: corrupt/other
+== a header changed on the way
+  head: corrupt/other
+== asked or not
+  a request that asks: HTTP 200, signed true
+  a request that does not: HTTP 200, signed false

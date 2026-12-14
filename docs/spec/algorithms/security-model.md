@@ -86,12 +86,17 @@ The wire format is owned by [backends/http-proxy §3](../backends/http-proxy.md#
 ### 4.2 Freshness and replay
 
 - The server MUST refuse a request whose timestamp is not a decimal integer or differs from its clock by more than `max_clock_skew` (300 s; MUST NOT exceed 900 s). The timestamp is checked before the body is read (§11).
-- There is no nonce. Within the window an identical request can be replayed by whoever observed it. The protocol keeps this harmless in two ways: TLS (§9) keeps requests from being observed on the path, and every operation is idempotent for a given request. A replayed mutation can still undo a later write by another request inside the window; this is accepted only because observing the request requires breaking TLS or controlling an endpoint.
+- There is no nonce. Within the window an identical request can be replayed by whoever observed it. The protocol keeps this harmless in two ways: TLS (§9) keeps requests from being observed on the path, and every operation is idempotent for a given request. A replayed mutation can still undo a later write by another request inside the window; this is accepted only because observing the request requires breaking TLS or controlling an endpoint. On a cleartext local-network connection (§9) anyone on that network observes the request, and the operator who named such a host accepts that replay with it.
 - A new non-idempotent operation MUST NOT be added to the protocol without a nonce and a server-side replay cache.
 
 ### 4.3 Answers
 
-Answers are not signed. Their integrity rests on TLS alone, which is why TLS is required off loopback (§9).
+- Under TLS an answer's integrity rests on the connection and it is not signed.
+- A client that reaches a server in cleartext (§9), loopback included so that one rule covers every `http://` URL, MUST ask for signed answers on every request, and MUST verify the signature of every answer except those a server cannot sign: the refusals it makes before authenticating (400, 401, 405, 408, 413, 414, 431) and the transient ones (429 and every status from 500). An answer whose signature is absent or wrong is CORRUPT, never its status: it fails at once, and is not retried as a lost connection would be. The exempt statuses only ever fail the request, as invalid, denied or transient, and carry nothing the client acts on, so forging one gains nothing that dropping the connection would not. A 403, a 404 and a 409 are not exempt: they name an absence, a read-only domain or a typed refusal that callers act on.
+- The signature is an HMAC-SHA256 keyed with the domain's secret over the request's own signature, the status, the answer's `x-tsync-` headers and the SHA-256 of the body ([http-proxy §3.5](../backends/http-proxy.md#35-answer-signature)). The request's signature binds the answer to one method, target, timestamp and body.
+- A server MUST sign every answer to a request it authenticated that asks for it. A refusal made before authentication is not signed: no secret is known yet. That includes the 404 of a path the server does not have, so over cleartext a missing endpoint reads as CORRUPT, not as a capability to fall back from ([http-proxy §10](../backends/http-proxy.md#10-peer-capabilities)); a server that signs has every endpoint of this specification.
+- An answer can be replayed only to a byte-identical request signed in the same second.
+- Signing gives integrity, not secrecy: in cleartext every request and answer is readable on the path.
 
 ### 4.4 Upload signatures
 
@@ -101,8 +106,10 @@ when it is made and sent by the system when it chooses, so its signature differs
 - It carries an expiry instead of a timestamp, at most `upload_max_lifetime` (30 days) ahead; a
   server refuses one past it or further ahead. The domain's secret is its only authority, as for any
   write.
-- It does not cover the body, which its signer never holds. The body's integrity rests on TLS (§9),
-  as answers' do (§4.3).
+- It does not cover the body, which its signer never holds. The body's integrity rests on TLS (§9).
+  A host MUST NOT hand the system an upload for a cleartext server (§9): the system verifies no
+  answer signature (§4.3), so neither the body nor the answer would be protected. Such a server is
+  treated as one that takes no uploads, and the files go through the core.
 - Within its lifetime an observed upload can be replayed. That is harmless because it can only
   carry the same bytes to the same path: committing content the path already holds writes nothing,
   and a new file meeting other content is refused.
@@ -243,9 +250,11 @@ Some clients are less privileged than the owner process (the sandboxed macOS ext
 
 ## 9. TLS
 
-- A client MUST use TLS to reach a listener or store whose host is not a loopback address. An `http://` URL to a non-loopback host MUST be refused at config validation.
+- A client MUST use TLS to reach a listener or store whose host is not a loopback address, with one exception: an `http-proxy` backend and a setup link MAY name a **local-network host** in cleartext. Any other `http://` URL to a non-loopback host MUST be refused at config validation.
+- **Local-network host.** Decided from the URL's text alone, with no name resolved: a name ending in `.local` (mDNS), or an address literal in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7` or `fe80::/10`. A name is never one by resembling an address: `10.0.0.1.example.org` is a host like any other.
+- Cleartext to a local-network host is the operator's statement that the network is trusted. Everything sent is readable by whoever is on it; what the client still requires is that answers are authentic (§4.3). The exception stops at the `http-proxy` backend because its answers can be signed, and a bucket endpoint's cannot.
 - The server certificate MUST be verified against a trust store, with hostname verification. There is no option to disable verification.
-- **Trust store**: the platform's system store by default (on Windows the user's and the machine's root stores), read at connection setup or reloaded at least at every process start. On Android it is the platform's system CA store only: user-installed CAs MUST NOT be trusted (a user-installed CA is a common interception vector, and apps do not trust them by default); a private CA is trusted only when configured explicitly (`ca_certificate`, below). Cleartext traffic is disallowed except to loopback.
+- **Trust store**: the platform's system store by default (on Windows the user's and the machine's root stores), read at connection setup or reloaded at least at every process start. On Android it is the platform's system CA store only: user-installed CAs MUST NOT be trusted (a user-installed CA is a common interception vector, and apps do not trust them by default); a private CA is trusted only when configured explicitly (`ca_certificate`, below). Cleartext traffic is disallowed except to loopback and to a local-network host.
 - **Private CA**: a backend MAY name a PEM bundle (`ca_certificate`). The server certificate MUST then chain to a certificate in that bundle, which replaces the system store for that backend only. Hostname verification still applies.
 - A listener serving plaintext MUST bind only loopback addresses unless its `bind` option names another address explicitly (a TLS terminator on another host). The operator accepts that hop.
 - A TLS listener loads its certificate and key at start; a missing or unreadable file is fatal to the listener.

@@ -1,0 +1,21 @@
+== vector
+request   88bfa097567658cbf464de58b53601df613701a09f172016c78f22a9148b3e2d
+body hash 9682f312f23e078bb135f23ea5a178b178e75c02d33672f20044d18c6d258928
+signature 1fab8d6638194b7c7f2c9536d4ba89d2918ffe4dc267bbb2cfeb01d632731caa
+== what it binds
+as signed                          true
+wrong secret                       false
+another request                    false
+another status                     false
+another body                       false
+an added x-tsync- header           false
+x-tsync-received added             true
+another header added               true
+upper-case hex                     false
+no signature                       false
+== headers
+order does not matter              true
+a value does                       true
+a name before the one it prefixes  true
+== a body in pieces
+hashes as the whole                true

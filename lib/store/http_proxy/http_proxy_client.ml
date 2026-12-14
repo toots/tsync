@@ -4,7 +4,7 @@ let fields =
   Field_spec.
     [
       f ~required:true
-        ~check:(http_url ~bare_host:false)
+        ~check:(http_url ~bare_host:false ~local_network:true)
         "url" "Server URL" String;
       f ~secret:true ~required:true ~check:secret_length "secret"
         "Shared secret" String;
@@ -21,6 +21,8 @@ type t = {
   name : string;
   domain : Domain_name.t;
   secret : string;
+  verified_answers : bool;
+      (** cleartext: answers are asked signed and checked (§3.5) *)
   endpoint : Tsync_http.Client.endpoint;
   health : Health.t;
   traffic : Store.traffic;
@@ -85,6 +87,25 @@ let failure t ~op (r : answer) =
   in
   raise (Fail.E (Fail.make ~op kind reason))
 
+(* §3.5: what a server answers before it authenticates, or instead of
+   answering, cannot be signed and only ever fails the request. *)
+let unsigned_refusal status =
+  List.mem status [400; 401; 405; 408; 413; 414; 429; 431] || status >= 500
+
+let authentic t ~request (r : answer) =
+  if
+    t.verified_answers
+    && (not (unsigned_refusal r.status))
+    && not
+         (W.answer_verifies ~secret:t.secret ~request ~status:r.status
+            ~headers:r.headers r.body)
+  then
+    Fail.corrupt
+      "%s: HTTP %d from %s is not signed with the shared secret; a server \
+       reached over plain http must sign its answers"
+      t.name r.status
+      (Tsync_http.Client.url t.endpoint)
+
 let request ?(mode = Store.Wait) ?(chunk = false) ?(headers = []) t ~meth
     ?(query = []) ?(body = Bigstring.empty) path =
   let target =
@@ -93,14 +114,19 @@ let request ?(mode = Store.Wait) ?(chunk = false) ?(headers = []) t ~meth
   (* Counted once answered: an attempt that never reached the peer sent
      nothing. *)
   let send pace =
+    let signature = ref "" in
     let r =
       Tsync_http.Client.request ~stall:stall_timeout ?pace t.endpoint ~meth
         ?body:(if meth = "PUT" || meth = "POST" then Some body else None)
         ~headers:(fun () ->
-          headers @ W.sign ~secret:t.secret ~meth ~target body)
+          let signed = W.sign ~secret:t.secret ~meth ~target body in
+          signature := List.assoc "x-tsync-signature" signed;
+          headers @ signed
+          @ if t.verified_answers then [(W.answer_header, "signed")] else [])
         target
     in
     ignore (Atomic.fetch_and_add t.traffic.uploaded (Bigstring.length body));
+    authentic t ~request:!signature r;
     r
   in
   let r =
@@ -519,13 +545,16 @@ let create ?spill ~domain ~admission ~name fields =
       | Some s -> s
       | None -> Fail.invalid "backend %s: no secret" name
   in
+  let endpoint =
+    Tsync_http.Client.endpoint ?ca_file:(str "ca_certificate") ?spill url
+  in
   let t =
     {
       name;
       domain;
       secret;
-      endpoint =
-        Tsync_http.Client.endpoint ?ca_file:(str "ca_certificate") ?spill url;
+      verified_answers = Tsync_http.Client.cleartext endpoint;
+      endpoint;
       health = Health.create name;
       traffic = Store.new_traffic ();
       admission;

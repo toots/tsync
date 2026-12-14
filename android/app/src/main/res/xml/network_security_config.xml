@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- security-model §9: cleartext only to loopback; system authorities only. -->
+<!-- security-model §9: the platform's stack sends cleartext only to loopback; the core's own
+     connections, which may reach a local-network host, do not pass through it. System
+     authorities only. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>

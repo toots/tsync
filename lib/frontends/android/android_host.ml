@@ -65,7 +65,7 @@ let init ?bounds ?trust_store ~transfer_root () =
       Option.iter Usage.set_release_growth b.release_growth)
     bounds;
   Atomic.set host (Some { trust_store; transfer_root });
-  Atomic.set Tsync_http.Transport.cleartext_loopback_only true
+  Atomic.set Tsync_http.Transport.cleartext_local_only true
 
 (* android §4.1: the core's traffic does not pass the platform's cleartext
    switch, so the config is checked here too. *)
@@ -81,12 +81,16 @@ let refuse_cleartext (dom : Config.domain) =
                 List.hd (String.split_on_char ']' authority) ^ "]"
               else List.hd (String.split_on_char ':' authority)
             in
-            if not (Tsync_http.Transport.is_loopback name) then
+            if
+              not
+                (Tsync_http.Transport.is_loopback name
+                || Field_spec.is_local_network name)
+            then
               raise
                 (Config.Invalid
                    (Printf.sprintf
-                      "backend %s: %s is a cleartext URL, which this device \
-                       refuses; use https://"
+                      "backend %s: %s is a cleartext URL to a host off the \
+                       local network, which this device refuses; use https://"
                       b.bname url))
         | _ -> ())
     dom.backends

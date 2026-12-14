@@ -61,6 +61,20 @@ location / {
 
 If the proxy runs on another machine, the server must listen beyond localhost. That is plain HTTP on your network, so it has to be asked for by name: `"bind": "0.0.0.0"`, or a specific address.
 
+## On a local network, without a certificate
+
+A server that only machines on its own network use can skip TLS. Leave out the `ssl_*` options and name the addresses to listen on:
+
+```json
+{ "type": "http-proxy", "port": 8080, "bind": "0.0.0.0", "secret": "<at least 32 characters>" }
+```
+
+Clients then use `http://` with the server's `.local` name or its private address, such as `http://nas.local:8080` or `http://192.168.1.20:8080`. Any other host is refused over plain HTTP.
+
+- Nothing is encrypted: anyone on that network can read what is transferred. Use it only on a network you trust.
+- Requests are signed with the secret, and so is every answer a client acts on, so nobody without it can make a request of their own or alter an answer. Someone on the network can still send a request they saw again within five minutes, which can undo a write made in between.
+- The status page asks for HTTPS or `localhost`, so open it on the server itself.
+
 ## The clients
 
 ```json
@@ -82,7 +96,7 @@ If the proxy runs on another machine, the server must listen beyond localhost. T
 ```
 
 - The domain's `name` must be the one on the server.
-- `url` must be `https://`. Plain `http://` is accepted only for localhost.
+- `url` must be `https://`. Plain `http://` is accepted only for localhost and for a server [on the local network](#on-a-local-network-without-a-certificate).
 - For a certificate signed by your own authority, add `"ca_certificate": "/path/to/ca.pem"`.
 - The client uses the server's chunk size, so that setting lives in one place.
 - The clocks of client and server must agree within five minutes: requests are signed with the time.
