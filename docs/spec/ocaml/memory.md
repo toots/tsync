@@ -57,13 +57,15 @@ and that each process reports its memory ([07 §5.5](../07-daemon-cli.md#55-tsyn
   sent (`madvise(MADV_DONTNEED)` on mappings only; the mapping is private and never written, so a
   later read pages it back in), and the owner's housekeeping compacts once more than 16 MiB of the major
   heap is free as the last collection counted it, or once the anonymous memory outside the heap
-  grew past a trigger since the last compaction (`Usage.release_if_fragmented`), logging the heap
-  before and after and the time taken. Only a pass that saw neither grow since the previous one
-  collects or compacts: `Gc.compact` runs three full major cycles before compacting, all domains
-  stopped, and a burst still under way takes back what it gives. The trigger starts at 16 MiB and
-  doubles, up to 256 MiB, after each compaction that gives back less than half the growth: a busy
-  owner's malloc'd buffers grow memory outside the heap as emptied pools do, but only `malloc_trim`
-  returns them. A collection keeps the pools it empties mapped on the runtime's free list,
+  grew by 16 MiB since the last compaction (`Usage.release_if_fragmented`), logging the heap
+  before and after and the time taken. One fiber per process runs it, whatever the domains served.
+  A compaction on growth outside the heap that gives back less than half of it makes that trigger
+  sit out its next 1, 2, 4, up to 64 passes over it, and one that gives back more ends the backoff:
+  a busy owner's malloc'd buffers grow memory outside the heap as emptied pools do, but only
+  `malloc_trim` returns them, and `Gc.compact` runs three full major cycles, all domains stopped,
+  before compacting. The full collection before it runs only on a pass that saw neither the heap nor
+  the memory outside it grow, the runtime's pacing collecting a process that allocates.
+  A collection keeps the pools it empties mapped on the runtime's free list,
   counted neither in the heap nor in its free space, and only a compaction unmaps them: the Files
   owner kept 128 MiB of them after its file-id index rebuild left a 7 MiB heap. A compaction also
   gives back the free space of pools a burst's survivors are scattered over (one block in ten kept of 40 MiB: 41 MiB of

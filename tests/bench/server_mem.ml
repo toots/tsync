@@ -72,8 +72,7 @@ let () =
       Rt.sleep 5.;
       show "idle 5 s";
       Usage.release_if_fragmented ();
-      Usage.release_if_fragmented ();
-      show "after two housekeeping passes";
+      show "after housekeeping";
       Option.iter
         (fun s ->
           Printf.printf "pid %d\n%!" (Unix.getpid ());

@@ -1,8 +1,7 @@
-24 MiB of buffers, past the 16 MiB trigger, still growing: keeps
-24 MiB of buffers, past the 16 MiB trigger, settled: compacts
-24 MiB more, under the trigger the futile compaction doubled, still growing: keeps
-24 MiB more, under the trigger the futile compaction doubled, settled: keeps
-40 MiB more, past the doubled trigger, still growing: keeps
-40 MiB more, past the doubled trigger, settled: compacts
-40 MiB more, under the trigger doubled again, still growing: keeps
-40 MiB more, under the trigger doubled again, settled: keeps
+pass 1, 24 MiB more buffers: compacts
+pass 2, 24 MiB more buffers: keeps
+pass 3, 24 MiB more buffers: compacts
+pass 4, 24 MiB more buffers: keeps
+pass 5, 24 MiB more buffers: keeps
+pass 6, 24 MiB more buffers: compacts
+pass 7, 24 MiB more buffers: keeps
