@@ -47,10 +47,58 @@ let host_of_url url =
       | Some i -> String.sub hostport 0 i
       | None -> hostport)
 
-(* security §9: plaintext only to a loopback host. *)
-let http_url ?(bare_host = false) url =
+let all_of chars s = s <> "" && String.for_all (String.contains chars) s
+
+let octets host =
+  let parts = String.split_on_char '.' host in
+  match List.map int_of_string_opt parts with
+    | [Some a; Some b; Some c; Some d]
+      when List.for_all (all_of "0123456789") parts
+           && List.for_all (fun octet -> octet <= 255) [a; b; c; d] ->
+        Some (a, b)
+    | _ -> None
+
+(* The first group of an IPv6 literal, in its brackets or bare: no name holds a
+   colon. *)
+let ipv6_prefix host =
+  let n = String.length host in
+  let host =
+    if n >= 2 && host.[0] = '[' && host.[n - 1] = ']' then
+      String.sub host 1 (n - 2)
+    else host
+  in
+  match String.split_on_char ':' host with
+    | group :: _ :: _
+      when all_of "0123456789abcdef" group && String.length group <= 4 ->
+        int_of_string_opt ("0x" ^ group)
+    | _ -> None
+
+(* security §9: decided from the text, so no resolver answer can widen it. *)
+let is_local_network host =
+  let host = String.lowercase_ascii host in
+  match (octets host, ipv6_prefix host) with
+    | Some (a, b), _ ->
+        a = 10
+        || (a = 172 && b >= 16 && b <= 31)
+        || (a = 192 && b = 168)
+        || (a = 169 && b = 254)
+    | None, Some group ->
+        group land 0xfe00 = 0xfc00 || group land 0xffc0 = 0xfe80
+    | None, None ->
+        String.length host > 6
+        && String.ends_with ~suffix:".local" host
+        && all_of "abcdefghijklmnopqrstuvwxyz0123456789-." host
+
+let cleartext_allowed ~local_network host =
+  is_loopback host || (local_network && is_local_network host)
+
+let http_url ?(bare_host = false) ?(local_network = false) url =
   if String.starts_with ~prefix:"http://" url then
-    if is_loopback (host_of_url url) then None
+    if cleartext_allowed ~local_network (host_of_url url) then None
+    else if local_network then
+      Some
+        "plain http is refused for a host that is neither a loopback address \
+         nor on the local network (a .local name or a private address)"
     else Some "plain http is refused for a host that is not a loopback address"
   else if String.starts_with ~prefix:"https://" url || bare_host then None
   else Some "expected an http(s) URL"

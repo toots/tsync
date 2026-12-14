@@ -31,7 +31,7 @@ https://tsync.example.org/join/<token>#<key>
   characters, generated, never caller-chosen.
 - `key` is 32 bytes from the platform CSPRNG, base64url without padding (43 characters). It is in the
   fragment, which an HTTP client never sends: no server, store, proxy or log sees it.
-- The link MUST use `https://` unless its host is a loopback address.
+- The link MUST use `https://` unless its host is a loopback address or a local-network host ([security §9](security-model.md#9-tls)).
 
 ---
 

@@ -2,6 +2,7 @@ open Tsync_core
 open Tsync_store
 open Tsync_http
 module P = Tsync_http_proxy.Store_server
+module W = Tsync_http_proxy_client.Proxy_wire
 
 let p = Contract.p
 let secret = String.make 40 's'
@@ -411,15 +412,41 @@ let () =
                 ("200 OK", Unix.gettimeofday (), ""))
               else ("404 Not Found", Unix.gettimeofday (), "")
             in
+            (* wire §3.5: over plain http a server signs; the portal and the
+               refusal of a request it could not authenticate do not. *)
+            let signature =
+              match
+                List.find_map
+                  (fun line ->
+                    match String.index_opt line ':' with
+                      | Some i
+                        when String.sub line 0 i = "x-tsync-signature"
+                             && not (!skewed || !portal) ->
+                          Some
+                            (String.trim
+                               (String.sub line (i + 1)
+                                  (String.length line - i - 1)))
+                      | _ -> None)
+                  (String.split_on_char '\n' head)
+              with
+                | Some request ->
+                    Printf.sprintf "%s: %s\r\n" W.answer_signature_header
+                      (W.answer_signature ~secret ~request
+                         ~status:(int_of_string (String.sub status 0 3))
+                         ~headers:[]
+                         (W.body_hash (Bigstring.of_string body)))
+                | None -> ""
+            in
             Transport.write_string t
               (Printf.sprintf
                  "HTTP/1.1 %s\r\n\
                   date: %s\r\n\
-                  content-length: %d\r\n\
+                  %scontent-length: %d\r\n\
                   connection: close\r\n\
                   \r\n\
                   %s"
-                 status (Codec.http_date date) (String.length body) body);
+                 status (Codec.http_date date) signature (String.length body)
+                 body);
             Transport.close t;
             serve ()
           in

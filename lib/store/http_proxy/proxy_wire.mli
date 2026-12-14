@@ -50,6 +50,37 @@ val verify :
   Bigstring.t ->
   bool
 
+(** §3.5: sent with the value [signed] by a client that verifies answers. *)
+val answer_header : string
+
+val answer_signature_header : string
+
+(** Lower-case hex SHA-256, the body's part of an answer signature. *)
+val body_hash : Bigstring.t -> string
+
+(** {!body_hash} of a body produced in pieces. *)
+val pieces_hash : ((Bigstring.t -> unit) -> unit) -> string
+
+(** §3.5: [x-tsync-answer-signature] for an answer to the request signed
+    [request], over its status, its [x-tsync-] headers and its body's hash. *)
+val answer_signature :
+  secret:string ->
+  request:string ->
+  status:int ->
+  headers:(string * string) list ->
+  string ->
+  string
+
+(** Constant-time comparison of the answer's signature header against the
+    recomputed one; false without the header. *)
+val answer_verifies :
+  secret:string ->
+  request:string ->
+  status:int ->
+  headers:(string * string) list ->
+  Bigstring.t ->
+  bool
+
 (** security-model §4.4: how far ahead an upload signature may expire. *)
 val upload_max_lifetime : float
 

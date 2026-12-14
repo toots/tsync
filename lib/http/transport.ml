@@ -171,10 +171,13 @@ let is_loopback host =
         List.for_all (fun octet -> octet >= 0 && octet <= 255) [b; c; d]
     | _ -> false
 
-let cleartext_loopback_only = Atomic.make false
+let cleartext_local_only = Atomic.make false
 
 let connect ?(handshake_timeout = connect_timeout) ?tls ~host ~port () =
-  if tls = None && Atomic.get cleartext_loopback_only && not (is_loopback host)
+  if
+    tls = None
+    && Atomic.get cleartext_local_only
+    && not (is_loopback host || Tsync_core.Field_spec.is_local_network host)
   then Fail.raise_ Fail.Refused "%s: cleartext connections are refused" host;
   match tls with
     | None -> plain (connect_fd ~host ~port)

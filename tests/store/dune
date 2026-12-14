@@ -449,3 +449,46 @@
   (<> %{os_type} Win32))
  (action
   (diff push_test.expected push_test.output)))
+
+(executable
+ (name answer_signature_test)
+ (modules answer_signature_test)
+ (libraries tsync_core tsync_http_proxy_client))
+
+(rule
+ (with-stdout-to
+  answer_signature_test.output
+  (run ./answer_signature_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff answer_signature_test.expected answer_signature_test.output)))
+
+(executable
+ (name proxy_unsigned_test)
+ (modules proxy_unsigned_test)
+ (libraries
+  tsync_core
+  tsync_store
+  tsync_http
+  tsync_http_proxy_client
+  tsync_http_proxy
+  unix))
+
+; The proxy serves a local store, and Windows holds neither (cloud-files §2).
+
+(rule
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (with-stdout-to
+   proxy_unsigned_test.output
+   (run ./proxy_unsigned_test.exe))))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff proxy_unsigned_test.expected proxy_unsigned_test.output)))

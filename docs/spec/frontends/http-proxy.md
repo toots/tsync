@@ -47,7 +47,7 @@ Options live per domain in the domain's `frontends` array, e.g. `{"type":"http-p
 | option | type | default | scope | rule |
 |---|---|---|---|---|
 | `port` | int 1–65535 | 443 with TLS, else 80 | listener | at most one distinct value across bindings |
-| `bind` | comma-separated addresses | all addresses with TLS, loopback without | listener | same uniqueness; plaintext on a non-loopback address only when named here ([security §9](../algorithms/security-model.md#9-tls)) |
+| `bind` | comma-separated addresses | all addresses with TLS, loopback without | listener | same uniqueness; plaintext on a non-loopback address only when named here: a TLS terminator on another host, or clients on a trusted local network, whose answers the server signs ([security §9](../algorithms/security-model.md#9-tls), [§4.3](../algorithms/security-model.md#43-answers)) |
 | `max_concurrent` | int > 0 | derived (§A5) | listener | same uniqueness |
 | `ssl_certificate`, `ssl_certificate_key` | paths | blank = plaintext | listener | same uniqueness; both or neither |
 | limit options of [security §11](../algorithms/security-model.md#11-request-size-and-time-limits-listener) | sizes, durations, counts | as listed there | listener | same uniqueness; positive |

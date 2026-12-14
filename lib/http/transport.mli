@@ -32,8 +32,9 @@ type tls = { host : string; ca_file : string option }
 val is_loopback : string -> bool
 
 (** Set by a host whose platform cannot veto the core's traffic (android §4.1):
-    a connection without TLS to a host that is not {!is_loopback} is REFUSED. *)
-val cleartext_loopback_only : bool Atomic.t
+    a connection without TLS is REFUSED unless its host is {!is_loopback} or on
+    the local network (security §9). *)
+val cleartext_local_only : bool Atomic.t
 
 (** Connects to the first address of [host] that answers, IPv4 or IPv6, each
     within [CONNECT_TIMEOUT] (10 s). The whole TLS handshake is bounded by
