@@ -25,4 +25,6 @@ let () =
   Printf.printf "the heap's free space alone would not compact: %b\n"
     ((Gc.quick_stat ()).free_words * (Sys.word_size / 8) < mib 16);
   Usage.release_if_fragmented ();
-  Printf.printf "housekeeping gives them back: %b\n" (outside () < held - mib 64)
+  Usage.release_if_fragmented ();
+  Printf.printf "a settled housekeeping pass gives them back: %b\n"
+    (outside () < held - mib 64)

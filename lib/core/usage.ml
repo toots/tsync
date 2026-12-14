@@ -51,11 +51,17 @@ let held () =
 (* Memory outside the heap as the last {!release} left it. *)
 let released_outside = Atomic.make 0
 
+(* The heap and the memory outside it as the previous housekeeping pass
+   measured them. *)
+let previous_pass = Atomic.make (0, 0)
+
 let release () =
   Gc.compact ();
   trim ();
   Atomic.set compacted_heap (bytes (Gc.quick_stat ()).heap_words);
-  Atomic.set released_outside (snd (held ()))
+  let held = held () in
+  Atomic.set released_outside (snd held);
+  Atomic.set previous_pass held
 
 let collect_if_grown ?(growth = 16 * 1024 * 1024) () =
   let heap, outside = held () and heap0, outside0 = Atomic.get collected in
@@ -64,27 +70,62 @@ let collect_if_grown ?(growth = 16 * 1024 * 1024) () =
     Atomic.set collected (held ()))
   else Atomic.set collected (min heap heap0, min outside outside0)
 
-(* The baseline starts at 0, so a process's first call compacts once: one set
-   on first use could be taken at a start-up peak and never fire. *)
-let release_if_fragmented ?(free = 16 * 1024 * 1024) () =
+let max_outside_growth = 256 * 1024 * 1024
+
+(* The growth outside the heap that triggers a compaction; 0 until the first
+   pass sets it to [free]. *)
+let outside_growth = Atomic.make 0
+
+(* Malloc'd buffers a busy process keeps cycling look like emptied pools but no
+   compaction frees them, so each compaction that gives back less than half the
+   growth doubles the trigger, and one that gives back more resets it. *)
+let adjust_outside_growth ~free ~baseline ~before ~after =
+  if before - after < (before - baseline) / 2 then
+    Atomic.set outside_growth
+      (min max_outside_growth (2 * Atomic.get outside_growth))
+  else Atomic.set outside_growth free
+
+(* The runtime's own pacing collects while the process allocates, and a burst
+   still under way takes back what a compaction gives, so a pass that saw growth
+   only trims. *)
+let settled ~free =
+  let heap, outside = held () and heap0, outside0 = Atomic.get previous_pass in
+  Atomic.set previous_pass (heap, outside);
+  heap <= heap0 + (free / 16) && outside <= outside0 + (free / 16)
+
+let compact ~(before : Gc.stat) ~outside =
+  let started = Unix.gettimeofday () in
+  release ();
+  let after = Atomic.get released_outside in
+  Log.info
+    "compacted the heap from %s to %s (%s live), %s outside it to %s, in %.0f \
+     ms"
+    (Narrate.size (bytes before.heap_words))
+    (Narrate.size (bytes (Gc.quick_stat ()).heap_words))
+    (Narrate.size (bytes before.live_words))
+    (Narrate.size outside) (Narrate.size after)
+    ((Unix.gettimeofday () -. started) *. 1000.);
+  after
+
+let release_settled ~free =
   collect_if_grown ();
   let before = Gc.quick_stat () in
-  let compact () =
-    let outside = snd (held ()) in
-    release ();
-    Log.info "compacted the heap from %s to %s (%s live), %s outside it to %s"
-      (Narrate.size (bytes before.heap_words))
-      (Narrate.size (bytes (Gc.quick_stat ()).heap_words))
-      (Narrate.size (bytes before.live_words))
-      (Narrate.size outside)
-      (Narrate.size (Atomic.get released_outside))
-  in
-  if bytes before.free_words > free then compact ()
+  if bytes before.free_words > free then
+    ignore (compact ~before ~outside:(snd (held ())))
   else (
     trim ();
     let outside = snd (held ()) and baseline = Atomic.get released_outside in
-    if outside > baseline + free then compact ()
+    if outside > baseline + Atomic.get outside_growth then
+      adjust_outside_growth ~free ~baseline ~before:outside
+        ~after:(compact ~before ~outside)
     else Atomic.set released_outside (min baseline outside))
+
+(* The baseline starts at 0, so a process's first settled pass compacts once:
+   one set on first use could be taken at a start-up peak and never fire. *)
+let release_if_fragmented ?(free = 16 * 1024 * 1024) () =
+  if Atomic.get outside_growth = 0 then Atomic.set outside_growth free;
+  trim ();
+  if settled ~free then release_settled ~free
 
 let release_growth = Atomic.make (64 * 1024 * 1024)
 let set_release_growth bytes = Atomic.set release_growth bytes

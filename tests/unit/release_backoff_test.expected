@@ -1,0 +1,8 @@
+24 MiB of buffers, past the 16 MiB trigger, still growing: keeps
+24 MiB of buffers, past the 16 MiB trigger, settled: compacts
+24 MiB more, under the trigger the futile compaction doubled, still growing: keeps
+24 MiB more, under the trigger the futile compaction doubled, settled: keeps
+40 MiB more, past the doubled trigger, still growing: keeps
+40 MiB more, past the doubled trigger, settled: compacts
+40 MiB more, under the trigger doubled again, still growing: keeps
+40 MiB more, under the trigger doubled again, settled: keeps
