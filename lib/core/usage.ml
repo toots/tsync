@@ -51,11 +51,17 @@ let held () =
 (* Memory outside the heap as the last {!release} left it. *)
 let released_outside = Atomic.make 0
 
+(* The heap and the memory outside it as the previous housekeeping pass
+   measured them. *)
+let previous_pass = Atomic.make (0, 0)
+
 let release () =
   Gc.compact ();
   trim ();
   Atomic.set compacted_heap (bytes (Gc.quick_stat ()).heap_words);
-  Atomic.set released_outside (snd (held ()))
+  let held = held () in
+  Atomic.set released_outside (snd held);
+  Atomic.set previous_pass held
 
 let collect_if_grown ?(growth = 16 * 1024 * 1024) () =
   let heap, outside = held () and heap0, outside0 = Atomic.get collected in
@@ -64,26 +70,64 @@ let collect_if_grown ?(growth = 16 * 1024 * 1024) () =
     Atomic.set collected (held ()))
   else Atomic.set collected (min heap heap0, min outside outside0)
 
+let max_cooldown = 64
+
+(* Passes the outside trigger still sits out, and how many the next futile
+   compaction makes it sit out. *)
+let cooldown = Atomic.make (0, 1)
+
+(* Malloc'd buffers a busy process keeps cycling look like emptied pools but no
+   compaction frees them, so a compaction that gives back less than half the
+   growth makes the trigger sit out twice as many passes as the last one did,
+   and one that gives back more ends the backoff. *)
+let judge_compaction ~baseline ~before ~after =
+  if before - after < (before - baseline) / 2 then (
+    let _, next = Atomic.get cooldown in
+    Atomic.set cooldown (next, min max_cooldown (2 * next)))
+  else Atomic.set cooldown (0, 1)
+
+let cooling () =
+  match Atomic.get cooldown with
+    | 0, _ -> false
+    | n, next ->
+        Atomic.set cooldown (n - 1, next);
+        true
+
+(* A pass that saw growth leaves collection to the runtime's own pacing, which
+   runs while the process allocates. *)
+let settled ~free =
+  let heap, outside = held () and heap0, outside0 = Atomic.get previous_pass in
+  Atomic.set previous_pass (heap, outside);
+  heap <= heap0 + (free / 16) && outside <= outside0 + (free / 16)
+
+let compact ~(before : Gc.stat) ~outside =
+  let started = Unix.gettimeofday () in
+  release ();
+  let after = Atomic.get released_outside in
+  Log.info
+    "compacted the heap from %s to %s (%s live), %s outside it to %s, in %.0f \
+     ms"
+    (Narrate.size (bytes before.heap_words))
+    (Narrate.size (bytes (Gc.quick_stat ()).heap_words))
+    (Narrate.size (bytes before.live_words))
+    (Narrate.size outside) (Narrate.size after)
+    ((Unix.gettimeofday () -. started) *. 1000.);
+  after
+
 (* The baseline starts at 0, so a process's first call compacts once: one set
-   on first use could be taken at a start-up peak and never fire. *)
+   on first use could be taken at a start-up peak and never fire. That first
+   compaction is not judged, its growth being everything outside the heap. *)
 let release_if_fragmented ?(free = 16 * 1024 * 1024) () =
-  collect_if_grown ();
+  if settled ~free then collect_if_grown ();
   let before = Gc.quick_stat () in
-  let compact () =
-    let outside = snd (held ()) in
-    release ();
-    Log.info "compacted the heap from %s to %s (%s live), %s outside it to %s"
-      (Narrate.size (bytes before.heap_words))
-      (Narrate.size (bytes (Gc.quick_stat ()).heap_words))
-      (Narrate.size (bytes before.live_words))
-      (Narrate.size outside)
-      (Narrate.size (Atomic.get released_outside))
-  in
-  if bytes before.free_words > free then compact ()
+  if bytes before.free_words > free then
+    ignore (compact ~before ~outside:(snd (held ())))
   else (
     trim ();
     let outside = snd (held ()) and baseline = Atomic.get released_outside in
-    if outside > baseline + free then compact ()
+    if outside > baseline + free && not (cooling ()) then (
+      let after = compact ~before ~outside in
+      if baseline > 0 then judge_compaction ~baseline ~before:outside ~after)
     else Atomic.set released_outside (min baseline outside))
 
 let release_growth = Atomic.make (64 * 1024 * 1024)

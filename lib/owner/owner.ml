@@ -216,8 +216,7 @@ let housekeeping (domain : Domain.t) (module E : Tsync_sync.Engine.S) =
       let n = E.prune_applied () in
       if n > 0 then Log.info "pruned %d applied-log shards" n;
       E.daily_maintenance ();
-      E.keep_whole ());
-    Usage.release_if_fragmented ()
+      E.keep_whole ())
   in
   try
     while true do
@@ -227,6 +226,24 @@ let housekeeping (domain : Domain.t) (module E : Tsync_sync.Engine.S) =
         | e -> Log.warn "housekeeping: %s" (Printexc.to_string e)
     done
   with Stop.Stopping -> ()
+
+let memory_housekeeping_running = Atomic.make false
+
+(* Memory is the process's, not a domain's: one fiber releases it for every
+   domain served, as passes taken a moment apart would each judge the other's
+   measurement. *)
+let memory_housekeeping () =
+  if Atomic.compare_and_set memory_housekeeping_running false true then
+    Rt.spawn ~name:"memory housekeeping" (fun () ->
+        Fun.protect ~finally:(fun () ->
+            Atomic.set memory_housekeeping_running false)
+        @@ fun () ->
+        try
+          while true do
+            Stop.sleep housekeeping_interval;
+            Usage.release_if_fragmented ()
+          done
+        with Stop.Stopping -> ())
 
 (* file-provider §10.1: this host copies codes, so every domain listing totp is
    a code domain. *)
@@ -332,6 +349,7 @@ let serve ?present ?(shared = false) ?roots ~socket config domains =
         E.start ();
         started := engine :: !started;
         Rt.spawn ~name:"housekeeping" (fun () -> housekeeping domain engine);
+        memory_housekeeping ();
         let handler = ref None in
         let hooks, go =
           match present with
@@ -470,7 +488,8 @@ let embed ?(start = true) ?pull_params ~role ~what ~roots ~publish ~frontend
           raise e)
 
 let maintain (e : embedded) =
-  Rt.spawn ~name:"housekeeping" (fun () -> housekeeping e.domain e.engine)
+  Rt.spawn ~name:"housekeeping" (fun () -> housekeeping e.domain e.engine);
+  memory_housekeeping ()
 
 let one_shot ~what config dom f =
   with_ownership ~what config dom (fun domain engine ->

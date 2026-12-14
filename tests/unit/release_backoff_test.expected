@@ -1,0 +1,7 @@
+pass 1, 24 MiB more buffers: compacts
+pass 2, 24 MiB more buffers: keeps
+pass 3, 24 MiB more buffers: compacts
+pass 4, 24 MiB more buffers: keeps
+pass 5, 24 MiB more buffers: keeps
+pass 6, 24 MiB more buffers: compacts
+pass 7, 24 MiB more buffers: keeps

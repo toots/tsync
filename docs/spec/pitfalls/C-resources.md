@@ -233,6 +233,11 @@ Measured numbers from the material:
 - **Check** — Housekeeping also compacts when the anonymous memory outside the heap grew by 16 MiB since the last compaction (`Usage.release_if_fragmented`). `tests/unit/release_free_pools_test` drops about 100 MiB of small blocks and checks that one housekeeping gives it back.
 - **Seen** — 2026-12, the Files owner on jelly after a file-id index rebuild.
 
+### C-6.11 Compacting on noise outside the heap
+- **Pitfall** — Housekeeping compacted whenever the anonymous memory outside the heap stood 16 MiB above its lowest point since the last compaction. A streaming owner's malloc'd buffers rise and fall by more than that every minute, so the Jellyfin owner on kerlerec compacted on 50 passes in two days, often on consecutive minutes mid-burst, and 39 of them gave back under 16 MiB. Each one is three full major cycles plus the compaction, all domains stopped, and the full collection before it is three more.
+- **Check** — A compaction on growth outside the heap that gives back less than half of it makes that trigger sit out its next 1, 2, 4, up to 64 passes over it; the forced full collection runs only on a pass that saw no growth; one fiber per process runs the passes, whatever the domains served. `tests/unit/release_backoff_test` adds bigstrings before each pass and checks which passes compact.
+- **Seen** — 2026-12, the Jellyfin owner on kerlerec after #234.
+
 ## 7. Disk, descriptors and blocking calls
 
 ### C-7.1 Blocking syscalls on scheduler workers

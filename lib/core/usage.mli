@@ -39,13 +39,17 @@ val release : unit -> unit
     it holds outside the heap, would stay until the next burst. *)
 val collect_if_grown : ?growth:int -> unit -> unit
 
-(** {!collect_if_grown}, then {!release} when more than [free] bytes (default 16
-    MiB) of the major heap are free, as the last collection counted them, or
-    when the memory outside the heap grew by [free] since the last {!release},
-    logging the heap before and after; else {!trim}. For work that never ends,
-    such as a daemon's background copies. Pools a collection empties stay mapped
-    and uncounted until a compaction, as does the free space of pools holding a
-    burst's scattered survivors. *)
+(** For work that never ends, such as a daemon's background copies; run by one
+    caller per process, once a pass. {!collect_if_grown} when the pass saw
+    neither the heap nor the memory outside it grow since the previous one (a
+    growing process is collected by the runtime's pacing), then {!release} when
+    more than [free] bytes (default 16 MiB) of the major heap are free, or when
+    the memory outside the heap grew by [free] since the last {!release},
+    logging the heap before and after and the time taken; else {!trim}. A
+    compaction on growth outside the heap that gives back less than half of it
+    makes that trigger sit out its next 1, 2, 4, up to 64 passes over it. Pools
+    a collection empties stay mapped and uncounted until a compaction, as does
+    the free space of pools holding a burst's scattered survivors. *)
 val release_if_fragmented : ?free:int -> unit -> unit
 
 (** The growth {!compact_if_grown} allows: 64 MiB unless the host set it
