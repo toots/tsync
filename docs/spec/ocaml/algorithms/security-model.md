@@ -8,7 +8,7 @@ Finding numbers refer to [the 2026-10-01 review](../../review/2026-10-01-rewrite
 | Spec section | Code |
 |---|---|
 | §4 signature, freshness | `Proxy_wire.verify` (constant-time `Eqaf.equal`), `Proxy_wire.fresh`, `max_clock_skew` (`lib/store/http_proxy/proxy_wire.ml`); `verifies`, `fresh`, `verified_routes` in `lib/frontends/http_proxy/store_server.ml` |
-| §4.3 answers | `unauthorized`: one 401 for a bad signature and for a domain no route serves |
+| §4.3 answers | `unauthorized`: one 401 for a bad signature and for a domain no route serves. Signature: `Proxy_wire.answer_signature` and `answer_verifies`; `signed` in `store_server.ml`, applied to every answer once a route's secret verified the request; `authentic` in `http_proxy_client.ml`, on when `Client.cleartext` says the endpoint has no TLS |
 | §5.1 keys and names | `Key.t` and `Key.prefix` are private strings built only by the namers or by `Key.of_string` (`lib/core/key.ml`); the grammar is `Names.valid_key`, `valid_prefix`, `valid_leaf`, `valid_path`; `Domain_name.of_string` refuses reserved names (`Names.reserved_roots`) |
 | §5.2 route confinement | `within`, `route_for`, `writable`, `share_candidates` (`store_server.ml`) |
 | §5.3 filesystem stores | `Local_path.path`, `check_no_links`: no symbolic link between the root and the key; the local driver opens with `Fs.open_nofollow` |
@@ -17,7 +17,7 @@ Finding numbers refer to [the 2026-10-01 review](../../review/2026-10-01-rewrite
 | §7.2 peer credentials | `Fs.peer_uid` (`SO_PEERCRED`, `getpeereid` in `sys_stubs.c`), checked per connection |
 | §7.3 paths over IPC | `Transfer.check_dest`, `check_staging` against the roots the host declares (`lib/owner/transfer.ml`); `Owner` defaults them to the user's home |
 | §8 FUSE | `allowOther` always with `default_permissions`; `owner_only_writes` refuses other uids unless the configured modes grant others write (`lib/frontends/fuse/fuse_mount.ml`) |
-| §9 TLS | `Transport.tls` (`host`, `ca_file`), `lib/http/native`, `lib/http/ssl`, `lib/http/apple` (Network.framework); `Field_spec.http_url` refuses `http://` to a host that is not loopback at config validation; `Transport.cleartext_loopback_only` on Android; a plaintext listener binds loopback unless `bind` says otherwise (`proxy_options.ml`) |
+| §9 TLS | `Transport.tls` (`host`, `ca_file`), `lib/http/native`, `lib/http/ssl`, `lib/http/apple` (Network.framework); `Field_spec.http_url` refuses `http://` at config validation to a host that is not loopback, nor, for the http-proxy backend and setup links, on the local network (`Field_spec.is_local_network`); `Transport.cleartext_local_only` on Android; a plaintext listener binds loopback unless `bind` says otherwise (`proxy_options.ml`) |
 | §10.1 generation and strength | `Ids.secret` (32 bytes of `/dev/urandom`), `Field_spec.secret_length`, `min_secret_length` |
 | §10.2 at rest | `Fs.durable_replace ~perm:0o600` from the wizard command (`bin/setup_cmds.ml`): the mode is set on the temporary; `Paths.read_config` refuses a config readable by group or other, or fixes it when interactive; `Fs.mkdir_p` creates 0700 |
 | §10.3 masking | `Config.masked_fields`: a field is shown only when its `Field_spec` marks it non-secret |

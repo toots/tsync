@@ -115,7 +115,7 @@ x-tsync-answer-signature: lowercase-hex( HMAC-SHA256( key = UTF-8 bytes of the s
 
 `x-tsync-answer` is not part of the signed request, and need not be: removing it yields an answer the client refuses, and adding it only adds a header to the answer.
 
-**Client.** With `x-tsync-answer` sent, an answer of status below 400, 404 or 412 MUST carry a signature equal, in constant time, to the one recomputed from the request signature of the attempt that was answered. Otherwise the answer is CORRUPT ([security §4.3](../algorithms/security-model.md#43-answers)). Other statuses are taken as the failures they name, signed or not.
+**Client.** With `x-tsync-answer` sent, every answer MUST carry a signature equal, in constant time, to the one recomputed from the request signature of the attempt that was answered. Otherwise the answer is CORRUPT ([security §4.3](../algorithms/security-model.md#43-answers)). The exceptions are the statuses a server gives before it authenticates or instead of answering: 400, 401, 405, 408, 413, 414, 429, 431 and every status from 500. They are taken as the failures they name, signed or not.
 
 **Server.** The answers of §5.5 and §5.7 are never signed. A server MAY compute the body hash of a streamed answer by producing the body twice.
 
@@ -464,7 +464,7 @@ There is no version negotiation. The **core** every server answers is: the objec
 | `x-tsync-kind` on 409 | header absent | REFUSED/`other` |
 | `x-tsync-received` | header absent or malformed | `probe` answers none: the governor reads the round trip only |
 | 204 on DELETE of nothing | a 200 | reads as "removed" |
-| Answer signature (§3.5) | a data answer without `x-tsync-answer-signature` | a cleartext client refuses the answer as CORRUPT: there is no unsigned fallback |
+| Answer signature (§3.5) | an answer without `x-tsync-answer-signature` | a cleartext client refuses the answer as CORRUPT: there is no unsigned fallback. The 404 of a missing endpoint is unsigned too, so over cleartext none of the fallbacks above applies; a server that signs has every endpoint here |
 | 409 for permanent failures | a 500 | retried by the ladder before failing |
 | 401 for an unserved domain | a 404 with a non-empty body | REFUSED (§6.3, §8.1). A HEAD, which has no body, relies on the binding memo, refreshed whenever the capability memo is. |
 
@@ -498,7 +498,7 @@ A server MUST answer every client that uses only the core correctly: new endpoin
 - Read-only: a 403 surfaces as the contract's not-writable failure.
 - Permanent failures: a 409 costs exactly one request and its text and kind reach the caller; two 500s then a 409 cost three requests; a `missing_chunks` 409 delivers the named keys to the writer.
 - A 401 carries `Date`; a client whose clock is off by more than the window reports clock skew.
-- Answer signature: the vector of §3.5 reproduces; a changed status, body, `x-tsync-` header or request signature fails, and `x-tsync-received` changes nothing. A server signs a 200, a 404, a 412 and a store failure of a request that asked, a listing included, and signs nothing unasked. A cleartext client against a server that does not sign fails CORRUPT on a 200 and on a 404, in one request each, and never reads them as data; so does an answer whose body or `x-tsync-` header changed on the way; a 403 reaches the caller as not-writable, unsigned.
+- Answer signature: the vector of §3.5 reproduces; a changed status, body, `x-tsync-` header or request signature fails, and `x-tsync-received` changes nothing. A server signs a 200, a 404, a 412 and a store failure of a request that asked, a listing included, and signs nothing unasked. A cleartext client against a server that does not sign fails CORRUPT on a 200 and on a 404, in one request each, and never reads them as data; so does an answer whose body or `x-tsync-` header changed on the way, and an unsigned 403. Header lines are ordered by name.
 - URL: `http://` to a loopback host, a `.local` name and each local-network range is accepted; to any other host, and to a name that only resembles such an address, it is refused.
 - Capabilities: a failed first ask is not remembered; the next ask sends all four again.
 - Watch: sends `wait=30` and `last_seen` exactly as its token, none when it has none; returns at once on an answer with `x-tsync-watched`; sleeps the floor on one without or on a failure, which costs one request.

@@ -87,12 +87,15 @@ let failure t ~op (r : answer) =
   in
   raise (Fail.E (Fail.make ~op kind reason))
 
-(* §3.5: an answer read as data is the server's or it is no answer; the other
-   statuses only ever fail the request. *)
+(* §3.5: what a server answers before it authenticates, or instead of
+   answering, cannot be signed and only ever fails the request. *)
+let unsigned_refusal status =
+  List.mem status [400; 401; 405; 408; 413; 414; 429; 431] || status >= 500
+
 let authentic t ~request (r : answer) =
   if
     t.verified_answers
-    && (r.status < 400 || r.status = 404 || r.status = 412)
+    && (not (unsigned_refusal r.status))
     && not
          (W.answer_verifies ~secret:t.secret ~request ~status:r.status
             ~headers:r.headers r.body)
@@ -542,14 +545,16 @@ let create ?spill ~domain ~admission ~name fields =
       | Some s -> s
       | None -> Fail.invalid "backend %s: no secret" name
   in
+  let endpoint =
+    Tsync_http.Client.endpoint ?ca_file:(str "ca_certificate") ?spill url
+  in
   let t =
     {
       name;
       domain;
       secret;
-      verified_answers = String.starts_with ~prefix:"http://" url;
-      endpoint =
-        Tsync_http.Client.endpoint ?ca_file:(str "ca_certificate") ?spill url;
+      verified_answers = Tsync_http.Client.cleartext endpoint;
+      endpoint;
       health = Health.create name;
       traffic = Store.new_traffic ();
       admission;

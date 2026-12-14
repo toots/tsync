@@ -56,6 +56,7 @@ let () =
             route ~secret:ro_secret ~read_only:true "ro" (local "ro");
           ]
       in
+      let altered b = bs (String.make (Bigstring.length b) 'x') in
       let on_the_way = ref `Untouched in
       let requests = ref 0 in
       let server =
@@ -73,10 +74,12 @@ let () =
                   { answer with headers = without W.answer_signature_header }
               | `Body -> (
                   match answer.body with
-                    | Bigstring b | Held { bytes = b; _ } ->
+                    | Bigstring b ->
+                        { answer with body = Bigstring (altered b) }
+                    | Held h ->
                         {
                           answer with
-                          body = String (String.make (Bigstring.length b) 'x');
+                          body = Held { h with bytes = altered h.bytes };
                         }
                     | _ -> answer)
               | `Size ->
@@ -125,7 +128,7 @@ let () =
       p "  head: %s" (costing (fun () -> kind (fun () -> s.head_opt held)));
       p "  listing: %s"
         (kind (fun () -> s.list_prefix (Key.domain_prefix (Domain_name.v "d"))));
-      p "  read-only put, a refusal either way: %s"
+      p "  read-only put: %s"
         (kind (fun () -> ro.put (Key.v "tsync/ro/x") (bs "x")));
       p "== a body changed on the way";
       on_the_way := `Body;

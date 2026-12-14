@@ -510,7 +510,8 @@ struct UploadTarget {
     let url: String
     let secret: String
 
-    /// Nil unless the domain's main is an `http-proxy` store.
+    /// Nil unless the domain's main is an `http-proxy` store reached over TLS:
+    /// the system verifies no answer signature (security §4.4).
     init?(_ domain: String) {
         guard
             let data = try? Data(contentsOf: Tsync.configFile),
@@ -518,7 +519,8 @@ struct UploadTarget {
             let entry = (json["domains"] as? [[String: Any]])?.first(where: { $0["name"] as? String == domain }),
             let main = (entry["backends"] as? [[String: Any]])?.first(where: { $0["role"] as? String == "main" }),
             main["type"] as? String == "http-proxy",
-            let url = main["url"] as? String, let secret = main["secret"] as? String
+            let url = main["url"] as? String, let secret = main["secret"] as? String,
+            url.lowercased().hasPrefix("https://")
         else { return nil }
         self.domain = domain
         self.url = url.hasSuffix("/") ? String(url.dropLast()) : url

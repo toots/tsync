@@ -92,9 +92,9 @@ The wire format is owned by [backends/http-proxy §3](../backends/http-proxy.md#
 ### 4.3 Answers
 
 - Under TLS an answer's integrity rests on the connection and it is not signed.
-- A client that reaches a server in cleartext (§9), loopback included so that one rule covers every `http://` URL, MUST ask for signed answers on every request, and MUST verify the signature of every answer it would act on as data: a status below 400, a 404 and a 412. Such an answer whose signature is absent or wrong is CORRUPT, never its status: it fails at once, and is not retried as a lost connection would be. Any other status is a failure of the request whether signed or not, so forging one gains nothing that dropping the connection would not.
+- A client that reaches a server in cleartext (§9), loopback included so that one rule covers every `http://` URL, MUST ask for signed answers on every request, and MUST verify the signature of every answer except those a server cannot sign: the refusals it makes before authenticating (400, 401, 405, 408, 413, 414, 431) and the transient ones (429 and every status from 500). An answer whose signature is absent or wrong is CORRUPT, never its status: it fails at once, and is not retried as a lost connection would be. The exempt statuses only ever fail the request, as invalid, denied or transient, and carry nothing the client acts on, so forging one gains nothing that dropping the connection would not. A 403, a 404 and a 409 are not exempt: they name an absence, a read-only domain or a typed refusal that callers act on.
 - The signature is an HMAC-SHA256 keyed with the domain's secret over the request's own signature, the status, the answer's `x-tsync-` headers and the SHA-256 of the body ([http-proxy §3.5](../backends/http-proxy.md#35-answer-signature)). The request's signature binds the answer to one method, target, timestamp and body.
-- A server MUST sign every answer to a request it authenticated that asks for it. A refusal made before authentication (400, 401, 405, 413) is not signed: no secret is known yet.
+- A server MUST sign every answer to a request it authenticated that asks for it. A refusal made before authentication is not signed: no secret is known yet. That includes the 404 of a path the server does not have, so over cleartext a missing endpoint reads as CORRUPT, not as a capability to fall back from ([http-proxy §10](../backends/http-proxy.md#10-peer-capabilities)); a server that signs has every endpoint of this specification.
 - An answer can be replayed only to a byte-identical request signed in the same second.
 - Signing gives integrity, not secrecy: in cleartext every request and answer is readable on the path.
 
@@ -107,8 +107,9 @@ when it is made and sent by the system when it chooses, so its signature differs
   server refuses one past it or further ahead. The domain's secret is its only authority, as for any
   write.
 - It does not cover the body, which its signer never holds. The body's integrity rests on TLS (§9).
-  To a cleartext local-network server (§9) the body and the answer are unprotected: the sender is the
-  system, which verifies no answer signature (§4.3).
+  A host MUST NOT hand the system an upload for a cleartext server (§9): the system verifies no
+  answer signature (§4.3), so neither the body nor the answer would be protected. Such a server is
+  treated as one that takes no uploads, and the files go through the core.
 - Within its lifetime an observed upload can be replayed. That is harmless because it can only
   carry the same bytes to the same path: committing content the path already holds writes nothing,
   and a new file meeting other content is refused.

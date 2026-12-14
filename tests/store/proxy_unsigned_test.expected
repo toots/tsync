@@ -9,7 +9,7 @@
   get of an absent key: corrupt/other in 1 request(s)
   head: corrupt/other in 1 request(s)
   listing: corrupt/other
-  read-only put, a refusal either way: refused/read_only
+  read-only put: corrupt/other
 == a body changed on the way
   get: corrupt/other
 == a header changed on the way

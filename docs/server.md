@@ -72,7 +72,7 @@ A server that only machines on its own network use can skip TLS. Leave out the `
 Clients then use `http://` with the server's `.local` name or its private address, such as `http://nas.local:8080` or `http://192.168.1.20:8080`. Any other host is refused over plain HTTP.
 
 - Nothing is encrypted: anyone on that network can read what is transferred. Use it only on a network you trust.
-- Nobody can write, read through the server, or alter its answers without the secret: requests are signed, and so is every answer a client acts on.
+- Requests are signed with the secret, and so is every answer a client acts on, so nobody without it can make a request of their own or alter an answer. Someone on the network can still send a request they saw again within five minutes, which can undo a write made in between.
 - The status page asks for HTTPS or `localhost`, so open it on the server itself.
 
 ## The clients

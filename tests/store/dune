@@ -453,7 +453,7 @@
 (executable
  (name answer_signature_test)
  (modules answer_signature_test)
- (libraries tsync_core tsync_http_proxy_client))
+ (libraries tsync_core tsync_http_proxy_client digestif))
 
 (rule
  (with-stdout-to

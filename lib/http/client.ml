@@ -119,6 +119,7 @@ let endpoint ?ca_file ?(max_connections = 32) ?spill url =
 
 let base_path e = e.base
 let host e = e.host
+let cleartext e = e.tls = None
 let authority e = e.authority
 let url e = e.url
 

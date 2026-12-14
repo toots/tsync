@@ -54,6 +54,21 @@ let () =
     (signed headers = signed (List.rev headers));
   p "%-34s %b" "a value does"
     (signed headers <> signed [("x-tsync-size", "4"); ("x-tsync-etag", "e")]);
+  let by_name =
+    Digestif.SHA256.(
+      to_hex
+        (hmac_string ~key:secret
+           (String.concat "\n"
+              [
+                "ANSWER";
+                request;
+                "200";
+                to_hex (digest_string "x-tsync-size:1\nx-tsync-size-hint:2\n");
+                W.body_hash Bigstring.empty;
+              ])))
+  in
+  p "%-34s %b" "a name before the one it prefixes"
+    (signed [("x-tsync-size-hint", "2"); ("x-tsync-size", "1")] = by_name);
   p "== a body in pieces";
   p "%-34s %b" "hashes as the whole"
     (W.pieces_hash (fun write ->

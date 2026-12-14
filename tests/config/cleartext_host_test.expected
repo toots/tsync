@@ -30,3 +30,9 @@ http://0x0a.0.0.1                        refused   with the exception: refused
 http://1_0.0.0.1                         refused   with the exception: refused
 http://10.0.0.256                        refused   with the exception: refused
 http://10.0.1                            refused   with the exception: refused
+http://010.0.0.1                         refused   with the exception: refused
+http://0172.016.0.1                      refused   with the exception: refused
+http://0127.0.0.1                        refused   with the exception: refused
+http://127.0.0.1.example.org             refused   with the exception: refused
+http://127.1                             refused   with the exception: refused
+HTTP://192.168.1.20:8080                 refused   with the exception: refused

@@ -16,5 +16,6 @@ no signature                       false
 == headers
 order does not matter              true
 a value does                       true
+a name before the one it prefixes  true
 == a body in pieces
 hashes as the whole                true

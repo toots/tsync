@@ -161,16 +161,7 @@ let bounded_handshake ~host timeout f =
   with Rt.Timeout ->
     tls_failure host (Printf.sprintf "no handshake within %gs" timeout)
 
-(* A name is never loopback by its spelling: 127.0.0.1.example.org is a host
-   like any other. *)
-let is_loopback host =
-  host = "localhost" || host = "::1" || host = "[::1]"
-  ||
-    match List.map int_of_string_opt (String.split_on_char '.' host) with
-    | [Some 127; Some b; Some c; Some d] ->
-        List.for_all (fun octet -> octet >= 0 && octet <= 255) [b; c; d]
-    | _ -> false
-
+let is_loopback = Tsync_core.Field_spec.is_loopback
 let cleartext_local_only = Atomic.make false
 
 let connect ?(handshake_timeout = connect_timeout) ?tls ~host ~port () =

@@ -17,6 +17,9 @@ val endpoint :
 val base_path : endpoint -> string
 val host : endpoint -> string
 
+(** Whether requests to the endpoint travel without TLS. *)
+val cleartext : endpoint -> bool
+
 (** The [Host] header: the host, and the port when it is not the scheme's. *)
 val authority : endpoint -> string
 

@@ -22,9 +22,25 @@ type value =
   | F of float
   | L of string list
 
+let all_of chars s = s <> "" && String.for_all (String.contains chars) s
+
+(* The first two octets of a dotted quad as every resolver reads it: a leading
+   zero would make the part octal for some of them. *)
+let octets host =
+  let parts = String.split_on_char '.' host in
+  let plain part =
+    all_of "0123456789" part && (part = "0" || part.[0] <> '0')
+  in
+  match List.map int_of_string_opt parts with
+    | [Some a; Some b; Some c; Some d]
+      when List.for_all plain parts
+           && List.for_all (fun octet -> octet <= 255) [a; b; c; d] ->
+        Some (a, b)
+    | _ -> None
+
 let is_loopback host =
   host = "localhost" || host = "::1" || host = "[::1]"
-  || String.starts_with ~prefix:"127." host
+  || match octets host with Some (127, _) -> true | _ -> false
 
 let host_of_url url =
   let rest =
@@ -46,17 +62,6 @@ let host_of_url url =
     match String.rindex_opt hostport ':' with
       | Some i -> String.sub hostport 0 i
       | None -> hostport)
-
-let all_of chars s = s <> "" && String.for_all (String.contains chars) s
-
-let octets host =
-  let parts = String.split_on_char '.' host in
-  match List.map int_of_string_opt parts with
-    | [Some a; Some b; Some c; Some d]
-      when List.for_all (all_of "0123456789") parts
-           && List.for_all (fun octet -> octet <= 255) [a; b; c; d] ->
-        Some (a, b)
-    | _ -> None
 
 (* The first group of an IPv6 literal, in its brackets or bare: no name holds a
    colon. *)

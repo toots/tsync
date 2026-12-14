@@ -1342,7 +1342,7 @@ let answer_request t (r : Server.request) read_body route =
           in
           match listener_endpoint t r params with
             | response -> response
-            | exception Not_found ->
+            | exception Not_found -> (
                 let op = parse_op t r params in
                 count t (tally op);
                 let limit = body_limit t op in
@@ -1394,12 +1394,15 @@ let answer_request t (r : Server.request) read_body route =
                   let partial =
                     Codec.header r.headers W.partial_header = Some "1"
                   in
-                  try counted t route body (execute ~partial t route op body)
-                  with Fail.E f -> store_failure t f
+                  (* Signed before it is counted: hashing a streamed body
+                     produces it once more, which is not traffic. *)
+                  try
+                    counted t route body
+                      (signed r route.secret (execute ~partial t route op body))
+                  with Fail.E f -> signed r route.secret (store_failure t f)
                 in
-                signed r route.secret
-                  (try if is_data op then admitted t go else go ()
-                   with Answer response -> response))
+                try if is_data op then admitted t go else go ()
+                with Answer response -> signed r route.secret response))
   with Answer response -> response
 
 let stamped t (r : Server.request) =

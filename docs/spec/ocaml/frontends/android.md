@@ -27,7 +27,7 @@ Companion to the language-neutral specs [../../frontends/android.md](../../front
 - **The log sink is the platform's log**, written by a C stub (`tsync_log_write`), tag `tsync`.
 - **`write` with `await`** polls every 100 ms (the engine's `await_upload`) until the key has no before-value, an upload record of the key is retrying or parked, no cycle can commit the key, or the domain is paused.
 - **`check_config` with a candidate** crosses the bridge as `domain NUL candidate` in one text argument.
-- **Cleartext.** `Transport.cleartext_loopback_only`, set by `Android_host.init`, refuses a connection without TLS to a host that is not loopback; `check_config` and boot refuse a backend whose `url` field says so.
+- **Cleartext.** `Transport.cleartext_local_only`, set by `Android_host.init`, refuses a connection without TLS to a host that is neither loopback nor on the local network (`Field_spec.is_local_network`); `check_config` and boot refuse a backend whose `url` field says so.
 - **Errno** values are Linux's, as constants: the consumer is the Android host.
 
 ## 3. Embedding the runtime

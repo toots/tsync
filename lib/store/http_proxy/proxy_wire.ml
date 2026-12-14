@@ -89,10 +89,12 @@ let signed_headers headers =
         String.starts_with ~prefix:"x-tsync-" name
         && name <> receipt_header
         && name <> answer_signature_header
-      then Some (name ^ ":" ^ value ^ "\n")
+      then Some (name, value)
       else None)
     headers
-  |> List.sort String.compare |> String.concat ""
+  |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+  |> List.map (fun (name, value) -> name ^ ":" ^ value ^ "\n")
+  |> String.concat ""
 
 let answer_signature ~secret ~request ~status ~headers body_hash =
   Digestif.SHA256.(
