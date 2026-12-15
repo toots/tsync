@@ -659,7 +659,7 @@ of a chunk key.
 | Verify job | empty object at `tsync/verify-jobs/D/sss` |
 | Discard job | newline-separated keys at `tsync/gc-jobs/D/<run>/<last shard>` |
 | Share | JSON at `tsync/shares/<token>` |
-| Share artifact cache | `tsync/shares/cache/<token>.data`, `tsync/shares/cache/<h1>-<h2>.data` |
+| Share artifact cache | `tsync/shares/cache/<token>.data`, `tsync/shares/cache/<token>/<h1>-<h2>.data` |
 | Internal-name sentinel | every internal leaf starts `.tsync-` |
 
 ---

@@ -23,11 +23,13 @@ how many files the directory holds. Assembled artifacts are cached under
 are size-capped, so we never stream bodies ourselves). Everything in that subtree
 is rebuildable, which is what makes ``tsync share --clear-cache`` safe.
 
-Size guard: a single file (or per-file preview) and the running total of a folder
-zip are both capped at MAX_BYTES (default 10 GiB) -> 413, so a build can't blow
-past the /tmp ephemeral disk or run for the full 900 s timeout. The multipart
-path also caps a single file at ~80 GB (10,000 parts). Upgrade path when these
-bite: build on Fargate.
+A file of a folder share is cached under ``cache/<token>/``, so that it goes
+with its share: revoking or expiring the share deletes the token's artifacts.
+
+Size guard: a folder zip is built in /tmp, which is memory, so its running total
+is capped at MAX_BYTES (default 10 GiB) -> 413. A single file is assembled by
+the store itself, with no /tmp and no byte cap: only its part count is bounded,
+at 10,000 (S3 multipart-copy's limit).
 """
 
 import base64
@@ -51,6 +53,7 @@ CACHE_PREFIX = cache_prefix(SHARES_PREFIX)
 _root, _sep, _ = SHARES_PREFIX.rstrip("/").rpartition("/")
 ROOT_PREFIX = _root + "/" if _sep else ""
 MAX_BYTES = int(os.environ.get("MAX_BYTES", str(10 * 1024**3)))
+MAX_PARTS = 10000
 # http-proxy §A9.9: published site shares, served on a host of their own.
 SITES_BUCKET = os.environ.get("SITES_BUCKET") or None
 SITES_DOMAIN = (os.environ.get("SITES_DOMAIN") or "").lower() or None
@@ -68,6 +71,10 @@ store = Store()
 
 def too_large():
     return ShareError(413, "too large to assemble (limit %d bytes)" % MAX_BYTES)
+
+
+def too_many_parts():
+    return ShareError(413, "too many parts to assemble (limit %d)" % MAX_PARTS)
 
 
 def domain_root(share):
@@ -231,20 +238,16 @@ def file_manifest(key):
     return m
 
 
-def check_size(m):
-    if m.size > MAX_BYTES or m.count > 10000:
-        raise too_large()
+def check_parts(m):
+    if m.count > MAX_PARTS:
+        raise too_many_parts()
 
 
-def assemble(m, chunk_prefix, cache_key, ceiling=True):
-    """Write a file's bytes to cache_key by server-side chunk assembly (no /tmp).
-    Applies the size / count guards, then hands the ordered chunk keys to the
-    store, which stitches them (S3 multipart-copy / GCS compose). Without
-    [ceiling], only the store's own part count bounds it."""
-    if ceiling:
-        check_size(m)
-    elif m.count > 10000:
-        raise too_large()
+def assemble(m, chunk_prefix, cache_key):
+    """Write a file's bytes to cache_key by server-side chunk assembly (no /tmp):
+    the store stitches the ordered chunk keys (S3 multipart-copy / GCS
+    compose)."""
+    check_parts(m)
     if m.count == 0:
         store.put_bytes(cache_key, b"")
         return
@@ -533,18 +536,25 @@ def shared_file(share, path):
     return rel, file_manifest(r[1])
 
 
-def assembled(share, m, ceiling=True):
+def share_files_prefix(token):
+    """Where a folder share's files are cached: under its token, so they go
+    with the share."""
+    return CACHE_PREFIX + token + "/"
+
+
+def assembled(share, token, m):
     """The cached key of a shared file's bytes, assembled on first use."""
-    cache_key = CACHE_PREFIX + m.h1 + "-" + m.h2 + ".data"
+    cache_key = share_files_prefix(token) + m.h1 + "-" + m.h2 + ".data"
     if not object_exists(cache_key):
-        assemble(m, chunk_prefix(share), cache_key, ceiling)
+        assemble(m, chunk_prefix(share), cache_key)
     return cache_key
 
 
-def serve_file(share, path, as_download, want_json):
+def serve_file(share, token, path, as_download, want_json):
     rel, m = shared_file(share, path)
     return file_answer(
-        assembled(share, m), os.path.basename(rel), m.size, as_download, want_json
+        assembled(share, token, m), os.path.basename(rel), m.size, as_download,
+        want_json,
     )
 
 
@@ -569,14 +579,14 @@ def url_parts(raw):
     return parts
 
 
-def serve_path(share, raw):
+def serve_path(share, token, raw):
     """http-proxy §A9.3 `p/<path>` (object-store-common §6): a playlist is
     answered whole, since a player resolves its relative URIs against the URL
     it finally read; anything else is redirected as for `f`."""
     rel, m = shared_file(share, "/".join(url_parts(raw)))
     name = os.path.basename(rel)
     if mime_type(name) != HLS_MIME:
-        return file_answer(assembled(share, m), name, m.size, False, False)
+        return file_answer(assembled(share, token, m), name, m.size, False, False)
     if m.size > PLAYLIST_MAX_BYTES:
         raise ShareError(413, "playlist too large")
     return {
@@ -588,7 +598,7 @@ def serve_path(share, raw):
                 "Content-Disposition": content_disposition(True, name),
             },
         ),
-        "body": base64.b64encode(get_bytes(assembled(share, m))).decode(),
+        "body": base64.b64encode(get_bytes(assembled(share, token, m))).decode(),
         "isBase64Encoded": True,
     }
 
@@ -761,7 +771,7 @@ def publish_file(share, token, rel, m):
     dest = site_prefix(token) + rel
     if store.site_head(dest) == (m.size, str(m.mtime)):
         return dest
-    cache_key = assembled(share, m, ceiling=False)
+    cache_key = assembled(share, token, m)
     name = os.path.basename(rel)
     ctype = (
         SITE_TYPES.get(extension(name))
@@ -934,7 +944,7 @@ def handler(event, context):
                 return html_response(render_browse(share, token, event))
             if is_media(share["filename"]):
                 m = file_manifest(share["key"])
-                check_size(m)
+                check_parts(m)
                 if wants_html(event):
                     resp = html_response(render_browse(share, token, event))
                 else:
@@ -949,10 +959,12 @@ def handler(event, context):
         if is_dir and sub == "list":
             return list_response(share, q.get("path", ""))
         if is_dir and sub == "p":
-            return serve_path(share, (event.get("rawPath", "").split("/", 3) + [""])[3])
+            return serve_path(
+                share, token, (event.get("rawPath", "").split("/", 3) + [""])[3]
+            )
         if is_dir and sub == "f":
             return serve_file(
-                share, q.get("path", ""),
+                share, token, q.get("path", ""),
                 as_download=q.get("dl") == "1", want_json=q.get("json") == "1",
             )
         raise ShareError(404, "not found")

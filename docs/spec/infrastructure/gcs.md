@@ -111,8 +111,8 @@ on an adopted one (§9). Notifications and permission grants are added beside wh
 - **Sweep:** the lifecycle rule of §9 on the sites bucket; the function runs none.
 - **Endpoint:** `roles/run.invoker` for `allUsers` on the function's Cloud Run service; the
   function's own URL.
-- The scratch space is the function's memory, shared with the function itself. SHARE_MAX_BYTES
-  defaults to 1 GiB and MUST NOT exceed the share memory less 512 MB: the operator raises the two
+- The scratch space is the function's memory, shared with the function itself. SHARE_MAX_BYTES,
+  which bounds a folder archive, defaults to 1 GiB and MUST NOT exceed the share memory less 512 MB: the operator raises the two
   together.
 
 ## 8. Vanity domain

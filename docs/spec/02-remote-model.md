@@ -107,7 +107,7 @@ tsync/verify-jobs/D/<sss>                       verify job
 tsync/gc-jobs/D/<run>/<shard>                   discard job
 tsync/shares/<token>                            share manifest (store-wide, not per domain)
 tsync/shares/cache/<token>.data                 assembled share artifact, by token
-tsync/shares/cache/<h1>-<h2>.data               assembled file, by whole-file digest
+tsync/shares/cache/<token>/<h1>-<h2>.data       a file of that folder share, by whole-file digest
 tsync/shares/cache/<token>.jpg                  preview image of that share
 ```
 
@@ -427,7 +427,8 @@ any non-empty lowercase hex token of at most 64 characters (caller-supplied toke
   `tsync/<domain>/manifests/` and be a child key; for `dir`, `folderId` MUST be a folder id ([01-core.md §2.5](01-core.md#25-folder-ids)); for `setup`, `sealed` follows [setup-link §4](algorithms/setup-link.md#4-sealed-manifest); `site`, when present, MUST be `true` on a `dir` share.
   Otherwise the share is refused. Unknown fields are ignored.
 - **Artifacts**: `tsync/shares/cache/<token>.data` (a download of that share) and
-  `tsync/shares/cache/<h1>-<h2>.data` (a file by whole-file digest), and the **preview image**
+  `tsync/shares/cache/<token>/<h1>-<h2>.data` (a file of that folder share, by whole-file digest:
+  keyed by the token so that it goes with the share), and the **preview image**
   `tsync/shares/cache/<token>.jpg`: a JPEG within the sizes of http-proxy §A9.8, made from the shared
   file ([http-proxy §A9.8](frontends/http-proxy.md#a98-preview-image)), and the **site record**
   `tsync/shares/cache/<token>.site`, written by a share server once it has published that site share

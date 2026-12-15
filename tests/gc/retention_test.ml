@@ -124,6 +124,17 @@ let () =
       put (Option.get (Key.share_site "aa01")) "";
       put (Option.get (Key.share_site "aa02")) "";
       put (Option.get (Key.share_site "aa08")) "";
+      let share_file token age =
+        put ~age
+          (Key.v
+             (Key.prefix_to_string (Option.get (Key.share_files token))
+             ^ "0123-4567.data"))
+          "file"
+      in
+      share_file "aa01" 1.;
+      share_file "aa02" 1.;
+      share_file "aa03" 30.;
+      share_file "aa07" 1.;
       let share_read = ref false in
       let watched =
         {

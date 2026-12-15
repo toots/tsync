@@ -442,6 +442,17 @@ let token_artifact_candidates t op ~writable manifest =
 
 let token_named name = is_manifest_name name || Key.token_artifact name <> None
 
+(* security §6.4: a listing names no token its prefix does not already name. *)
+let listed_under p name =
+  (not (token_named name))
+  &&
+  match Key.share_file_token name with
+    | Some token ->
+        String.starts_with
+          ~prefix:(Key.prefix_to_string (Option.get (Key.share_files token)))
+          (Key.prefix_to_string p)
+    | None -> true
+
 (* The routes that may serve a share-space operation, before any signature. *)
 let share_candidates t op body names =
   if not (List.for_all in_share_space names) then []
@@ -881,7 +892,7 @@ let execute ?(partial = false) t route op body =
         let entries =
           (if max_keys = Some 0 then [] else s.list_prefix ?max_keys p)
           |> List.filter (fun (e : Store.entry) ->
-              not (token_named (Key.to_string e.key)))
+              listed_under p (Key.to_string e.key))
         in
         {
           Server.status = 200;

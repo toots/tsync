@@ -126,10 +126,11 @@ A store has one unless the operator declines it (§10). Its behaviour is
   It MUST NOT be able to write a share manifest (`tsync/shares/<token>`), a chunk, or anything else
   outside the cache and the sites bucket.
 - **Limits.** Timeout SHARE_TIMEOUT, memory SHARE_MEMORY, and one size ceiling SHARE_MAX_BYTES
-  above which a file or a folder is refused. A folder archive is built in the function's scratch
+  above which a folder archive is refused. A folder archive is built in the function's scratch
   space before it is uploaded, so the ceiling MUST leave the headroom the provider file states; a
-  deployment asking otherwise is refused before anything is applied. §17 says what the ceiling
-  could become.
+  deployment asking otherwise is refused before anything is applied. A single file is assembled by
+  the bucket itself, outside the scratch space, and has no size ceiling: only a file of more than
+  10,000 chunks is refused. §17 says what the ceiling could become.
 - **Environment.** The bucket's name, the presigned-URL lifetime
   ([security §6](algorithms/security-model.md#6-share-capabilities): `share_presign_ttl`),
   SHARE_MAX_BYTES, the sites bucket's name when there is one, and the provider where the package
@@ -300,7 +301,7 @@ What the live-store tier ([10 §3.3](10-delivery.md#33-live-stores)) triggers.
 | VERIFY_CONCURRENCY | 32 | |
 | SHARE_TIMEOUT | 900 s | One archive build |
 | SHARE_MEMORY | 2048 MB | |
-| SHARE_MAX_BYTES | provider file | Fits the scratch space, with headroom |
+| SHARE_MAX_BYTES | provider file | Largest folder archive; fits the scratch space, with headroom |
 | SITE_PAGE_MAX_BYTES | 4 MiB | Largest page the function answers whole on the sites domain; within every provider's response cap once encoded |
 | ABORT_INCOMPLETE | 1 day | |
 | STATE_VERSION_RETENTION | 90 days | |
@@ -309,9 +310,6 @@ What the live-store tier ([10 §3.3](10-delivery.md#33-live-stores)) triggers.
 
 Not specified, and not required of a deployment:
 
-- **The share ceiling is coarser than what it protects.** A single file is assembled inside the
-  bucket and uses neither scratch space nor memory: only a folder archive needs a ceiling. A file
-  could be refused only when the function cannot assemble it.
 - **Scratch space bounds an archive only because it is built there first.** An archive uploaded as
   it is produced needs a part-sized buffer, and is then bounded by one invocation's time alone.
 - **An archive could be sent to the visitor as it is produced**, where the provider's endpoint

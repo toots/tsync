@@ -228,6 +228,19 @@ let () =
         (kind (fun () -> (Option.get s.get_many) [record]));
       ignore (s.delete manifest);
       p "deleted once the manifest is gone: %b\n" (s.delete record);
+      p "== a folder share's cached files (security §6.4)\n";
+      let files = Option.get (Key.share_files token) in
+      let cached = Key.v (Key.prefix_to_string files ^ "0123-4567.data") in
+      Contract.put s cached "file";
+      let listed p =
+        List.exists
+          (fun (e : Store.entry) -> Key.equal e.key cached)
+          (s.list_prefix p)
+      in
+      p "listed under the share space: %b, under the cache: %b\n"
+        (listed Key.shares) (listed Key.share_cache);
+      p "listed under its token: %b\n" (listed files);
+      p "deleted: %b\n" (s.delete cached);
       p "== shares on a member (§A4.6)\n";
       let m = client ~secret:m_secret "m" and dm = Domain_name.v "m" in
       p "share url: %s\n"

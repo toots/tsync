@@ -175,6 +175,16 @@ module Make (C : Context.S) = struct
              %s"
             (Narrate.date (expires +. site_grace))
 
+  let delete_share_files (m : Composite.member) token =
+    Option.iter
+      (fun files ->
+        match m.store.list_prefix files with
+          | [] -> ()
+          | entries ->
+              m.store.delete_multi
+                (List.map (fun (e : Store.entry) -> e.key) entries))
+      (Key.share_files token)
+
   let revoke s =
     let token = token_of s in
     match Key.share token with
@@ -198,6 +208,7 @@ module Make (C : Context.S) = struct
                       List.iter
                         (fun k -> ignore (m.store.delete k))
                         (Key.share_artifacts token);
+                      delete_share_files m token;
                       true
                   | _ -> found)
               false

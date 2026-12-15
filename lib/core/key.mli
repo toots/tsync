@@ -90,6 +90,13 @@ val token_artifact : string -> ([ `Preview | `Site ] * string) option
     record, which go with the share. *)
 val share_artifacts : string -> t list
 
+(** [tsync/shares/cache/<token>/], where a folder share's files are cached as
+    they are fetched; they go with the share. *)
+val share_files : string -> prefix option
+
+(** The token whose {!share_files} prefix holds a key or name. *)
+val share_file_token : string -> string option
+
 val shard_prefix : Domain_name.t -> string -> prefix
 val chunk : Domain_name.t -> Chunk_key.t -> t
 val chunk_from : Domain_name.t -> Chunk_key.t -> t

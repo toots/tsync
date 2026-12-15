@@ -84,6 +84,19 @@ let token_artifact k =
           (fun token -> (`Site, token))
           (artifact_token ~suffix:".site" k)
 
+let share_files token =
+  Option.map (fun _ -> share_cache ^ token ^ "/") (share token)
+
+let share_file_token k =
+  if under share_cache k then (
+    let start = String.length share_cache in
+    match String.index_from_opt k start '/' with
+      | Some stop ->
+          let token = String.sub k start (stop - start) in
+          Option.map (fun _ -> token) (share token)
+      | None -> None)
+  else None
+
 let share_artifacts token =
   match share token with
     | None -> []

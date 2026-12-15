@@ -213,6 +213,17 @@ let () =
            (Key.v ("tsync/shares/cache/" ^ token_of file.url ^ ".data"))
         = None);
       p "again: %b\n" (S.revoke file.url);
+      let folder = Option.get (create "docs, revoked" "docs") in
+      let files = Option.get (Key.share_files (token_of folder.url)) in
+      List.iter
+        (fun name ->
+          copy.put
+            (Key.v (Key.prefix_to_string files ^ name))
+            (Bigstring.of_string "file"))
+        ["0123-4567.data"; "89ab-cdef.data"];
+      let revoked = S.revoke folder.url in
+      p "revoke a folder share: %b, cached files gone: %b\n" revoked
+        (copy.list_prefix files = []);
       let other = String.make 32 'b' in
       copy.put
         (Option.get (Key.share other))
