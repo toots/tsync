@@ -9,15 +9,15 @@ versions 4, log 2, shares 11
   delete log-takeover/2-1
   delete log-takeover/3-void
   delete tsync/shares/aa01
-  delete tsync/shares/cache/aa01.data
-  delete tsync/shares/cache/aa01.jpg
-  delete tsync/shares/cache/aa01.site
-  delete tsync/shares/cache/aa01/0123-4567.data
+  delete tsync/shares/cache/d/aa01.data
+  delete tsync/shares/cache/d/aa01.jpg
+  delete tsync/shares/cache/d/aa01.site
+  delete tsync/shares/cache/d/aa01/0123-4567.data
   delete tsync/shares/cache/0123-4567.data
-  delete tsync/shares/cache/aa03/0123-4567.data
-  delete tsync/shares/cache/aa07/0123-4567.data
-  delete tsync/shares/cache/aa08.site
-  delete tsync/shares/cache/aa09.jpg
+  delete tsync/shares/cache/d/aa03/0123-4567.data
+  delete tsync/shares/cache/d/aa07/0123-4567.data
+  delete tsync/shares/cache/d/aa08.site
+  delete tsync/shares/cache/d/aa09.jpg
   delete tsync/shares/aa05
   unparseable share left: tsync/shares/aa04
 dry run changed nothing: true
@@ -50,15 +50,15 @@ versions 1, log 2, shares 11
   delete log-takeover/2-1
   delete log-takeover/3-void
   delete tsync/shares/aa01
-  delete tsync/shares/cache/aa01.data
-  delete tsync/shares/cache/aa01.jpg
-  delete tsync/shares/cache/aa01.site
-  delete tsync/shares/cache/aa01/0123-4567.data
+  delete tsync/shares/cache/d/aa01.data
+  delete tsync/shares/cache/d/aa01.jpg
+  delete tsync/shares/cache/d/aa01.site
+  delete tsync/shares/cache/d/aa01/0123-4567.data
   delete tsync/shares/cache/0123-4567.data
-  delete tsync/shares/cache/aa03/0123-4567.data
-  delete tsync/shares/cache/aa07/0123-4567.data
-  delete tsync/shares/cache/aa08.site
-  delete tsync/shares/cache/aa09.jpg
+  delete tsync/shares/cache/d/aa03/0123-4567.data
+  delete tsync/shares/cache/d/aa07/0123-4567.data
+  delete tsync/shares/cache/d/aa08.site
+  delete tsync/shares/cache/d/aa09.jpg
   delete tsync/shares/aa05
   unparseable share left: tsync/shares/aa04
 
@@ -82,6 +82,7 @@ left on the store:
   tsync/shares/aa02
   tsync/shares/aa03
   tsync/shares/aa04
-  tsync/shares/cache/aa02.jpg
-  tsync/shares/cache/aa02.site
-  tsync/shares/cache/aa02/0123-4567.data
+  tsync/shares/cache/d/aa02.jpg
+  tsync/shares/cache/d/aa02.site
+  tsync/shares/cache/d/aa02/0123-4567.data
+  tsync/shares/cache/e/aa03.data

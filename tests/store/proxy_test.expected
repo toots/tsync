@@ -63,26 +63,27 @@ copy into a share manifest: refused/denied
 copy out of a share manifest: refused/denied
 copy within the share cache: ok
 == preview images (security §6.4)
-before its manifest: refused/denied
+by its domain, before the manifest: ok
 the manifest's domain writes a valid one: ok
 an invalid one: refused/denied
 another domain writes one: refused/denied
 another domain reads it: refused/denied
 the manifest's domain reads it: true
-listed: false
-named in a batch read: refused/denied
+listed to its domain: true, to another: false
+named in a batch read: ok
 another domain deletes it: refused/denied
 deleted once the manifest is gone: true, then again: false
 == site records (security §6.4)
 the manifest's domain writes one: refused/denied
 the manifest's domain reads it: true
 another domain reads it: refused/denied
-listed: false
-named in a batch read: refused/denied
+listed to its domain: true, to another: false
+named in a batch read: ok
 deleted once the manifest is gone: true
 == a folder share's cached files (security §6.4)
-listed under the share space: false, under the cache: false
+listed under the share space: true, under the cache: true
 listed under its token: true
+listed to another domain: false, read by it: refused/denied
 deleted: true
 == shares on a member (§A4.6)
 share url: https://cloud.example

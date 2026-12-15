@@ -178,11 +178,14 @@ tree does not.
 On each member holding shares for the domain (behind the write guard):
 
 - delete every share whose body names this domain and whose expiry has passed, then the token-keyed
-  artifacts of each deleted share, the files cached under `tsync/shares/cache/<token>/` included;
-- delete share artifacts (either assembled kind) whose modification time is older than the cutoff:
-  they are rebuildable, whichever domain built them. A preview image, a site record and a file
-  cached under a token go with their share: with it, or as soon as its manifest is not in the
-  listing.
+  artifacts of each deleted share in the domain's share cache, the files cached under
+  `tsync/shares/cache/D/<token>/` included;
+- in the domain's share cache, delete an artifact once its share's manifest is absent: one not in
+  the listing is asked for, since a listener lists no manifest. Delete a download, a cached file and
+  anything that is not an artifact once its modification time is older than the cutoff: they are
+  rebuildable. A preview image and a site record go only with their share;
+- delete an object directly under `tsync/shares/cache/`, of the layout before caches had a domain,
+  once older than the cutoff, whichever domain built it. Another domain's cache is that domain's.
 
 A share body that does not parse is left in place and reported.
 

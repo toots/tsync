@@ -431,41 +431,48 @@ let held_anywhere t name =
         | None -> false)
     t.routes
 
-(* security §6.4: a preview image or a site record follows the manifest its
-   token names; only a share server writes a site record. *)
-let token_artifact_candidates t op ~writable manifest =
-  match op with
-    | Put _ | Claim _ | Put_if_unchanged _ ->
-        if writable then owning t manifest else []
-    | Delete _ when not (held_anywhere t manifest) -> t.routes
-    | _ -> owning t manifest
+(* security §6.4: a domain's share cache is a root of the domain, as its tree
+   is: every name of an operation in one domain's cache, and the route of that
+   domain alone serves it. *)
+let cache_routes t names =
+  match names with
+    | first :: _ -> (
+        match Key.share_cache_domain first with
+          | Some d
+            when List.for_all
+                   (fun n ->
+                     Option.equal Domain_name.equal (Key.share_cache_domain n)
+                       (Some d))
+                   names ->
+              List.filter (fun r -> Domain_name.equal r.domain d) t.routes
+          | _ -> [])
+    | [] -> []
 
-let token_named name = is_manifest_name name || Key.token_artifact name <> None
+let cache_kind name =
+  Option.bind (Key.share_cache_domain name) (fun d ->
+      Option.map fst (Key.cache_artifact d name))
 
-(* security §6.4: a listing names no token its prefix does not already name. *)
-let listed_under p name =
-  (not (token_named name))
-  &&
-  match Key.share_file_token name with
-    | Some token ->
-        String.starts_with
-          ~prefix:(Key.prefix_to_string (Option.get (Key.share_files token)))
-          (Key.prefix_to_string p)
-    | None -> true
+(* security §6.4: a preview image is written only valid, and a site record only
+   by a share server, to its own store. *)
+let refused_cache_write op body names =
+  match (op, names) with
+    | (Put _ | Claim _ | Put_if_unchanged _), [name] -> (
+        match cache_kind name with
+          | Some `Preview -> not (Share_preview.valid body)
+          | Some `Site -> true
+          | _ -> false)
+    | Copy _, [_; dst] -> (
+        match cache_kind dst with Some (`Preview | `Site) -> true | _ -> false)
+    | _ -> false
 
 (* The routes that may serve a share-space operation, before any signature. *)
 let share_candidates t op body names =
   if not (List.for_all in_share_space names) then []
+  else if List.exists (fun n -> Key.share_cache_domain n <> None) names then
+    if refused_cache_write op body names then [] else cache_routes t names
   else (
     match (op, names) with
-      | (Get_multi | Children_multi | Delete_multi | Copy _), _
-        when List.exists token_named names ->
-          []
-      | _, [name] when Key.token_artifact name <> None ->
-          let kind, token = Option.get (Key.token_artifact name) in
-          token_artifact_candidates t op
-            ~writable:(kind = `Preview && Share_preview.valid body)
-            (Key.to_string (Option.get (Key.share token)))
+      | (Get_multi | Children_multi | Delete_multi | Copy _), _ -> []
       | (Put _ | Claim _ | Put_if_unchanged _), [name]
         when is_manifest_name name -> (
           match Share_server.manifest_domain (Bigstring.to_string body) with
@@ -484,7 +491,17 @@ let share_candidates t op body names =
           if owning <> [] then owning
           else if held_anywhere t name then []
           else t.routes
-      | _ -> t.routes)
+      | ( ( List _ | Share_url _ | Domain_settings _ | Max_concurrency _
+          | Verified _ | Upload_limit _ | Push_register _ ),
+          _ ) ->
+          t.routes
+      | _ -> [])
+
+(* security §6.4: a listing of the share space holds the route's own cache
+   alone, never a manifest nor another domain's cache. *)
+let listed route p (e : Store.entry) =
+  (not (in_share_space (Key.prefix_to_string p)))
+  || Key.under (Key.share_cache_of route.domain) e.key
 
 let bulk_names t body =
   match Yojson.Safe.from_string (Bigstring.to_string body) with
@@ -891,8 +908,7 @@ let execute ?(partial = false) t route op body =
     | List (p, max_keys) ->
         let entries =
           (if max_keys = Some 0 then [] else s.list_prefix ?max_keys p)
-          |> List.filter (fun (e : Store.entry) ->
-              listed_under p (Key.to_string e.key))
+          |> List.filter (listed route p)
         in
         {
           Server.status = 200;

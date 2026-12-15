@@ -23,8 +23,11 @@ how many files the directory holds. Assembled artifacts are cached under
 are size-capped, so we never stream bodies ourselves). Everything in that subtree
 is rebuildable, which is what makes ``tsync share --clear-cache`` safe.
 
-A file of a folder share is cached under ``cache/<token>/``, so that it goes
-with its share: revoking or expiring the share deletes the token's artifacts.
+Artifacts are cached under ``cache/<domain>/``, the share's domain: a listener
+confines that prefix to the domain's route as it does the domain's own tree
+(security §6.4). A file of a folder share is cached under
+``cache/<domain>/<token>/``, so that it goes with its share: revoking or
+expiring the share deletes the token's artifacts.
 
 Size guard: a folder zip is built in /tmp, which is memory, so its running total
 is capped at MAX_BYTES (default 10 GiB) -> 413. A single file is assembled by
@@ -449,14 +452,40 @@ def load_share(token):
     # 02 §2.14: [site] is true, on a folder share only.
     if "site" in share and (share["site"] is not True or share.get("type") != "dir"):
         raise ShareError(502, "corrupt share manifest")
+    if not valid_domain(share.get("domain")):
+        raise ShareError(502, "corrupt share manifest")
     return share
 
 
+def valid_domain(domain):
+    """A domain names a key segment: one, and never a relative one."""
+    return (
+        isinstance(domain, str)
+        and domain not in ("", ".", "..")
+        and "/" not in domain
+        and all(ord(c) >= 0x20 for c in domain)
+    )
+
+
+def domain_cache(domain):
+    """security §6.4: the domain's share cache, a root of the domain."""
+    return CACHE_PREFIX + domain + "/"
+
+
+def manifest_domain(token):
+    """The domain a share's manifest names, expired or not; None without one."""
+    try:
+        domain = get_json(SHARES_PREFIX + token).get("domain")
+    except Exception:
+        return None
+    return domain if valid_domain(domain) else None
+
+
 def artifact(token, share, m=None):
-    # The whole artifact (a file's bytes, or a directory zipped) is cached under
-    # CACHE_PREFIX and served presigned. For a dir this freezes the zip at
+    # The whole artifact (a file's bytes, or a directory zipped) is cached in
+    # the domain's cache and served presigned. For a dir this freezes the zip at
     # first-download time; fine given the short share TTL.
-    cache_key = CACHE_PREFIX + token + ".data"
+    cache_key = domain_cache(share["domain"]) + token + ".data"
     if not object_exists(cache_key):
         if share["type"] == "file":
             assemble(
@@ -536,15 +565,15 @@ def shared_file(share, path):
     return rel, file_manifest(r[1])
 
 
-def share_files_prefix(token):
+def share_files_prefix(share, token):
     """Where a folder share's files are cached: under its token, so they go
     with the share."""
-    return CACHE_PREFIX + token + "/"
+    return domain_cache(share["domain"]) + token + "/"
 
 
 def assembled(share, token, m):
     """The cached key of a shared file's bytes, assembled on first use."""
-    cache_key = share_files_prefix(token) + m.h1 + "-" + m.h2 + ".data"
+    cache_key = share_files_prefix(share, token) + m.h1 + "-" + m.h2 + ".data"
     if not object_exists(cache_key):
         assemble(m, chunk_prefix(share), cache_key)
     return cache_key
@@ -699,8 +728,8 @@ def sites_enabled():
     return SITES_BUCKET is not None and SITES_DOMAIN is not None
 
 
-def site_record(token):
-    return CACHE_PREFIX + token + ".site"
+def site_record(domain, token):
+    return domain_cache(domain) + token + ".site"
 
 
 def site_prefix(token):
@@ -718,12 +747,19 @@ def share_state(token):
         return "unknown"
 
 
-def remove_site(token):
-    """The copy, then its record, so that a record says the copy is whole."""
+def remove_site(token, domain):
+    """The copy, then its record, so that a record says the copy is whole. A
+    share whose manifest is gone names no domain: its record goes with the
+    share's other artifacts, deleted by the revocation or the expiry."""
     keys = list(store.site_keys(site_prefix(token)))
     if keys:
         store.site_delete(keys)
-    store.delete(site_record(token))
+    if domain:
+        store.delete(site_record(domain, token))
+
+
+def site_published(token):
+    return next(iter(store.site_keys(site_prefix(token))), None) is not None
 
 
 def load_or_remove(token):
@@ -731,12 +767,12 @@ def load_or_remove(token):
     try:
         return load_share(token)
     except ShareError as e:
-        # One HEAD for a token never published; the sweep catches a copy left
-        # without its record.
         if e.code in (404, 410) and sites_enabled():
             try:
-                if object_exists(site_record(token)):
-                    remove_site(token)
+                domain = manifest_domain(token)
+                record = domain and object_exists(site_record(domain, token))
+                if record or site_published(token):
+                    remove_site(token, domain)
             except Exception:
                 traceback.print_exc()
         raise
@@ -799,17 +835,17 @@ def publish_site(share, token):
     state = share_state(token)
     if state == "gone":
         # A revocation removed the copy while this one was written.
-        remove_site(token)
+        remove_site(token, share["domain"])
         raise ShareError(404, "not found")
     if state != "live":
         raise ShareError(502, "site not published")
-    store.put_bytes(site_record(token), b"")
+    store.put_bytes(site_record(share["domain"], token), b"")
 
 
 def ensure_published(share, token):
     """One sites bucket per store, and [remove_site] drops the record with the
     copy, so the record alone says the copy is there."""
-    if not object_exists(site_record(token)):
+    if not object_exists(site_record(share["domain"], token)):
         publish_site(share, token)
 
 
@@ -882,7 +918,7 @@ def sweep_sites():
     removed = 0
     for token in list(store.site_tokens()):
         if share_state(token) == "gone":
-            remove_site(token)
+            remove_site(token, manifest_domain(token))
             removed += 1
     return removed
 
@@ -903,11 +939,11 @@ def handle_sites_host(event):
     return serve_site(token, rest)
 
 
-def preview_response(token):
+def preview_response(token, share):
     """The stored preview image when valid, else the generic one: this function
     carries no thumbnailer."""
     try:
-        b = get_bytes(CACHE_PREFIX + token + ".jpg")
+        b = get_bytes(domain_cache(share["domain"]) + token + ".jpg")
     except FileNotFoundError:
         b = b""
     if valid_preview(b):
@@ -935,7 +971,7 @@ def handler(event, context):
             raise ShareError(400, "unknown share type")
         is_dir = share["type"] == "dir"
         if sub == "preview":
-            return preview_response(token)
+            return preview_response(token, share)
         if sub == "":
             if is_dir and share.get("site") and sites_enabled() and not preview_fetcher(event):
                 ensure_published(share, token)

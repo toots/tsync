@@ -183,7 +183,7 @@ module Make (C : Context.S) = struct
           | entries ->
               m.store.delete_multi
                 (List.map (fun (e : Store.entry) -> e.key) entries))
-      (Key.share_files token)
+      (Key.share_files d token)
 
   let revoke s =
     let token = token_of s in
@@ -207,7 +207,7 @@ module Make (C : Context.S) = struct
                         (site_expiry b);
                       List.iter
                         (fun k -> ignore (m.store.delete k))
-                        (Key.share_artifacts token);
+                        (Key.share_artifacts d token);
                       delete_share_files m token;
                       true
                   | _ -> found)
@@ -262,7 +262,7 @@ module Make (C : Context.S) = struct
                     | None -> `Not_made ("no image could be made of " ^ filename)
                     | Some b ->
                         Composite.guard C.composite m "store a share preview";
-                        let image = Option.get (Key.share_preview token) in
+                        let image = Option.get (Key.share_preview d token) in
                         m.store.put image b;
                         (* A revoke during the decode deleted the image before
                            it was written. *)
@@ -276,22 +276,25 @@ module Make (C : Context.S) = struct
             | _, _, None -> `Not_made (m.name ^ " serves no share links")
             | _ -> `Not_made "a folder share has no preview image")
 
-  (* 05 §4.11: the share cache, and anything in the share space that is not a
-     share manifest. *)
+  (* 05 §4.11: the domain's share cache, and anything in the share space that is
+     neither a share manifest nor another domain's cache. *)
+  let cleared (e : Store.entry) =
+    Key.under (Key.share_cache_of d) e.key
+    ||
+    match Key.share_cache_domain (Key.to_string e.key) with
+      | Some _ -> false
+      | None -> (
+          match Key.share (Key.leaf e.key) with
+            | Some k -> not (Key.equal k e.key)
+            | None -> true)
+
   let clear_cache () =
     List.fold_left
       (fun (n, bytes) (m : Composite.member) ->
         if m.role = Read_only then (n, bytes)
         else (
           let doomed =
-            List.filter
-              (fun (e : Store.entry) ->
-                Key.under Key.share_cache e.key
-                ||
-                  match Key.share (Key.leaf e.key) with
-                  | Some k -> not (Key.equal k e.key)
-                  | None -> true)
-              (m.store.list_prefix Key.shares)
+            List.filter cleared (m.store.list_prefix Key.shares)
           in
           if doomed = [] then (n, bytes)
           else (

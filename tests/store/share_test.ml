@@ -260,7 +260,7 @@ let routes () =
       get "ffff" "preview" [];
       let store token s =
         C.store.put
-          (Option.get (Key.share_preview token))
+          (Option.get (Key.share_preview C.domain token))
           (Bigstring.of_string s)
       in
       store "a1" (Contract.jpeg ~w:800 ~h:450 ());

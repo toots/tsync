@@ -62,12 +62,12 @@ def test_tiered_compose_and_cleanup(store):
         k = "p/.chunks/n%03d" % i
         store.put_bytes(k, ("%03d" % i).encode())
         keys.append(k)
-    store.assemble(keys, "p/.shares/many.data")
-    assert store.get_bytes("p/.shares/many.data") == b"".join(
+    store.assemble(keys, "p/.shares/cache/d/many.data")
+    assert store.get_bytes("p/.shares/cache/d/many.data") == b"".join(
         ("%03d" % i).encode() for i in range(n)
     )
-    # Temp compose objects were cleaned up, and lived in the cache subtree.
-    assert list(store.list_keys("p/.shares/cache/compose-tmp/")) == []
+    # Temp compose objects lived beside the result, and were cleaned up.
+    assert list(store.list_keys("p/.shares/cache/d/")) == ["p/.shares/cache/d/many.data"]
 
 
 def test_missing_and_read(store):

@@ -220,7 +220,7 @@ let () =
       p "files 644, folders 755: %b"
         (readable_modes (Filename.concat sites_root (token 'a')));
       p "record written: %b"
-        (C.store.get_opt (Option.get (Key.share_site (token 'a'))) <> None);
+        (C.store.get_opt (Option.get (Key.share_site d (token 'a'))) <> None);
       let published rel =
         Fs.read_file
           (Filename.concat (Filename.concat sites_root (token 'a')) rel)
@@ -237,7 +237,7 @@ let () =
       get 'a';
       show_site 'a';
       p "== a publication cut short resumes; the copy is the folder alone";
-      ignore (C.store.delete (Option.get (Key.share_site (token 'a'))));
+      ignore (C.store.delete (Option.get (Key.share_site d (token 'a'))));
       let in_copy rel =
         Filename.concat (Filename.concat sites_root (token 'a')) rel
       in
@@ -257,7 +257,7 @@ let () =
         (published "index.html" <> index)
         (published "style.css" = "body{}");
       p "== an entry of the other kind is replaced";
-      ignore (C.store.delete (Option.get (Key.share_site (token 'a'))));
+      ignore (C.store.delete (Option.get (Key.share_site d (token 'a'))));
       Fs.rm_rf (in_copy "img");
       write "img" "a file where a folder goes" ~mtime:None;
       Fs.rm_rf (in_copy "style.css");
@@ -318,7 +318,7 @@ let () =
       attempt "revoke a" (fun () -> ignore (Share.revoke (token 'a')));
       show_site 'a';
       p "record left: %b"
-        (C.store.get_opt (Option.get (Key.share_site (token 'a'))) <> None);
+        (C.store.get_opt (Option.get (Key.share_site d (token 'a'))) <> None);
       create '9' "site";
       Tsync_share.Share.publish (url ^ "/s/" ^ token '9');
       Server.close server;

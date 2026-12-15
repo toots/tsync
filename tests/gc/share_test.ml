@@ -179,7 +179,7 @@ let () =
       preview "an image, by link" photo.url;
       p "read through %s, stored beside the manifest: %b\n"
         (Text.replace_all ~sub:(token_of photo.url) ~by:"<token>" !asked)
-        (copy.get_opt (Option.get (Key.share_preview (token_of photo.url)))
+        (copy.get_opt (Option.get (Key.share_preview d (token_of photo.url)))
         = Some (Bigstring.of_string image));
       preview "a text file" (Option.get file).url;
       preview "a folder" (Option.get (create "docs again" "docs")).url;
@@ -189,7 +189,7 @@ let () =
       preview "an invalid image made" (token_of photo.url);
       let revoked = S.revoke photo.url in
       p "revoke an image share: %b, preview image gone: %b\n" revoked
-        (copy.get_opt (Option.get (Key.share_preview (token_of photo.url)))
+        (copy.get_opt (Option.get (Key.share_preview d (token_of photo.url)))
         = None);
       let racing = Option.get (create "p.jpg, revoked mid-decode" "p.jpg") in
       Atomic.set Share_preview.thumbnailer
@@ -199,22 +199,22 @@ let () =
              Some (Bigstring.of_string image)));
       preview "revoked while the image is made" racing.url;
       p "no image left behind: %b\n"
-        (copy.get_opt (Option.get (Key.share_preview (token_of racing.url)))
+        (copy.get_opt (Option.get (Key.share_preview d (token_of racing.url)))
         = None);
       p "\n== revoke\n";
       let file = Option.get file in
       copy.put
-        (Key.v ("tsync/shares/cache/" ^ token_of file.url ^ ".data"))
+        (Option.get (Key.share_download d (token_of file.url)))
         (Bigstring.of_string "zip");
       p "revoke by link: %b\n" (S.revoke file.url);
       p "manifest gone: %b, cached download gone: %b\n"
         (copy.get_opt (Option.get (Key.share (token_of file.url))) = None)
         (copy.get_opt
-           (Key.v ("tsync/shares/cache/" ^ token_of file.url ^ ".data"))
+           (Option.get (Key.share_download d (token_of file.url)))
         = None);
       p "again: %b\n" (S.revoke file.url);
       let folder = Option.get (create "docs, revoked" "docs") in
-      let files = Option.get (Key.share_files (token_of folder.url)) in
+      let files = Option.get (Key.share_files d (token_of folder.url)) in
       List.iter
         (fun name ->
           copy.put

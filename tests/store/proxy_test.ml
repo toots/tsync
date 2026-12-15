@@ -172,21 +172,22 @@ let () =
       p "list_many: %d folders\n"
         (List.length
            (Option.get s.list_many [Key.prefix "tsync/d/manifests/x/"]));
-      let staged = Key.v "tsync/shares/cache/x" in
+      let cache = Key.prefix_to_string (Key.share_cache_of d) in
+      let staged = Key.v (cache ^ "x") in
       Contract.put s staged {|{"domain":"ro","dir":"root"}|};
       p "copy into a share manifest: %s\n"
         (kind (fun () -> s.copy staged (Key.v "tsync/shares/abcd")));
       p "copy out of a share manifest: %s\n"
         (kind (fun () ->
-             s.copy (Key.v "tsync/shares/abcd") (Key.v "tsync/shares/cache/y")));
+             s.copy (Key.v "tsync/shares/abcd") (Key.v (cache ^ "y"))));
       p "copy within the share cache: %s\n"
-        (kind (fun () -> s.copy staged (Key.v "tsync/shares/cache/z")));
+        (kind (fun () -> s.copy staged (Key.v (cache ^ "z"))));
       p "== preview images (security §6.4)\n";
       let token = String.make 32 'a' in
       let manifest = Option.get (Key.share token)
-      and image = Option.get (Key.share_preview token) in
+      and image = Option.get (Key.share_preview d token) in
       let valid = Contract.jpeg ~w:800 ~h:450 () in
-      p "before its manifest: %s\n"
+      p "by its domain, before the manifest: %s\n"
         (kind (fun () -> Contract.put s image valid));
       Contract.put s manifest
         {|{"v":1,"domain":"d","type":"dir","folderId":".tsync-root"}|};
@@ -199,10 +200,13 @@ let () =
       p "another domain reads it: %s\n" (kind (fun () -> Contract.get ro image));
       p "the manifest's domain reads it: %b\n"
         (Contract.get s image = Some valid);
-      p "listed: %b\n"
-        (List.exists
-           (fun (e : Store.entry) -> Key.equal e.key image)
-           (s.list_prefix Key.shares));
+      let listed_to (c : Store.t) key =
+        List.exists
+          (fun (e : Store.entry) -> Key.equal e.key key)
+          (c.list_prefix Key.shares)
+      in
+      p "listed to its domain: %b, to another: %b\n" (listed_to s image)
+        (listed_to ro image);
       p "named in a batch read: %s\n"
         (kind (fun () -> (Option.get s.get_many) [image]));
       p "another domain deletes it: %s\n" (kind (fun () -> ro.delete image));
@@ -211,7 +215,7 @@ let () =
       let again = s.delete image in
       p "deleted once the manifest is gone: %b, then again: %b\n" first again;
       p "== site records (security §6.4)\n";
-      let record = Option.get (Key.share_site token) in
+      let record = Option.get (Key.share_site d token) in
       Contract.put s manifest
         {|{"v":1,"domain":"d","type":"dir","folderId":".tsync-root","site":true}|};
       p "the manifest's domain writes one: %s\n"
@@ -220,16 +224,14 @@ let () =
       p "the manifest's domain reads it: %b\n" (Contract.get s record = Some "");
       p "another domain reads it: %s\n"
         (kind (fun () -> Contract.get ro record));
-      p "listed: %b\n"
-        (List.exists
-           (fun (e : Store.entry) -> Key.equal e.key record)
-           (s.list_prefix Key.shares));
+      p "listed to its domain: %b, to another: %b\n" (listed_to s record)
+        (listed_to ro record);
       p "named in a batch read: %s\n"
         (kind (fun () -> (Option.get s.get_many) [record]));
       ignore (s.delete manifest);
       p "deleted once the manifest is gone: %b\n" (s.delete record);
       p "== a folder share's cached files (security §6.4)\n";
-      let files = Option.get (Key.share_files token) in
+      let files = Option.get (Key.share_files d token) in
       let cached = Key.v (Key.prefix_to_string files ^ "0123-4567.data") in
       Contract.put s cached "file";
       let listed p =
@@ -240,6 +242,8 @@ let () =
       p "listed under the share space: %b, under the cache: %b\n"
         (listed Key.shares) (listed Key.share_cache);
       p "listed under its token: %b\n" (listed files);
+      p "listed to another domain: %b, read by it: %s\n" (listed_to ro cached)
+        (kind (fun () -> Contract.get ro cached));
       p "deleted: %b\n" (s.delete cached);
       p "== shares on a member (§A4.6)\n";
       let m = client ~secret:m_secret "m" and dm = Domain_name.v "m" in

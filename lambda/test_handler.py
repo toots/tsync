@@ -302,9 +302,9 @@ def test_preview_image(s3):
 
     card = open(os.path.join(os.path.dirname(__file__), "share-card.png"), "rb").read()
     assert preview() == ("image/png", card)
-    put(s3, PREFIX + "cache/" + tok + ".jpg", jpeg(800, 450))
+    put(s3, PREFIX + "cache/d/" + tok + ".jpg", jpeg(800, 450))
     assert preview() == ("image/jpeg", jpeg(800, 450))
-    put(s3, PREFIX + "cache/" + tok + ".jpg", jpeg(640, 480))
+    put(s3, PREFIX + "cache/d/" + tok + ".jpg", jpeg(640, 480))
     assert preview() == ("image/png", card)
     assert h.handler(event("ffff", "preview"), None)["statusCode"] == 404
 
@@ -355,6 +355,18 @@ def test_unknown_share_type(s3):
         "expires": 9_999_999_999,
     })
     assert h.handler(event(tok), None)["statusCode"] == 400
+
+
+def test_a_domain_names_one_key_segment(s3):
+    # The domain names the cache the function writes into.
+    h = load_handler()
+    key = put_file(s3, "r", "a.bin", [("oooo-b3", b"bytes")])
+    for sid, domain in (("b4", "../x"), ("b5", "a/b"), ("b6", ".."), ("b7", "")):
+        tok = share_manifest(s3, sid, {
+            "v": 1, "domain": domain, "type": "file", "key": key,
+            "filename": "a.bin", "expires": 9_999_999_999,
+        })
+        assert h.handler(event(tok, "download"), None)["statusCode"] == 502
 
 
 def test_media_file_share_without_its_file(s3):
@@ -598,9 +610,10 @@ def test_cached_artifacts_live_under_the_cache_prefix(s3):
     _, file_key = follow(
         s3, h.handler(event(tok, "f", {"path": "song.mp3"}), None)
     )
-    assert zip_key == PREFIX + "cache/" + tok + ".data"
+    # The domain's cache, which a listener confines to the domain's route.
+    assert zip_key == PREFIX + "cache/" + DOMAIN + "/" + tok + ".data"
     # A folder's file is cached under its share's token, so it goes with it.
-    assert file_key.startswith(PREFIX + "cache/" + tok + "/")
+    assert file_key.startswith(PREFIX + "cache/" + DOMAIN + "/" + tok + "/")
     under_shares = [
         k["Key"]
         for k in s3.list_objects_v2(Bucket=BUCKET, Prefix=PREFIX)["Contents"]

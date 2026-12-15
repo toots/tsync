@@ -75,27 +75,40 @@ val share_cache : prefix
     artifact, never a manifest. *)
 val share : string -> t option
 
-(** [tsync/shares/cache/<token>.jpg], the share's preview image (02 §2.14). *)
-val share_preview : string -> t option
+(** [tsync/shares/cache/<d>/]: the share cache of domain [d]'s links, a root
+    of [d] like its own tree, so a listener confines it to [d]'s route
+    (security §6.4). *)
+val share_cache_of : Domain_name.t -> prefix
 
-(** [tsync/shares/cache/<token>.site], the record of a site share published
-    whole (02 §2.14). *)
-val share_site : string -> t option
+(** [tsync/shares/cache/<d>/<token>.data], the download of a share: a file's
+    bytes or a folder's zip. *)
+val share_download : Domain_name.t -> string -> t option
 
-(** A preview image or a site record, for any key or name, with the token it
-    names: the cache artifacts that follow their manifest (security §6.4). *)
-val token_artifact : string -> ([ `Preview | `Site ] * string) option
+(** [tsync/shares/cache/<d>/<token>.jpg], the share's preview image
+    (02 §2.14). *)
+val share_preview : Domain_name.t -> string -> t option
+
+(** [tsync/shares/cache/<d>/<token>.site], the record of a site share
+    published whole (02 §2.14). *)
+val share_site : Domain_name.t -> string -> t option
+
+(** [tsync/shares/cache/<d>/<token>/], where a folder share's files are cached
+    as they are fetched. *)
+val share_files : Domain_name.t -> string -> prefix option
 
 (** Every artifact keyed by [token]: its download, preview image and site
-    record, which go with the share. *)
-val share_artifacts : string -> t list
+    record, which go with the share; its files are under {!share_files}. *)
+val share_artifacts : Domain_name.t -> string -> t list
 
-(** [tsync/shares/cache/<token>/], where a folder share's files are cached as
-    they are fetched; they go with the share. *)
-val share_files : string -> prefix option
+(** The domain whose share cache holds a key or name. *)
+val share_cache_domain : string -> Domain_name.t option
 
-(** The token whose {!share_files} prefix holds a key or name. *)
-val share_file_token : string -> string option
+(** What a key or name of [d]'s share cache is, with the token it belongs
+    to; [None] for anything else, such as assembly scratch. *)
+val cache_artifact :
+  Domain_name.t ->
+  string ->
+  ([ `Download | `Preview | `Site | `File ] * string) option
 
 val shard_prefix : Domain_name.t -> string -> prefix
 val chunk : Domain_name.t -> Chunk_key.t -> t

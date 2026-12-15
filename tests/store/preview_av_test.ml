@@ -220,7 +220,7 @@ let served video root =
   preview "file gone" gone;
   Printf.printf "stored: %b\n"
     (Option.fold ~none:false ~some:Share_preview.valid
-       (C.store.get_opt (Option.get (Key.share_preview token))));
+       (C.store.get_opt (Option.get (Key.share_preview C.domain token))));
   Server.close server
 
 (* vault §8.1: a vault's icon from any image, as the CLI makes it. *)
