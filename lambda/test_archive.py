@@ -36,17 +36,18 @@ MID = os.urandom(2 * MIB + 3)
 
 
 class Clock:
-    """An invocation context whose call has time for [calls] more checks."""
+    """An invocation context whose call has [ms] left for [calls] more checks."""
 
-    def __init__(self, calls=10_000, on_check=None):
+    def __init__(self, calls=10_000, on_check=None, ms=900_000):
         self.calls = calls
         self.on_check = on_check
+        self.ms = ms
 
     def get_remaining_time_in_millis(self):
         if self.on_check:
             self.on_check()
         self.calls -= 1
-        return 900_000 if self.calls >= 0 else 0
+        return self.ms if self.calls >= 0 else 0
 
 
 @pytest.fixture
@@ -152,8 +153,10 @@ def test_a_download_out_of_time_is_503_then_302(s3, h):
     resp = h.handler(event(token, "download"), Clock(1))
     assert resp["statusCode"] == 503
     assert resp["headers"]["Retry-After"] == "10"
+    calls = 0
     while h.handler(event(token, "download"), Clock(1))["statusCode"] == 503:
-        pass
+        calls += 1
+        assert calls < 20
     assert follow(s3, h.handler(event(token, "download"), Clock()))[0][:4] == b"PK\x03\x04"
 
 
@@ -183,8 +186,7 @@ def test_a_revoked_share_stops_its_build(s3, h, monkeypatch):
     ask(h, token, "prepare", Clock(1))
     revoke = lambda: s3.delete_object(Bucket=BUCKET, Key=PREFIX + token)  # noqa: E731
     h.handler(event(token, "prepare"), Clock(on_check=revoke))
-    assert token + ".data" not in keys(s3)
-    assert record(s3, token)["next"] == 1
+    assert keys(s3) == []
 
 
 def test_a_replaced_record_stops_the_older_build(s3, h, monkeypatch):
@@ -200,3 +202,109 @@ def test_a_replaced_record_stops_the_older_build(s3, h, monkeypatch):
     h.handler(event(token, "prepare"), Clock(on_check=replace))
     assert token + ".data" not in keys(s3)
     assert record(s3, token)["id"] == "2" * 32
+
+
+def test_an_error_met_again_fails_the_build_after_its_attempts(s3, h, monkeypatch):
+    token = folder(s3)
+
+    def broken(self, n):
+        raise ZeroDivisionError()
+
+    monkeypatch.setattr(h.archive.Cursor, "read", broken)
+    assert ask(h, token, "prepare")["state"] == "idle"
+    assert ask(h, token, "prepare")["state"] == "idle"
+    assert ask(h, token, "prepare") == {
+        "state": "failed", "error": "this folder's archive could not be made"}
+    assert keys(s3) == [token + ".build"]
+
+
+def test_an_error_met_again_while_listing_fails_the_build(s3, h, monkeypatch):
+    token = folder(s3)
+
+    def broken(share, tick):
+        raise RecursionError()
+
+    monkeypatch.setattr(h, "archive_members", broken)
+    states = [ask(h, token, "prepare")["state"] for _ in range(3)]
+    assert states == ["idle", "idle", "failed"]
+
+
+def test_a_passing_error_is_forgotten_once_the_build_advances(s3, h, monkeypatch):
+    monkeypatch.setattr(h.archive, "CHECKPOINT", 0)
+    token = folder(s3)
+    read = h.archive.Cursor.read
+    fail_once = {0, 5 * MIB, 10 * MIB}
+
+    def flaky(self, n):
+        if self.pos in fail_once:
+            fail_once.discard(self.pos)
+            raise ConnectionError()
+        return read(self, n)
+
+    monkeypatch.setattr(h.archive.Cursor, "read", flaky)
+    states = [ask(h, token, "prepare")["state"] for _ in range(4)]
+    assert states == ["idle", "idle", "idle", "ready"]
+
+
+def test_listing_out_of_time_fails_the_build(s3, h, monkeypatch):
+    monkeypatch.setattr(h.archive, "CHECKPOINT", 0)
+    put_file(s3, "f", "a.txt", [("a001-0001", b"a")])
+    put_file(s3, "f", "b.txt", [("a002-0001", b"b")])
+    put_file(s3, "f", "c.txt", [("a003-0001", b"c")])
+    token = dir_share(s3, "aa01", "f", "f.zip")
+    assert ask(h, token, "prepare", Clock(2)) == {
+        "state": "failed", "error": "too many files to put in one archive"}
+
+
+def test_a_folder_beyond_the_largest_part_fails_the_build(s3, h, monkeypatch):
+    monkeypatch.setattr(h.archive, "PART_MAX", 5 * MIB)
+    monkeypatch.setattr(h.archive, "PART_COUNT_MAX", 2)
+    token = folder(s3)
+    assert ask(h, token, "prepare") == {
+        "state": "failed", "error": "this folder is too large to put in one archive"}
+
+
+def test_uploads_in_flight_shrink_as_parts_grow(h):
+    assert h.archive.uploads_in_flight(16 * MIB) == 4
+    assert h.archive.uploads_in_flight(400 * MIB) == 2
+    assert h.archive.uploads_in_flight(512 * MIB) == 2
+    assert h.archive.uploads_in_flight(h.archive.PART_BUDGET * 2) == 1
+
+
+def test_no_join_starts_without_time_for_it(s3, h, monkeypatch):
+    token = folder(s3)
+    monkeypatch.setattr(h.archive, "JOIN_PER_PART", 20)
+    assert ask(h, token, "prepare", Clock(ms=100_000))["state"] == "idle"
+    assert record(s3, token)["next"] == 3
+    monkeypatch.setattr(h.archive, "JOIN_PER_PART", 0.02)
+    assert ask(h, token, "prepare", Clock(ms=100_000)) == {"state": "ready"}
+
+
+def test_a_join_keeps_its_record_fresh(s3, h, monkeypatch):
+    monkeypatch.setattr(h.archive, "STALE", 2)
+    monkeypatch.setattr(h.archive, "CHECKPOINT", 0.2)
+    token = folder(s3)
+    seen = []
+    assemble = h.store.assemble
+
+    def slow(parts, dest):
+        time.sleep(3)
+        seen.append(ask(h, token, "progress")["state"])
+        return assemble(parts, dest)
+
+    monkeypatch.setattr(h.store, "assemble", slow)
+    assert ask(h, token, "prepare") == {"state": "ready"}
+    assert seen == ["building"]
+
+
+def test_a_replaced_build_failing_leaves_the_new_record(s3, h):
+    token = folder(s3)
+    s3.delete_object(Bucket=BUCKET, Key=_chunk_key("b001-0001"))
+    other = {"v": 1, "id": "2" * 32, "phase": "listing", "at": int(time.time())}
+
+    def replace():
+        put(s3, CACHE + token + ".build", json.dumps(other).encode())
+
+    h.handler(event(token, "prepare"), Clock(on_check=replace))
+    assert record(s3, token)["id"] == "2" * 32
+    assert record(s3, token)["phase"] == "listing"

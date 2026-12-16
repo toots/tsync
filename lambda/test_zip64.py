@@ -7,6 +7,7 @@ lib/core/zip.ml, whose output hashes to GOLDEN.
 
 import hashlib
 import io
+import time
 import zipfile
 import zlib
 
@@ -52,3 +53,11 @@ def test_a_big_member_moves_its_sizes_to_the_zip64_field():
     small = zip64.Layout([zip64.Member("a", size=10)])
     big = zip64.Layout([zip64.Member("a", size=zip64.BIG)])
     assert big.central_size == small.central_size + zip64.CENTRAL_ZIP64
+
+
+def test_a_time_past_what_dos_holds_is_masked_as_zip_ml_writes_it():
+    y2200 = time.mktime((2200, 1, 2, 3, 4, 6, 0, 0, -1))
+    assert zip64.dos_time(y2200) == (
+        (3 << 11) | (4 << 5) | 3, ((220 << 9) | (1 << 5) | 2) & 0xFFFF)
+    assert zip64.dos_time(1e30) == (0, 0x21)
+    assert len(zip64.local_header("a", y2200)) == 30 + 1 + 20

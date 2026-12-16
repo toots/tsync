@@ -265,10 +265,13 @@ def archive_members(share, tick):
     out = [{"name": root}]
 
     def walk(ex, ns, prefix):
-        tick()
         base = ns_base(ns)
         keys = [k for k in store.list_keys(ns) if k != ns]
-        entries = [e for e in ex.map(lambda k: child_entry(base, k), keys) if e]
+        entries = []
+        for e in ex.map(lambda k: child_entry(base, k), keys):
+            tick()
+            if e:
+                entries.append(e)
         for name, key, is_dir, _, m in sorted(entries, key=lambda e: e[0].encode()):
             if root_share and prefix == root and name == RESERVED_ROOT_NAME:
                 continue

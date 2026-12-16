@@ -13,6 +13,7 @@ request resumes from the record.
 import concurrent.futures
 import json
 import secrets
+import threading
 import time
 import traceback
 import zlib
@@ -20,6 +21,7 @@ import zlib
 import zip64
 
 PART_MIN = 16 << 20
+PART_MAX = 512 << 20
 PART_COUNT_MAX = 10_000
 MAX_MEMBERS = 100_000
 CHECKPOINT = 10
@@ -27,10 +29,15 @@ STALE = 60
 MARGIN = 60
 RETRY_AFTER = 10
 UPLOADS_IN_FLIGHT = 4
+PART_BUDGET = 1 << 30
 READ_AHEAD = 8
+JOIN_PER_PART = 0.02
+ATTEMPTS = 3
 
 MISSING = "a file of this folder could not be read"
 TOO_MANY = "too many files to put in one archive"
+TOO_LARGE = "this folder is too large to put in one archive"
+BROKEN = "this folder's archive could not be made"
 
 
 class Failed(Exception):
@@ -44,8 +51,16 @@ class Stopped(Exception):
 
 def part_size(total):
     mib = 1 << 20
-    size = max(PART_MIN, -(-total // PART_COUNT_MAX))
-    return -(-size // mib) * mib
+    size = -(-max(PART_MIN, -(-total // PART_COUNT_MAX)) // mib) * mib
+    if size > PART_MAX:
+        raise Failed(TOO_LARGE)
+    return size
+
+
+def uploads_in_flight(size):
+    """A worker holds this many parts in flight, the one it fills and a copy of
+    that one: at most PART_BUDGET of them in flight, and always one."""
+    return max(1, min(UPLOADS_IN_FLIGHT, PART_BUDGET // size))
 
 
 def to_members(listing):
@@ -205,23 +220,43 @@ class Build:
             return self.progress(record)
         try:
             if record is None or record.get("phase") in ("failed", "listing"):
-                record = self._start()
+                errors = record.get("errors", 0) if record and record["phase"] == "listing" else 0
+                record = self._start(errors)
             self._resume(record)
         except Failed as e:
             self._fail(str(e))
         except Stopped:
-            pass
+            if self.build_id and not self.alive():
+                self._delete_objects()
+                self.store.delete(self.record_key)
         except Exception:
             traceback.print_exc()
+            self._count_error()
         return self.progress()
 
-    def _start(self):
+    def _count_error(self):
+        """An error another attempt may not meet: the build is released for the
+        next request, and fails after ATTEMPTS in a row without a checkpoint
+        that advanced it."""
+        current = self._record()
+        if current is None or current.get("id") != self.build_id:
+            return
+        current["errors"] = current.get("errors", 0) + 1
+        if current["errors"] >= ATTEMPTS:
+            self._fail(BROKEN)
+        else:
+            self._write(current, released=True)
+
+    def _start(self, errors=0):
         self.build_id = secrets.token_hex(16)
-        record = self._write({"v": 1, "id": self.build_id, "phase": "listing"})
+        record = self._write({"v": 1, "id": self.build_id, "phase": "listing",
+                              "errors": errors})
         last = [time.monotonic()]
 
         def tick():
             if time.monotonic() - last[0] >= CHECKPOINT:
+                if self.time_left() < MARGIN:
+                    raise Failed(TOO_MANY)
                 self._checkpoint(record)
                 last[0] = time.monotonic()
 
@@ -233,7 +268,7 @@ class Build:
         )
         total = zip64.Layout(to_members(listing)).total
         record.update(phase="parts", total=total, part=part_size(total), next=0,
-                      crcs=[], crc="00000000")
+                      crcs=[], crc="00000000", errors=0)
         return self._checkpoint(record)
 
     def _checkpoint(self, record, released=False):
@@ -252,6 +287,7 @@ class Build:
             return self._resume(self._start())
         layout = zip64.Layout(to_members(listing))
         size, count = record["part"], -(-layout.total // record["part"])
+        in_flight = uploads_in_flight(size)
         with concurrent.futures.ThreadPoolExecutor(READ_AHEAD) as reads, \
                 concurrent.futures.ThreadPoolExecutor(UPLOADS_IN_FLIGHT) as uploads:
             cursor = Cursor(
@@ -261,6 +297,7 @@ class Build:
                 int(record["crc"], 16),
             )
             n, inflight, last = record["next"], [], time.monotonic()
+            first = n
 
             def checkpoint(released=False):
                 for f in inflight:
@@ -268,6 +305,8 @@ class Build:
                 inflight.clear()
                 record.update(next=n, crcs=["%08x" % c for c in cursor.crcs],
                               crc="%08x" % cursor.crc)
+                if n > first:
+                    record["errors"] = 0
                 self._checkpoint(record, released)
 
             while n < count and self.time_left() >= MARGIN:
@@ -275,22 +314,45 @@ class Build:
                 inflight.append(uploads.submit(
                     self.store.put_bytes, self._object(record["id"], n), part))
                 n += 1
-                if len(inflight) >= UPLOADS_IN_FLIGHT:
+                if len(inflight) >= in_flight:
                     inflight.pop(0).result()
                 if time.monotonic() - last >= CHECKPOINT:
                     checkpoint()
                     last = time.monotonic()
-            done = n == count and self.time_left() >= MARGIN
+            done = n == count and self.time_left() >= MARGIN + JOIN_PER_PART * count
             checkpoint(released=not done)
         if done:
             self._finish(record, count)
 
     def _finish(self, record, count):
+        """Joins the parts while a thread keeps the record fresh, so no other
+        request starts a join of its own."""
         parts = [self._object(record["id"], n) for n in range(count)]
-        self.store.assemble(parts, self.archive)
+        joined = threading.Event()
+
+        def keep_fresh():
+            while not joined.wait(CHECKPOINT):
+                try:
+                    self._checkpoint(record)
+                except Stopped:
+                    return
+
+        fresh = threading.Thread(target=keep_fresh, daemon=True)
+        fresh.start()
+        try:
+            self.store.assemble(parts, self.archive)
+        finally:
+            joined.set()
+            fresh.join()
         self.store.delete_many(parts + [self._object(record["id"], "members")])
         self.store.delete(self.record_key)
 
-    def _fail(self, sentence):
-        self._write({"v": 1, "id": self.build_id, "phase": "failed", "error": sentence})
+    def _delete_objects(self):
         self.store.delete_many(list(self.store.list_keys(self._object(self.build_id, ""))))
+
+    def _fail(self, sentence):
+        """Marks the record failed only while it still names this build."""
+        current = self._record()
+        if current is not None and current.get("id") == self.build_id:
+            self._write({"v": 1, "id": self.build_id, "phase": "failed", "error": sentence})
+        self._delete_objects()

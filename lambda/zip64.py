@@ -18,13 +18,18 @@ BIG = 0xFFFFFFFF
 
 
 def dos_time(mtime):
-    """(time, date) in local time; anything before 1980 is date 0x21, time 0."""
-    tm = time.localtime(mtime)
+    """(time, date) in local time; anything before 1980, or past what the
+    platform can convert, is date 0x21, time 0. Both are masked to 16 bits, as
+    lib/core/zip.ml writes them."""
+    try:
+        tm = time.localtime(mtime)
+    except (OverflowError, ValueError, OSError):
+        return 0, 0x21
     if tm.tm_year < 1980:
         return 0, 0x21
     return (
-        (tm.tm_hour << 11) | (tm.tm_min << 5) | (tm.tm_sec // 2),
-        ((tm.tm_year - 1980) << 9) | (tm.tm_mon << 5) | tm.tm_mday,
+        ((tm.tm_hour << 11) | (tm.tm_min << 5) | (tm.tm_sec // 2)) & 0xFFFF,
+        (((tm.tm_year - 1980) << 9) | (tm.tm_mon << 5) | tm.tm_mday) & 0xFFFF,
     )
 
 

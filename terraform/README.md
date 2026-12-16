@@ -254,8 +254,9 @@ enforced on every request. Nothing in the bucket expires them on a shared clock,
 The link is guarded only by the unguessable token in it. To stop one early:
 `tsync share --revoke <link>`. Links that have expired are removed by `tsync expire`.
 
-Nothing a link serves has a size ceiling. A single file is assembled by the bucket
-itself; only a file of more than 10,000 chunks is refused. A folder's zip is built
+Nothing a link serves has a size ceiling below what the bucket stores. A single file is
+assembled by the bucket itself; only a file of more than 10,000 chunks is refused, and a
+folder whose zip would pass about 5 TiB, the largest object S3 or GCS keeps. A folder's zip is built
 in the bucket before it is downloaded: the page shows how far it has got, and the
 download starts once it is ready. A large folder takes several runs of the share
 function, each resuming where the last stopped. A run goes on when the visitor

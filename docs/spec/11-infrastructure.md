@@ -127,8 +127,9 @@ A store has one unless the operator declines it (§10). Its behaviour is
   outside the cache and the sites bucket.
 - **Limits.** Timeout SHARE_TIMEOUT and memory SHARE_MEMORY. Neither bounds what a link serves: a
   single file is assembled by the bucket itself, and only a file of more than 10,000 chunks is
-  refused; a folder archive is built in the bucket over as many calls as it needs, and joined by the
-  bucket as a file is ([object-store-common §6.1](backends/object-store-common.md#61-folder-archives)).
+  refused; a folder archive is built in the bucket over as many calls as it needs, holding a bounded
+  number of parts in memory, and joined by the bucket as a file is; only one past about 5 TiB, the
+  largest object a provider stores, is refused ([object-store-common §6.1](backends/object-store-common.md#61-folder-archives)).
 - **Environment.** The bucket's name, the presigned-URL lifetime
   ([security §6](algorithms/security-model.md#6-share-capabilities): `share_presign_ttl`),
   the sites bucket's name when there is one, the provider where the package needs telling, and

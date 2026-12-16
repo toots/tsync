@@ -455,12 +455,12 @@ any non-empty lowercase hex token of at most 64 characters (caller-supplied toke
 - **Build record** (JSON), read and written only by the share function building it:
 
   ```json
-  {"v":1,"id":"<build id>","at":1767225600,"phase":"listing"}
-  {"v":1,"id":"<build id>","at":1767225610,"phase":"parts","total":25001231,"part":16777216,"next":1,"crcs":["1c291ca3"],"crc":"00000000"}
+  {"v":1,"id":"<build id>","at":1767225600,"phase":"listing","errors":0}
+  {"v":1,"id":"<build id>","at":1767225610,"phase":"parts","total":25001231,"part":16777216,"next":1,"crcs":["1c291ca3"],"crc":"00000000","errors":0}
   {"v":1,"id":"<build id>","at":1767225620,"phase":"failed","error":"a file of this folder could not be read"}
   ```
 
-  `at` is the time of the record's last checkpoint, in seconds since the epoch. `total` is the archive's size and `part` its part size, in bytes; `next` is the first part not
+  `at` is the time of the record's last checkpoint, in seconds since the epoch; `errors` counts the requests in a row that ended in an unexpected error ([object-store-common §6.1](backends/object-store-common.md#61-folder-archives)). `total` is the archive's size and `part` its part size, in bytes; `next` is the first part not
   known written; `crcs` holds the CRC-32 of each member whose data ends at or before part `next`
   starts, in member order (a folder's is 0), and `crc` the running CRC-32 of the file whose data that start splits,
   each as 8 lowercase hex characters. The **member list** is a JSON array in archive order:
