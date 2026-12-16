@@ -46,10 +46,13 @@ no image left behind: true
 revoke by link: true
 manifest gone: true, cached download gone: true
 again: false
+docs, revoked: https://s.example/d/<token>, in 7 days
+  {"v":1,"expires":<exp>,"domain":"d","type":"dir","folderId":"0000000000a1-1","filename":"docs.zip"}
+revoke a folder share: true, cached files gone: true
 another domain's share: false, still there: true
 
 == the share cache
-deleted 2 objects (8 bytes); links kept: true
+deleted 3 objects (12 bytes); links kept: true
 
 == no member serves links
 refused: Sharing is not available for d.

@@ -104,7 +104,12 @@ let () =
       share "aa01"
         (Printf.sprintf {|{"v":1,"expires":%.0f,"domain":"d","type":"file"}|}
            (now -. day));
-      put ~age:1. (Key.v "tsync/shares/cache/aa01.data") "zip";
+      put ~age:1. (Option.get (Key.share_download d "aa01")) "zip";
+      put ~age:30.
+        (Key.v
+           (Key.prefix_to_string (Key.share_cache_of (Domain_name.v "e"))
+           ^ "aa03.data"))
+        "zip";
       share "aa02"
         (Printf.sprintf {|{"v":1,"expires":%.0f,"domain":"d","type":"file"}|}
            (now +. day));
@@ -118,12 +123,25 @@ let () =
            (Printf.sprintf {|{"v":1,"expires":%.0f,"domain":"d","type":"file"}|}
               (now -. day)));
       put ~age:30. (Key.v "tsync/shares/cache/0123-4567.data") "old";
-      put ~age:30. (Option.get (Key.share_preview "aa01")) "jpeg";
-      put ~age:30. (Option.get (Key.share_preview "aa02")) "jpeg";
-      put (Option.get (Key.share_preview "aa09")) "jpeg";
-      put (Option.get (Key.share_site "aa01")) "";
-      put (Option.get (Key.share_site "aa02")) "";
-      put (Option.get (Key.share_site "aa08")) "";
+      put ~age:30. (Key.v "tsync/shares/cache/compose-tmp/0a1b") "temp";
+      put (Key.v "tsync/shares/cache/compose-tmp/2c3d") "temp";
+      put ~age:30. (Option.get (Key.share_preview d "aa01")) "jpeg";
+      put ~age:30. (Option.get (Key.share_preview d "aa02")) "jpeg";
+      put (Option.get (Key.share_preview d "aa09")) "jpeg";
+      put (Option.get (Key.share_site d "aa01")) "";
+      put (Option.get (Key.share_site d "aa02")) "";
+      put (Option.get (Key.share_site d "aa08")) "";
+      let share_file token age =
+        put ~age
+          (Key.v
+             (Key.prefix_to_string (Option.get (Key.share_files d token))
+             ^ "0123-4567.data"))
+          "file"
+      in
+      share_file "aa01" 1.;
+      share_file "aa02" 1.;
+      share_file "aa03" 30.;
+      share_file "aa07" 1.;
       let share_read = ref false in
       let watched =
         {

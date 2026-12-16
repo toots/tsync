@@ -288,8 +288,8 @@ objects added, existing ones immutable).
 - **Represents** assembled bytes a share server built: a whole file, or a folder archive; a share's
   preview image, made by its creator or a share server; and a site share's site record, which says
   its site is published whole.
-- **Identity** a file served by content: the whole-file digest; a download of a share, or its preview
-  image: the token.
+- **Identity** the share's domain, then the token: a download of a share, its preview image and its
+  site record by the token alone; a file of a folder share by the token and the whole-file digest.
 - **Derived** entirely from chunks and manifests. A token-keyed folder archive MUST be rebuilt once older
   than `share_archive_max_age` (recommended 1 hour), so a folder share does not serve a frozen snapshot
   forever. Dropped whole by the clear-cache operation; token-keyed artifacts of deleted shares are
@@ -659,7 +659,7 @@ of a chunk key.
 | Verify job | empty object at `tsync/verify-jobs/D/sss` |
 | Discard job | newline-separated keys at `tsync/gc-jobs/D/<run>/<last shard>` |
 | Share | JSON at `tsync/shares/<token>` |
-| Share artifact cache | `tsync/shares/cache/<token>.data`, `tsync/shares/cache/<h1>-<h2>.data` |
+| Share artifact cache | `tsync/shares/cache/D/<token>.data`, `.jpg`, `.site`; `tsync/shares/cache/D/<token>/<h1>-<h2>.data` |
 | Internal-name sentinel | every internal leaf starts `.tsync-` |
 
 ---

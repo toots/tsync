@@ -51,58 +51,81 @@ module Make (C : Context.S) = struct
           let listing =
             Cancel.race cancelled (fun () -> st.list_prefix Key.shares)
           in
-          let artifact (e : Store.entry) =
-            String.ends_with ~suffix:".data" (Key.leaf e.key)
-          in
           let listed = Hashtbl.create (List.length listing) in
           List.iter
             (fun (e : Store.entry) -> Hashtbl.replace listed e.key ())
             listing;
           let bad = ref [] in
-          let doomed =
-            List.concat_map
-              (fun (e : Store.entry) ->
-                if artifact e then
-                  if e.last_modified < cutoff then [e.key] else []
-                else (
-                  match Key.token_artifact (Key.to_string e.key) with
-                    | Some (_, token) ->
-                        if Hashtbl.mem listed (Option.get (Key.share token))
-                        then []
-                        else [e.key]
-                    | None -> (
-                        Cancel.check cancelled;
-                        match st.get_opt e.key with
-                          | None -> []
-                          | Some b -> (
-                              match
-                                Gc_plan.share ~domain:d ~now
-                                  (Bigstring.to_string b)
-                              with
-                                | Expired ->
-                                    let artifacts =
-                                      Key.share_artifacts (Key.leaf e.key)
-                                    in
-                                    (* An old download is already doomed by
-                                       age. *)
-                                    e.key
-                                    :: List.filter_map
-                                         (fun (a : Store.entry) ->
-                                           if
-                                             List.exists (Key.equal a.key)
-                                               artifacts
-                                             && not
-                                                  (artifact a
-                                                 && a.last_modified < cutoff)
-                                           then Some a.key
-                                           else None)
-                                         listing
-                                | Unparseable ->
-                                    bad := e.key :: !bad;
-                                    []
-                                | Kept | Other_domain -> []))))
+          let aged (e : Store.entry) = e.last_modified < cutoff in
+          let rebuilt = function `Download | `File -> true | _ -> false in
+          let cached e = Key.cache_artifact d (Key.to_string e.Store.key) in
+          (* A listener lists no manifest: a share not listed is asked. *)
+          let alive = Hashtbl.create 16 in
+          let share_alive token =
+            let key = Option.get (Key.share token) in
+            Hashtbl.mem listed key
+            ||
+              match Hashtbl.find_opt alive token with
+              | Some held -> held
+              | None ->
+                  Cancel.check cancelled;
+                  let held =
+                    match st.head_opt key with
+                      | Some _ -> true
+                      | None -> false
+                      | exception ((Stop.Stopping | Rt.Cancelled) as e) ->
+                          raise e
+                      | exception Fail.E _ -> true
+                  in
+                  Hashtbl.replace alive token held;
+                  held
+          in
+          (* §4.3: an artifact goes with its share, a download or a file also
+             by age, anything else of the cache by age alone. *)
+          let in_cache e =
+            match cached e with
+              | Some (kind, _) when rebuilt kind && aged e -> [e.key]
+              | Some (_, token) -> if share_alive token then [] else [e.key]
+              | None -> if aged e then [e.key] else []
+          in
+          (* An expired share's artifacts, but for those already doomed by
+             age. *)
+          let artifacts_of token =
+            List.filter_map
+              (fun (a : Store.entry) ->
+                match cached a with
+                  | Some (kind, t)
+                    when String.equal t token && not (rebuilt kind && aged a) ->
+                      Some a.key
+                  | _ -> None)
               listing
           in
+          let manifest (e : Store.entry) =
+            Cancel.check cancelled;
+            match st.get_opt e.key with
+              | None -> []
+              | Some b -> (
+                  match
+                    Gc_plan.share ~domain:d ~now (Bigstring.to_string b)
+                  with
+                    | Expired -> e.key :: artifacts_of (Key.leaf e.key)
+                    | Unparseable ->
+                        bad := e.key :: !bad;
+                        []
+                    | Kept | Other_domain -> [])
+          in
+          (* Before caches had a domain, every artifact sat directly in the
+             cache: rebuildable, whichever domain built it. *)
+          let flat e = if aged e then [e.key] else [] in
+          let doomed_entry (e : Store.entry) =
+            let name = Key.to_string e.key in
+            if Key.under (Key.share_cache_of d) e.key then in_cache e
+            else if Key.share_cache_domain name <> None then []
+            else if Key.under Key.share_cache e.key then flat e
+            else if String.ends_with ~suffix:".data" name then flat e
+            else manifest e
+          in
+          let doomed = List.concat_map doomed_entry listing in
           let deleted = ref [] in
           if apply then
             ignore

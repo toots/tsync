@@ -103,7 +103,7 @@ A request refused at any step releases its slot and its reservation.
 Given the operation's first key or prefix `k`:
 
 1. If `k` is under one route's `roots`: that route (roots are disjoint because domain names are validated).
-2. If `k` is under the share space `tsync/shares/`: among the routes whose secret verifies the request, the one whose domain the share manifest names (the request body for a PUT, the stored manifest for a GET or DELETE). A cache artifact or a listing of the share space goes to the first route whose secret verifies. The route's share-space operations, and the stored manifests it reads to decide, are its **share store**'s: its member with `shares` naming one (§A4.6), else `B`. Share-space rules: [security §6.4](../algorithms/security-model.md#64-the-share-space-on-a-listener).
+2. If `k` is under the share space `tsync/shares/`: among the routes whose secret verifies the request, the one whose domain the share manifest names (the request body for a PUT, the stored manifest for a GET or DELETE). A key or prefix in a domain's share cache `tsync/shares/cache/<d>/` goes to `d`'s route; a listing of the share space to the first route whose secret verifies, and it holds that route's cache alone; any other key of the share space to none. The route's share-space operations, and the stored manifests it reads to decide, are its **share store**'s: its member with `shares` naming one (§A4.6), else `B`. Share-space rules: [security §6.4](../algorithms/security-model.md#64-the-share-space-on-a-listener).
 3. Else no route: answered as a failed signature.
 
 ### A4.4 Behaviour per endpoint
@@ -125,7 +125,7 @@ Given the operation's first key or prefix `k`:
 | children-multi | data | §A8 |
 | delete-multi | none | writable check (no share exemption); `B.delete_multi` → 200 |
 | copy | none | writable check on `dst`; `B.copy` server-side → 200 |
-| list | none | `B.list_prefix`; listing JSON with etags and checksums. On the share space, manifest keys are filtered out ([security §6.4](../algorithms/security-model.md#64-the-share-space-on-a-listener)) |
+| list | none | `B.list_prefix`; listing JSON with etags and checksums. On the share space, the listing holds the route's own share cache alone ([security §6.4](../algorithms/security-model.md#64-the-share-space-on-a-listener)) |
 | max-concurrency | none | the listener's bound (§A5), else 404 |
 | share-url | none | `shares` is `self` → `{"self":true}`; a member `M` → `M.capabilities(prefix).share_url` → `{"url":u}`; else `B.capabilities(prefix).share_url` → `{"url":u}`; else 404 |
 | verified | none | `{"verified": B.capabilities(prefix).verified}` |
@@ -387,7 +387,7 @@ One template (shared with the cloud share function) serves a folder share and a 
 
 The image a chat application shows in a link's card. Every share has one, so `preview` always answers 200 once the token is loaded:
 
-1. For a file share of an image, a video or an audio file, a stored preview image (`tsync/shares/cache/<token>.jpg`, [02 §2.14](../02-remote-model.md#214-share-manifest-json-and-share-artifacts)) that is **valid** (below) → its bytes, `image/jpeg`.
+1. For a file share of an image, a video or an audio file, a stored preview image (`tsync/shares/cache/<domain>/<token>.jpg`, [02 §2.14](../02-remote-model.md#214-share-manifest-json-and-share-artifacts)) that is **valid** (below) → its bytes, `image/jpeg`.
 2. Else, for such a share, on a server with a thumbnailer → make it, store it, answer it.
 3. Else, or when the file cannot be served (§A9.3), or making it fails or times out → the **generic image**: a constant PNG carrying the tsync logo and name, embedded with the template. `og:image` never points at the shared file itself, whose size nothing bounds.
 
@@ -407,7 +407,7 @@ A share server with a **sites root** serves a site share ([02 §2.14](../02-remo
 
 **Static serving.** `<sites URL>/<token>/<path>` answers the published file at `<path>`. A path ending in `/`, the token's own included, answers the folder's **index page**: its child `index.html`, else `index.htm`, names matched exactly; a folder without one → 404. A folder's path without its trailing `/` → 301 to it with one, so the index page's relative links resolve inside the folder. Nothing is listed.
 
-**`""`.** A link-preview fetcher (§A9.3) is answered the share page in folder mode, for its card. Any other request: when the site record (`tsync/shares/cache/<token>.site`) is absent from the store, or `<token>/` from this server's sites root (the record says a server published the share whole, not that this one did), publish first; then answer 302 to `<sites URL>/<token>/`, with `cache-control: no-store` and `referrer-policy: no-referrer`. Every other folder route answers as for any folder share.
+**`""`.** A link-preview fetcher (§A9.3) is answered the share page in folder mode, for its card. Any other request: when the site record (`tsync/shares/cache/<domain>/<token>.site`) is absent from the store, or `<token>/` from this server's sites root (the record says a server published the share whole, not that this one did), publish first; then answer 302 to `<sites URL>/<token>/`, with `cache-control: no-store` and `referrer-policy: no-referrer`. Every other folder route answers as for any folder share.
 
 **Publishing** writes each file of the folder, resolved as by path resolution (§A9.3), depth-first and children sorted bytewise, to `<token>/<path>` under the sites root:
 

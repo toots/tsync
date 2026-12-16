@@ -96,8 +96,13 @@ on an adopted one (§9). Notifications and permission grants are added beside wh
   | the sites bucket | `roles/storage.objectUser` | none |
   | itself | `roles/iam.serviceAccountTokenCreator` | |
 
-  Assembly composes through temporary objects under the cache, hence the delete. The last grant
-  lets the function sign download URLs as itself, with no private key at run time.
+  Assembly composes through temporary objects beside the result in the cache, hence the delete. The
+  last grant lets the function sign download URLs as itself, with no private key at run time.
+- The write grant is one literal prefix because an IAM condition on an object name can say no more:
+  it offers `startsWith()`, `endsWith()` and `extract()`, and neither wildcards nor `matches()`, so
+  no condition names `tsync/<any domain>/<something>/`. This is why each domain's share cache is
+  `tsync/shares/cache/<domain>/`, in the share space, rather than a folder of the domain's own tree
+  ([02 §2.3](../02-remote-model.md#23-backend-key-layout)).
 - **Function** `tsync-share-<N>` in the store's function region: entry point `gcp_handler` in
   `handler.py`, the limits of [11 §7](../11-infrastructure.md#7-share-function), running as the
   share service account, environment `BUCKET=B`, `PRESIGN_TTL=<seconds>`, `MAX_BYTES=<bytes>`,
@@ -111,8 +116,8 @@ on an adopted one (§9). Notifications and permission grants are added beside wh
 - **Sweep:** the lifecycle rule of §9 on the sites bucket; the function runs none.
 - **Endpoint:** `roles/run.invoker` for `allUsers` on the function's Cloud Run service; the
   function's own URL.
-- The scratch space is the function's memory, shared with the function itself. SHARE_MAX_BYTES
-  defaults to 1 GiB and MUST NOT exceed the share memory less 512 MB: the operator raises the two
+- The scratch space is the function's memory, shared with the function itself. SHARE_MAX_BYTES,
+  which bounds a folder archive, defaults to 1 GiB and MUST NOT exceed the share memory less 512 MB: the operator raises the two
   together.
 
 ## 8. Vanity domain

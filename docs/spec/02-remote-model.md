@@ -106,9 +106,10 @@ tsync/corrupted/D/<sss>/<chunk key>             corruption marker
 tsync/verify-jobs/D/<sss>                       verify job
 tsync/gc-jobs/D/<run>/<shard>                   discard job
 tsync/shares/<token>                            share manifest (store-wide, not per domain)
-tsync/shares/cache/<token>.data                 assembled share artifact, by token
-tsync/shares/cache/<h1>-<h2>.data               assembled file, by whole-file digest
-tsync/shares/cache/<token>.jpg                  preview image of that share
+tsync/shares/cache/D/<token>.data               download of a share of D: a file, or a folder's zip
+tsync/shares/cache/D/<token>/<h1>-<h2>.data     a file of that folder share, by whole-file digest
+tsync/shares/cache/D/<token>.jpg                preview image of that share
+tsync/shares/cache/D/<token>.site               site record of that share
 ```
 
 Rules:
@@ -118,6 +119,13 @@ Rules:
 - **Sibling trees.** `corrupted`, `verify-jobs`, `gc-jobs` and `shares` are siblings of the domain trees,
   so one literal prefix covers every domain for notification filters, IAM conditions and lifecycle
   rules. Their names are reserved ([01-core.md §2.2 Domain names](01-core.md#22-domain-names)).
+- **Share cache per domain.** The cache sits in the share space, not in the domain's tree, so that
+  one literal prefix, `tsync/shares/cache/`, is all a share function may write: a Cloud Storage IAM
+  condition on an object name offers `startsWith()`, `endsWith()` and `extract()`, and neither
+  wildcards nor `matches()`, so it cannot name `tsync/<any domain>/<cache>/`. Inside it, the domain
+  segment comes first, so that a listener confines a domain's cache to that domain's route as it
+  does its own tree ([security §5.2, §6.4](algorithms/security-model.md#64-the-share-space-on-a-listener)):
+  a cache key names a token, and a token is the link.
 - **Corruption marker key from a chunk key.** `…/D/chunks/<sss>/<key>` maps to
   `tsync/corrupted/D/<sss>/<key>`, matching the **last** `/chunks/` segment. There is no marker key for
   anything under `chunks.from/`, for a marker, for a manifest, or when the domain is empty.
@@ -426,14 +434,20 @@ any non-empty lowercase hex token of at most 64 characters (caller-supplied toke
 - **Reader**: `v` MUST be `1`; `domain` MUST be a valid domain name; for `file`, `key` MUST lie under
   `tsync/<domain>/manifests/` and be a child key; for `dir`, `folderId` MUST be a folder id ([01-core.md §2.5](01-core.md#25-folder-ids)); for `setup`, `sealed` follows [setup-link §4](algorithms/setup-link.md#4-sealed-manifest); `site`, when present, MUST be `true` on a `dir` share.
   Otherwise the share is refused. Unknown fields are ignored.
-- **Artifacts**: `tsync/shares/cache/<token>.data` (a download of that share) and
-  `tsync/shares/cache/<h1>-<h2>.data` (a file by whole-file digest), and the **preview image**
-  `tsync/shares/cache/<token>.jpg`: a JPEG within the sizes of http-proxy §A9.8, made from the shared
+- **Artifacts**, in the cache of the share's domain `D` (§2.3):
+  `tsync/shares/cache/D/<token>.data` (a download of that share) and
+  `tsync/shares/cache/D/<token>/<h1>-<h2>.data` (a file of that folder share, by whole-file digest:
+  keyed by the token so that it goes with the share), and the **preview image**
+  `tsync/shares/cache/D/<token>.jpg`: a JPEG within the sizes of http-proxy §A9.8, made from the shared
   file ([http-proxy §A9.8](frontends/http-proxy.md#a98-preview-image)), and the **site record**
-  `tsync/shares/cache/<token>.site`, written by a share server once it has published that site share
-  whole ([http-proxy §A9.9](frontends/http-proxy.md#a99-site-shares)); its body is empty. Readers SHOULD
-  accept a `tsync/shares/<name>.data` object directly under the share tree (meaning a share artifact,
-  never a share manifest; clear-cache and expiry delete it); writers MUST NOT produce it.
+  `tsync/shares/cache/D/<token>.site`, written by a share server once it has published that site share
+  whole ([http-proxy §A9.9](frontends/http-proxy.md#a99-site-shares)); its body is empty. Anything else
+  in a domain's cache, such as assembly scratch, is rebuildable and deleted by age. Readers SHOULD
+  accept a `tsync/shares/<name>.data` object directly under the share tree, and any object directly
+  under `tsync/shares/cache/` or under `tsync/shares/cache/compose-tmp/` (meaning a share artifact,
+  or assembly scratch, of the layout before caches had a domain, never a share manifest; clear-cache
+  and expiry delete it, so a domain named `compose-tmp` has no share cache of its own); writers MUST
+  NOT produce them.
 
 ---
 

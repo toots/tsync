@@ -60,37 +60,51 @@ let share token =
     Some (shares ^ token)
   else None
 
-let share_preview token =
-  Option.map (fun _ -> share_cache ^ token ^ ".jpg") (share token)
+let share_cache_of d = share_cache ^ Domain_name.to_string d ^ "/"
 
-let share_site token =
-  Option.map (fun _ -> share_cache ^ token ^ ".site") (share token)
+let token_key d token suffix =
+  Option.map (fun _ -> share_cache_of d ^ token ^ suffix) (share token)
 
-let artifact_token ~suffix k =
-  if under share_cache k && String.ends_with ~suffix k then (
-    let token =
-      String.sub k
-        (String.length share_cache)
-        (String.length k - String.length share_cache - String.length suffix)
-    in
-    Option.map (fun _ -> token) (share token))
+let share_download d token = token_key d token ".data"
+let share_preview d token = token_key d token ".jpg"
+let share_site d token = token_key d token ".site"
+let share_files d token = token_key d token "/"
+
+let share_artifacts d token =
+  List.filter_map
+    (fun key -> key d token)
+    [share_download; share_preview; share_site]
+
+let share_cache_domain k =
+  if under share_cache k then (
+    let start = String.length share_cache in
+    match String.index_from_opt k start '/' with
+      | Some stop -> (
+          match String.sub k start (stop - start) with
+            | "compose-tmp" -> None
+            | segment -> Result.to_option (Domain_name.of_string segment))
+      | None -> None)
   else None
 
-let token_artifact k =
-  match artifact_token ~suffix:".jpg" k with
-    | Some token -> Some (`Preview, token)
-    | None ->
-        Option.map
-          (fun token -> (`Site, token))
-          (artifact_token ~suffix:".site" k)
+let token_of name = Option.map (fun _ -> name) (share name)
 
-let share_artifacts token =
-  match share token with
-    | None -> []
-    | Some _ ->
-        List.map
-          (fun suffix -> share_cache ^ token ^ suffix)
-          [".data"; ".jpg"; ".site"]
+let cache_artifact d k =
+  if under (share_cache_of d) k then (
+    let rel = rel (share_cache_of d) k in
+    match String.index_opt rel '/' with
+      | Some stop ->
+          Option.map (fun t -> (`File, t)) (token_of (String.sub rel 0 stop))
+      | None ->
+          List.find_map
+            (fun (suffix, kind) ->
+              if String.ends_with ~suffix rel then (
+                let stem = String.length rel - String.length suffix in
+                Option.map
+                  (fun t -> (kind, t))
+                  (token_of (String.sub rel 0 stem)))
+              else None)
+            [(".data", `Download); (".jpg", `Preview); (".site", `Site)])
+  else None
 
 let shard_prefix d sss = chunks d ^ sss ^ "/"
 let chunk d k = chunks d ^ Chunk_key.shard k ^ "/" ^ Chunk_key.to_string k

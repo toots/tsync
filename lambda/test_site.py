@@ -114,7 +114,7 @@ def test_first_visit_publishes_then_redirects(s3):
     assert head(s3, "index.html")["CacheControl"] == "no-cache"
     # The share ceiling (10 bytes here) does not bound a publication.
     assert head(s3, "index.html")["ContentLength"] > 10
-    s3.head_object(Bucket=BUCKET, Key=PREFIX + "cache/" + TOKEN + ".site")
+    s3.head_object(Bucket=BUCKET, Key=PREFIX + "cache/d/" + TOKEN + ".site")
 
 
 def test_link_preview_fetcher_gets_the_card_page(s3):
@@ -194,7 +194,7 @@ def test_a_resumed_publication_keeps_matching_files_and_drops_stale_ones(s3):
     # Same size at another time: rewritten.
     s3.put_object(Bucket=SITES, Key=TOKEN + "/app.js", Body=b"xxxx")
     s3.put_object(Bucket=SITES, Key=TOKEN + "/old.html", Body=b"stale")
-    s3.delete_object(Bucket=BUCKET, Key=PREFIX + "cache/" + TOKEN + ".site")
+    s3.delete_object(Bucket=BUCKET, Key=PREFIX + "cache/d/" + TOKEN + ".site")
     h.handler(on(SHARE_HOST, "/" + TOKEN), None)
     body = lambda k: s3.get_object(Bucket=SITES, Key=TOKEN + "/" + k)["Body"].read()
     assert body("index.html") == b"x" * len(INDEX)
@@ -207,7 +207,7 @@ def test_a_missing_copy_is_published_again(s3):
     site_folder(s3)
     site_share(s3)
     h.handler(on(SHARE_HOST, "/" + TOKEN), None)
-    h.remove_site(TOKEN)
+    h.remove_site(TOKEN, "d")
     h.handler(on(SHARE_HOST, "/" + TOKEN), None)
     assert "index.html" in published(s3)
 
@@ -220,16 +220,16 @@ def test_a_gone_share_has_its_site_removed(s3):
     s3.delete_object(Bucket=BUCKET, Key=PREFIX + TOKEN)
     assert h.handler(on(SHARE_HOST, "/" + TOKEN), None)["statusCode"] == 404
     assert published(s3) == []
-    # A token never published costs one HEAD, and a copy without its record
-    # is the sweep's.
+    # The manifest is gone, so the record is the revocation's: the copy is
+    # removed all the same.
     s3.put_object(Bucket=SITES, Key=TOKEN + "/index.html", Body=INDEX)
     assert h.handler(on(SHARE_HOST, "/" + TOKEN), None)["statusCode"] == 404
-    assert published(s3) == ["index.html"]
+    assert published(s3) == []
     site_share(s3, expires=1)
-    put(s3, PREFIX + "cache/" + TOKEN + ".site", b"")
+    put(s3, PREFIX + "cache/d/" + TOKEN + ".site", b"")
     assert h.handler(on(SITES_DOMAIN, "/%s/" % TOKEN), None)["statusCode"] == 410
     assert published(s3) == []
-    assert not h.object_exists(PREFIX + "cache/" + TOKEN + ".site")
+    assert not h.object_exists(PREFIX + "cache/d/" + TOKEN + ".site")
 
 
 def test_the_sweep_removes_gone_sites_and_keeps_unreadable_ones(s3):
@@ -269,7 +269,7 @@ def test_a_missing_chunk_fails_the_publication(s3):
     r = h.handler(on(SHARE_HOST, "/" + TOKEN), None)
     assert r["statusCode"] == 502
     assert r["body"] == "site not published\n"
-    assert not h.object_exists(PREFIX + "cache/" + TOKEN + ".site")
+    assert not h.object_exists(PREFIX + "cache/d/" + TOKEN + ".site")
 
 
 def test_a_share_that_cannot_be_read_at_the_end_keeps_its_copy(s3, monkeypatch):
@@ -280,4 +280,4 @@ def test_a_share_that_cannot_be_read_at_the_end_keeps_its_copy(s3, monkeypatch):
     r = h.handler(on(SHARE_HOST, "/" + TOKEN), None)
     assert r["statusCode"] == 502
     assert "index.html" in published(s3)
-    assert not h.object_exists(PREFIX + "cache/" + TOKEN + ".site")
+    assert not h.object_exists(PREFIX + "cache/d/" + TOKEN + ".site")

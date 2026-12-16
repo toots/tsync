@@ -588,13 +588,13 @@ let zip_response t ~max_members id filename =
 let site_dir (sites : Proxy_options.sites) token =
   Filename.concat sites.root token
 
-let site_record token = Option.get (Key.share_site token)
+let site_record t token = Option.get (Key.share_site t.domain token)
 
 (* §A9.9: the record says some server published the share whole, the copy that
    this one did. *)
 let published t sites token =
   Fs.is_dir (site_dir sites token)
-  && t.store.get_opt (site_record token) <> None
+  && t.store.get_opt (site_record t token) <> None
 
 let remove_site sites token =
   if Key.share token <> None then Fs.rm_rf (site_dir sites token)
@@ -660,7 +660,7 @@ let publish t sites token id =
   match walk (site_dir sites token) id with
     | () -> (
         match share_state t token with
-          | `Live -> t.store.put (site_record token) Bigstring.empty
+          | `Live -> t.store.put (site_record t token) Bigstring.empty
           | `Gone ->
               (* A revocation removed the copy while this one was written. *)
               remove_site sites token;
@@ -748,7 +748,7 @@ let make_preview ~self ~token ~key ~kind t manifest =
               None)
 
 let preview ~self ~token t share =
-  let key = Option.get (Key.share_preview token) in
+  let key = Option.get (Key.share_preview t.domain token) in
   let image =
     match (share.target, Share_preview.kind_of_name share.filename) with
       | `File manifest, Some kind -> (

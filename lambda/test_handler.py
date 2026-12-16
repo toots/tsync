@@ -302,9 +302,9 @@ def test_preview_image(s3):
 
     card = open(os.path.join(os.path.dirname(__file__), "share-card.png"), "rb").read()
     assert preview() == ("image/png", card)
-    put(s3, PREFIX + "cache/" + tok + ".jpg", jpeg(800, 450))
+    put(s3, PREFIX + "cache/d/" + tok + ".jpg", jpeg(800, 450))
     assert preview() == ("image/jpeg", jpeg(800, 450))
-    put(s3, PREFIX + "cache/" + tok + ".jpg", jpeg(640, 480))
+    put(s3, PREFIX + "cache/d/" + tok + ".jpg", jpeg(640, 480))
     assert preview() == ("image/png", card)
     assert h.handler(event("ffff", "preview"), None)["statusCode"] == 404
 
@@ -327,9 +327,12 @@ def test_preview_image_check():
         assert not h.valid_preview(bad)
 
 
-def test_media_file_share_too_large_has_no_page(s3):
-    h = load_handler(max_bytes=100)
-    key = put_file(s3, "r", "big.mp4", [("nnnn-9999", b"x" * 500)], size=500)
+def test_media_file_share_of_too_many_parts_has_no_page(s3):
+    h = load_handler()
+    h.MAX_PARTS = 1
+    key = put_file(
+        s3, "r", "big.mp4", [("nnnn-9999", b"x" * 5), ("nnnn-999a", b"y" * 5)]
+    )
     tok = file_share(s3, "a9", key, "big.mp4")
     assert h.handler(event(tok, accept=BROWSER), None)["statusCode"] == 413
     assert h.handler(event(tok), None)["statusCode"] == 413
@@ -354,6 +357,18 @@ def test_unknown_share_type(s3):
     assert h.handler(event(tok), None)["statusCode"] == 400
 
 
+def test_a_domain_names_one_key_segment(s3):
+    # The domain names the cache the function writes into.
+    h = load_handler()
+    key = put_file(s3, "r", "a.bin", [("oooo-b3", b"bytes")])
+    for sid, domain in (("b4", "../x"), ("b5", "a/b"), ("b6", ".."), ("b7", "")):
+        tok = share_manifest(s3, sid, {
+            "v": 1, "domain": domain, "type": "file", "key": key,
+            "filename": "a.bin", "expires": 9_999_999_999,
+        })
+        assert h.handler(event(tok, "download"), None)["statusCode"] == 502
+
+
 def test_media_file_share_without_its_file(s3):
     h = load_handler()
     tok = file_share(s3, "a8", DOMAIN_PREFIX + "r/gone", "gone.mp4")
@@ -361,10 +376,23 @@ def test_media_file_share_without_its_file(s3):
     assert h.handler(event(tok), None)["statusCode"] == 404
 
 
-def test_max_bytes_file(s3):
+def test_max_bytes_does_not_bound_a_file(s3):
     h = load_handler(max_bytes=100)
-    key = put_file(s3, "r", "big.bin", [("llll-7777", b"x" * 500)], size=500)
+    key = put_file(s3, "r", "big.bin", [("llll-7777", b"x" * 500)])
     tok = file_share(s3, "a6", key, "big.bin")
+    body, _ = follow(s3, h.handler(event(tok, "download"), None))
+    assert body == b"x" * 500
+    put_file(s3, "d3", "big.bin", [("llll-7778", b"y" * 500)])
+    tok = dir_share(s3, "a5", "d3")
+    body, _ = follow(s3, h.handler(event(tok, "f", {"path": "big.bin"}), None))
+    assert body == b"y" * 500
+
+
+def test_max_parts_bounds_a_file(s3):
+    h = load_handler()
+    h.MAX_PARTS = 1
+    key = put_file(s3, "r", "two.bin", [("llll-7779", b"a"), ("llll-777a", b"b")])
+    tok = file_share(s3, "a4", key, "two.bin")
     assert h.handler(event(tok, "download"), None)["statusCode"] == 413
 
 
@@ -582,8 +610,10 @@ def test_cached_artifacts_live_under_the_cache_prefix(s3):
     _, file_key = follow(
         s3, h.handler(event(tok, "f", {"path": "song.mp3"}), None)
     )
-    assert zip_key.startswith(PREFIX + "cache/")
-    assert file_key.startswith(PREFIX + "cache/")
+    # The domain's cache, which a listener confines to the domain's route.
+    assert zip_key == PREFIX + "cache/" + DOMAIN + "/" + tok + ".data"
+    # A folder's file is cached under its share's token, so it goes with it.
+    assert file_key.startswith(PREFIX + "cache/" + DOMAIN + "/" + tok + "/")
     under_shares = [
         k["Key"]
         for k in s3.list_objects_v2(Bucket=BUCKET, Prefix=PREFIX)["Contents"]

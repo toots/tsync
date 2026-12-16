@@ -158,7 +158,7 @@ variable "max_share_bytes" {
   type        = number
   default     = 8589934592 # 8 GiB
   nullable    = false
-  description = "Refuse a file or folder larger than this (bytes) with 413. At most share_scratch_mb less 1 GiB."
+  description = "Refuse a folder whose zip would be larger than this (bytes) with 413; a single file has no ceiling. At most share_scratch_mb less 1 GiB."
 }
 
 variable "lambda_zip" {

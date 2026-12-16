@@ -140,7 +140,7 @@ A key read back from one store and written to another (mirror, backfill, replica
 
 ### 5.2 Routes on a listener
 
-- A route owns exactly its domain's four roots `tsync/<d>/`, `tsync/corrupted/<d>/`, `tsync/verify-jobs/<d>/`, `tsync/gc-jobs/<d>/`, plus the share space restricted as in §6.4. Because domain names are validated, these roots are disjoint across routes.
+- A route owns exactly its domain's five roots `tsync/<d>/`, `tsync/corrupted/<d>/`, `tsync/verify-jobs/<d>/`, `tsync/gc-jobs/<d>/` and its share cache `tsync/shares/cache/<d>/`, plus share manifests as in §6.4. Because domain names are validated, these roots are disjoint across routes. The share cache is served from the route's share store (http-proxy §A4.3).
 - The server MUST check **every** key and prefix an operation names against the route selected by the first one, and refuse the whole operation if any is outside. It MUST NOT narrow a request to its permitted part.
 - A request for a key under no served route MUST be answered exactly as a failed signature (§4.1).
 
@@ -164,8 +164,8 @@ The share operation surface is in [05-ops-config §4.11](../05-ops-config.md#411
 - A token is 16 bytes from the platform CSPRNG, written as 32 lowercase hex characters. It is the only credential for the link.
 - A token that is 1–31 lowercase hex characters: servers SHOULD serve it (meaning an ordinary link); creators MUST NOT produce it. Every token a creator writes, generated or caller-chosen, is 32–128 lowercase hex characters.
 - Creating a share MUST NOT overwrite an existing manifest. A caller-supplied token is written with the store's conditional create, and a token already taken is refused with EXISTS unless the existing manifest is byte-identical; a store that cannot create conditionally refuses the caller-supplied token. A generated token cannot collide and MAY be written with a plain put.
-- Tokens MUST NOT appear in logs above debug level, in status reports, or in listings served through a listener (§6.4).
-- **Revoke** is an operation of its own: it deletes the manifest by token or URL, then the share's token-keyed artifacts.
+- Tokens MUST NOT appear in logs above debug level, in status reports, or in listings served through a listener to another domain's route (§6.4).
+- **Revoke** is an operation of its own: it deletes the manifest by token or URL, then the share's token-keyed artifacts in its domain's share cache.
 
 ### 6.2 Lifetime
 
@@ -183,14 +183,13 @@ Every name the share server resolves inside a folder share goes through that dom
 
 ### 6.4 The share space on a listener
 
-The share space `tsync/shares/` belongs to no domain, so its keys are confined by content:
+Share manifests `tsync/shares/<token>` belong to no domain, so they are confined by content; the share cache is confined by name, each domain's to its route:
 
 - **Write** (`PUT` of `tsync/shares/<token>`): the server MUST parse the body as a share manifest and accept it only if §6.3 holds for the route's domain and any manifest already at the key names the same domain. Otherwise 401.
 - **Read and delete** of a manifest key: allowed only if the stored manifest names the route's domain; otherwise answered as a failed signature. Deleting an absent manifest is success (204).
-- Cache artifacts live under `tsync/shares/cache/`. A share-space key that is neither `tsync/shares/<token>` nor under `cache/`: readers SHOULD accept it (meaning a cache artifact); writers MUST NOT produce it.
-- **Listing** the share space through a listener MUST return only cache artifacts, never manifest keys, preview images (`cache/<token>.jpg`) nor site records (`cache/<token>.site`): a listing of tokens would hand out every domain's links.
-- **Cache artifacts** are rebuildable from the chunks; any route MAY list, read or delete them, except preview images.
-- **Preview images** are named by their token, so they follow the manifest: a read or a write is allowed only if the manifest at that token names the route's domain, a write only of a valid preview image ([http-proxy §A9.8](../frontends/http-proxy.md#a98-preview-image)), checked before it is stored; a delete also when the manifest is absent, since revocation deletes the manifest first. Otherwise answered as a failed signature. **Site records** follow the manifest the same way, except that no write of one is allowed: only a share server writes it, to its own store.
+- **The share cache** `tsync/shares/cache/<d>/` is a root of domain `d` (§5.2): only `d`'s route lists, reads, writes or deletes in it, and every name of an operation MUST lie in that one domain's cache. A cache key names a token, and a token is the link: confining the cache to its domain is what keeps one domain's clients from collecting another's links, or reading what they serve. A preview image is written only valid ([http-proxy §A9.8](../frontends/http-proxy.md#a98-preview-image)), checked before it is stored, and never by a copy; a site record is never written through a listener, nor copied: only a share server writes it, to its own store.
+- A share-space key that is neither `tsync/shares/<token>` nor in a domain's cache, such as an artifact of the layout before caches had a domain (02 §2.14), belongs to no route: an operation naming it is refused. Readers SHOULD accept it; writers MUST NOT produce it.
+- **Listing** the share space through a listener returns the route's own cache alone: never a manifest key, nor another domain's cache.
 - Bulk operations MUST NOT name manifest keys; a bulk list containing one is refused whole (401).
 
 A domain writer with direct store credentials can still write any share manifest in a bucket shared by several domains; such writers are mutually trusted (§3.1).

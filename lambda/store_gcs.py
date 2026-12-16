@@ -17,7 +17,7 @@ import google.auth.transport.requests
 from google.cloud import storage
 from google.cloud.exceptions import NotFound
 
-from share_common import ShareError, cache_prefix, content_disposition
+from share_common import ShareError, content_disposition
 
 COMPOSE_MAX = 32
 # Google documents a hundred sub-requests as the ceiling for one batch call.
@@ -27,9 +27,6 @@ BATCH_DELETES = 100  # GCS caps a single compose at 32 source objects
 class Store:
     def __init__(self):
         self.bucket_name = os.environ["BUCKET"]
-        self.cache_prefix = cache_prefix(
-            os.environ.get("SHARES_PREFIX", "tsync/shares/")
-        )
         self.presign_ttl = int(os.environ.get("PRESIGN_TTL", "600"))
         self.client = storage.Client()
         self.bucket = self.client.bucket(self.bucket_name)
@@ -223,9 +220,10 @@ class Store:
                     for i in range(0, len(keys), COMPOSE_MAX)
                 ]
                 # A group of one is already the result it would compose to.
+                # Beside the result, so in the same domain's cache.
                 plan = [
                     (g, "" if len(g) == 1 else
-                     "%scompose-tmp/%s" % (self.cache_prefix, uuid.uuid4().hex))
+                     "%s.compose-%s" % (dest_key, uuid.uuid4().hex))
                     for g in groups
                 ]
                 pending = [(g, tmp) for g, tmp in plan if tmp]

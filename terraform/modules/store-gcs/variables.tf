@@ -125,7 +125,7 @@ variable "max_share_bytes" {
   type        = number
   default     = 1073741824 # 1 GiB
   nullable    = false
-  description = "Refuse a file or folder larger than this (bytes) with 413. At most share_memory_mb less 512 MB."
+  description = "Refuse a folder whose zip would be larger than this (bytes) with 413; a single file has no ceiling. At most share_memory_mb less 512 MB."
 }
 
 variable "source_bucket" {
