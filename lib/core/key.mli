@@ -75,21 +75,21 @@ val share_cache : prefix
     artifact, never a manifest. *)
 val share : string -> t option
 
-(** [tsync/shares/cache/<d>/]: the share cache of domain [d]'s links, a root
-    of [d] like its own tree, so a listener confines it to [d]'s route
-    (security §6.4). *)
+(** [tsync/shares/cache/<d>/]: the share cache of domain [d]'s links, a root of
+    [d] like its own tree, so a listener confines it to [d]'s route (security
+    §6.4). *)
 val share_cache_of : Domain_name.t -> prefix
 
 (** [tsync/shares/cache/<d>/<token>.data], the download of a share: a file's
     bytes or a folder's zip. *)
 val share_download : Domain_name.t -> string -> t option
 
-(** [tsync/shares/cache/<d>/<token>.jpg], the share's preview image
-    (02 §2.14). *)
+(** [tsync/shares/cache/<d>/<token>.jpg], the share's preview image (02 §2.14).
+*)
 val share_preview : Domain_name.t -> string -> t option
 
-(** [tsync/shares/cache/<d>/<token>.site], the record of a site share
-    published whole (02 §2.14). *)
+(** [tsync/shares/cache/<d>/<token>.site], the record of a site share published
+    whole (02 §2.14). *)
 val share_site : Domain_name.t -> string -> t option
 
 (** [tsync/shares/cache/<d>/<token>/], where a folder share's files are cached
@@ -103,8 +103,8 @@ val share_artifacts : Domain_name.t -> string -> t list
 (** The domain whose share cache holds a key or name. *)
 val share_cache_domain : string -> Domain_name.t option
 
-(** What a key or name of [d]'s share cache is, with the token it belongs
-    to; [None] for anything else, such as assembly scratch. *)
+(** What a key or name of [d]'s share cache is, with the token it belongs to;
+    [None] for anything else, such as assembly scratch. *)
 val cache_artifact :
   Domain_name.t ->
   string ->

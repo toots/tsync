@@ -106,7 +106,9 @@ let () =
            (now -. day));
       put ~age:1. (Option.get (Key.share_download d "aa01")) "zip";
       put ~age:30.
-        (Key.v (Key.prefix_to_string (Key.share_cache_of (Domain_name.v "e")) ^ "aa03.data"))
+        (Key.v
+           (Key.prefix_to_string (Key.share_cache_of (Domain_name.v "e"))
+           ^ "aa03.data"))
         "zip";
       share "aa02"
         (Printf.sprintf {|{"v":1,"expires":%.0f,"domain":"d","type":"file"}|}

@@ -76,20 +76,20 @@ let share_artifacts d token =
     [share_download; share_preview; share_site]
 
 let share_cache_domain k =
-  if under share_cache k then
+  if under share_cache k then (
     let start = String.length share_cache in
     match String.index_from_opt k start '/' with
       | Some stop -> (
           match Domain_name.of_string (String.sub k start (stop - start)) with
             | Ok d -> Some d
             | Error _ -> None)
-      | None -> None
+      | None -> None)
   else None
 
 let token_of name = Option.map (fun _ -> name) (share name)
 
 let cache_artifact d k =
-  if under (share_cache_of d) k then
+  if under (share_cache_of d) k then (
     let rel = rel (share_cache_of d) k in
     match String.index_opt rel '/' with
       | Some stop ->
@@ -97,13 +97,13 @@ let cache_artifact d k =
       | None ->
           List.find_map
             (fun (suffix, kind) ->
-              if String.ends_with ~suffix rel then
+              if String.ends_with ~suffix rel then (
                 let stem = String.length rel - String.length suffix in
                 Option.map
                   (fun t -> (kind, t))
-                  (token_of (String.sub rel 0 stem))
+                  (token_of (String.sub rel 0 stem)))
               else None)
-            [(".data", `Download); (".jpg", `Preview); (".site", `Site)]
+            [(".data", `Download); (".jpg", `Preview); (".site", `Site)])
   else None
 
 let shard_prefix d sss = chunks d ^ sss ^ "/"

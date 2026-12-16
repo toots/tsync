@@ -209,8 +209,7 @@ let () =
       p "revoke by link: %b\n" (S.revoke file.url);
       p "manifest gone: %b, cached download gone: %b\n"
         (copy.get_opt (Option.get (Key.share (token_of file.url))) = None)
-        (copy.get_opt
-           (Option.get (Key.share_download d (token_of file.url)))
+        (copy.get_opt (Option.get (Key.share_download d (token_of file.url)))
         = None);
       p "again: %b\n" (S.revoke file.url);
       let folder = Option.get (create "docs, revoked" "docs") in

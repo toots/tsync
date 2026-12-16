@@ -65,7 +65,7 @@ module Make (C : Context.S) = struct
             let key = Option.get (Key.share token) in
             Hashtbl.mem listed key
             ||
-            match Hashtbl.find_opt alive token with
+              match Hashtbl.find_opt alive token with
               | Some held -> held
               | None ->
                   Cancel.check cancelled;
@@ -95,8 +95,7 @@ module Make (C : Context.S) = struct
               (fun (a : Store.entry) ->
                 match cached a with
                   | Some (kind, t)
-                    when String.equal t token && not (rebuilt kind && aged a)
-                    ->
+                    when String.equal t token && not (rebuilt kind && aged a) ->
                       Some a.key
                   | _ -> None)
               listing

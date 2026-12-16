@@ -281,7 +281,7 @@ module Make (C : Context.S) = struct
   let cleared (e : Store.entry) =
     Key.under (Key.share_cache_of d) e.key
     ||
-    match Key.share_cache_domain (Key.to_string e.key) with
+      match Key.share_cache_domain (Key.to_string e.key) with
       | Some _ -> false
       | None -> (
           match Key.share (Key.leaf e.key) with
@@ -293,9 +293,7 @@ module Make (C : Context.S) = struct
       (fun (n, bytes) (m : Composite.member) ->
         if m.role = Read_only then (n, bytes)
         else (
-          let doomed =
-            List.filter cleared (m.store.list_prefix Key.shares)
-          in
+          let doomed = List.filter cleared (m.store.list_prefix Key.shares) in
           if doomed = [] then (n, bytes)
           else (
             Composite.guard C.composite m "clear the share cache";
