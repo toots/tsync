@@ -112,8 +112,12 @@ def folder_filed(share):
     return share["folderId"] == ROOT_FOLDER_ID or anchor(shared_folder(share)) is not None
 
 
-def live_folder(share):
+def live_folder(share, token):
+    """Removes the published site of a folder share whose folder is removed,
+    as [load_or_remove] does for a share found gone."""
     if not folder_filed(share):
+        if share.get("site") is True and sites_enabled():
+            remove_site(token, share["domain"])
         raise ShareError(404, "not found")
 
 
@@ -896,9 +900,7 @@ def serve_site(token, raw):
     share = load_or_remove(token)
     if share.get("site") is not True:
         raise ShareError(404, "not found")
-    if not folder_filed(share):
-        remove_site(token, share["domain"])
-        raise ShareError(404, "not found")
+    live_folder(share, token)
     ensure_published(share, token)
     parts = url_parts(raw)
     if any(p in (".", "..") for p in parts):
@@ -1002,7 +1004,7 @@ def handler(event, context):
             raise ShareError(400, "unknown share type")
         is_dir = share["type"] == "dir"
         if is_dir:
-            live_folder(share)
+            live_folder(share, token)
         if sub == "preview":
             return preview_response(token, share)
         if sub == "":
