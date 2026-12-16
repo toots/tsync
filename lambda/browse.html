@@ -60,6 +60,10 @@
       button.btn:hover {
         background: #8883;
       }
+      a.btn[aria-disabled="true"] {
+        opacity: 0.5;
+        pointer-events: none;
+      }
       #prep {
         font-size: 14px;
         opacity: 0.75;
@@ -575,6 +579,7 @@
       // downloaded (object-store-common §6.1); a listener answers ready at once.
       const prep = document.getElementById("prep");
       const retry = document.getElementById("prepretry");
+      const dlall = document.getElementById("dlall");
       let polling = null;
       let preparing = null;
       async function archive(sub) {
@@ -585,6 +590,7 @@
       function stopPreparing() {
         clearInterval(polling);
         polling = null;
+        dlall.removeAttribute("aria-disabled");
       }
       function prepare() {
         if (preparing) return;
@@ -613,6 +619,7 @@
       function downloadAll() {
         if (polling) return;
         retry.hidden = true;
+        dlall.setAttribute("aria-disabled", "true");
         prep.textContent = "Preparing the zip…";
         polling = setInterval(
           () => archive("progress").then(onProgress, () => {}),
