@@ -286,8 +286,9 @@ objects added, existing ones immutable).
 ### 2.19 Share artifact cache
 
 - **Represents** assembled bytes a share server built: a whole file, or a folder archive; a share's
-  preview image, made by its creator or a share server; and a site share's site record, which says
-  its site is published whole.
+  preview image, made by its creator or a share server; a site share's site record, which says
+  its site is published whole; and the build record and build objects of a folder archive a share
+  function is building.
 - **Identity** the share's domain, then the token: a download of a share, its preview image and its
   site record by the token alone; a file of a folder share by the token and the whole-file digest.
 - **Derived** entirely from chunks and manifests. A token-keyed folder archive MUST be rebuilt once older
@@ -295,7 +296,10 @@ objects added, existing ones immutable).
   forever. Dropped whole by the clear-cache operation; token-keyed artifacts of deleted shares are
   deleted with them. A site record dropped while its site stays published makes the next request
   publish the site again, over the same files. A preview image is not deleted by age, since only a host with a thumbnailer can
-  make it again; without it a link's preview falls back to the generic image.
+  make it again; without it a link's preview falls back to the generic image. A build record is
+  rewritten at every checkpoint of its build, so its age says how long the build has been left: a
+  build goes with its share, and by age once its record is older than `share_archive_max_age` or
+  gone, so a build resumed within that age is never cut from under it.
 
 ### 2.20 Deferred debt (not a store object)
 

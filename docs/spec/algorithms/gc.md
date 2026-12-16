@@ -183,7 +183,9 @@ On each member holding shares for the domain (behind the write guard):
 - in the domain's share cache, delete an artifact once its share's manifest is absent: one not in
   the listing is asked for, since a listener lists no manifest. Delete a download, a cached file and
   anything that is not an artifact once its modification time is older than the cutoff: they are
-  rebuildable. A preview image and a site record go only with their share;
+  rebuildable. A preview image and a site record go only with their share. A build record goes
+  with its share, or once older than the cutoff; a build object with its share, or once it is older than
+  the cutoff and its token's build record is absent or older than the cutoff;
 - delete an object directly under `tsync/shares/cache/`, of the layout before caches had a domain,
   once older than the cutoff, whichever domain built it. Another domain's cache is that domain's.
 
@@ -710,7 +712,8 @@ An implementation MUST exhibit these observable properties:
   on a main nobody writes, its reclaimable count and bytes equal what the following collection reclaims,
   and after a completed collection it reports zero.
 - **Retention.** Expiry deletes versions older than the cutoff; deletes expired shares of its domain and
-  their cached artifacts; never deletes the head entry of the log, an entry above the tree head or one
+  their cached artifacts; keeps a build object older than the cutoff while its token's build record is
+  younger, and deletes it once the record is older or absent; never deletes the head entry of the log, an entry above the tree head or one
   younger than `LOG_RETENTION`; leaves chunks to the collection.
 - **Exclusion.** A second collection of the same main, from another process or the same process, is
   refused as busy.
