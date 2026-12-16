@@ -801,6 +801,10 @@ let handle ?self ?sites ~tls ~max_zip_members ~token ~sub t (r : Server.request)
       | `Dir id, "download" ->
           live_folder t id;
           zip_response t ~max_members:max_zip_members id share.filename
+      | `Dir id, ("prepare" | "progress") ->
+          (* §A9.3: the archive is streamed, so it is always ready. *)
+          live_folder t id;
+          json (`Assoc [("state", `String "ready")])
       | `Dir id, "list" -> (
           live_folder t id;
           match

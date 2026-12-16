@@ -139,18 +139,60 @@ A function deployed beside a bucket MAY serve the bucket's share links; its URL 
 - It resolves every name inside a folder share through that domain's folder namespaces, applying the anchor rule ([data-model/backend §6.2](../data-model/backend.md#62-what-readers-see-mid-projection)), and stops serving a folder share once the folder is removed.
 - Pages are built by single-pass, escaped templating.
 - Its routes and its share page are those of [http-proxy §A9.3](../frontends/http-proxy.md#a93-routes) and [§A9.6](../frontends/http-proxy.md#a96-share-page), without the `/s` prefix: a shared media file opens the page in file mode, unless it is above the share ceiling, which is refused before any page.
-- A folder archive above the deployment's share ceiling ([11 §7](../11-infrastructure.md#7-share-function)) is refused as too large, and so is a file of more than 10,000 chunks; a file has no size ceiling.
+- A file of more than 10,000 chunks is refused as too large, and a folder archive of more than PART_MAX × PART_COUNT_MAX bytes, about the largest object a provider stores (§6.1). Nothing else has a size ceiling: a file is assembled by the bucket, and a folder archive is built in the bucket ahead of its download.
 - Downloads are redirects to presigned URLs that expire within the share presign TTL and never after the share. Through `p/`, an HLS playlist is the exception: it is answered whole, up to 1 MiB; above, it is refused as too large before anything is assembled. A player resolves a playlist's relative URIs against the URL it finally read, which a redirect would move into the bucket.
 - The bucket answers cross-origin reads ([11 §7](../11-infrastructure.md#7-share-function)), since the share page's HLS player fetches segments by script through these redirects.
 - Its `preview` route is [http-proxy §A9.8](../frontends/http-proxy.md#a98-preview-image) without a thumbnailer: it answers a stored preview image or the generic one, and the page's `og:image` always uses `https`.
 - A token-keyed cached archive is rebuilt once older than `share_archive_max_age` ([data-model/backend §2.19](../data-model/backend.md#219-share-artifact-cache)).
 - Its grants are those of [11 §7](../11-infrastructure.md#7-share-function): read on the bucket, and write to the share cache only, and to the sites bucket when there is one.
 - **Site shares** ([http-proxy §A9.9](../frontends/http-proxy.md#a99-site-shares)): its sites root is the store's **sites bucket**, and its sites URL `https://<sites domain>` ([11 §7](../11-infrastructure.md#7-share-function)). A store without a sites bucket serves a site share as any other folder share.
-  - **Publishing.** Each file is assembled and copied into the sites bucket inside the provider, so no file's bytes pass through the function. The share ceiling does not bound a publication, which builds nothing in scratch space and resumes across requests.
+  - **Publishing.** Each file is assembled and copied into the sites bucket inside the provider, so no file's bytes pass through the function. A publication builds nothing in scratch space and resumes across requests.
   - **Two hosts, one function.** It tells them apart by the host a request reached it by. On the share URL's host it answers the routes above; on the sites domain, only static serving (http-proxy §A9.9), and any other request there is 404.
   - **The record.** There is one sites bucket per store, and removing a site removes its record after it, so the record alone says the copy is there. A request for a share that is gone removes its site when its record is present, which costs a token never published one read; a copy left without its record is the sweep's.
   - **Static serving.** Every request on the sites domain loads its share first, as §A9.2; a share that is gone has its site removed and is answered 404 or 410. Then an HTML page (the index page included) up to SITE_PAGE_MAX_BYTES is answered whole from the sites bucket, with `cache-control: no-cache` and `referrer-policy: no-referrer`, so the page and its relative links stay on the sites domain. Any other file, or a larger page, is a 302 to the object at the sites bucket's own HTTPS endpoint, whose public reads never expire, so a long recording still seeks after any presign lifetime.
   - The sweep is the provider file's: a schedule invoking the function through no public endpoint, or a lifecycle rule of the sites bucket deleting each object once the expiry its publication gave it has passed.
+
+### 6.1 Folder archives
+
+The function serves a folder's archive as a download like any other: a redirect to its **archive**, the share's download artifact `tsync/shares/cache/D/<token>.data` ([02 §2.14](../02-remote-model.md#214-share-manifest-json-and-share-artifacts)). It builds that archive in the bucket before any of it is downloaded, as a **build** that runs over as many requests as it needs, each one call of the function: no call's time limit or scratch space bounds an archive, and the visitor's download is the bucket's, with a length and ranges.
+
+**The archive** is the one [http-proxy §A9.7](../frontends/http-proxy.md#a97-zip-of-a-folder) streams, byte for byte: the members of its walk, in its order, in the format of [01 §13](../01-core.md#13-streaming-zip64-archives). Its members are listed when its build starts: the archive is the folder as it was then, until it is rebuilt ([data-model/backend §2.19](../data-model/backend.md#219-share-artifact-cache)).
+
+**Routes**, for a folder share, in addition to those of §6:
+
+| sub | answer |
+|---|---|
+| `download` | the archive present → 302 to it. Otherwise the request **takes the build in hand** (below) when it may, and answers the 302 once the archive is complete; a request that may not, or whose call reaches its time margin first, answers 503 `archive not ready` with `retry-after: <BUILD_RETRY_AFTER>`. |
+| `prepare` | takes the build in hand when it may, then answers the **progress**. |
+| `progress` | the progress, at once. It never works on the build. |
+
+**Progress** is a JSON object:
+
+| `state` | when | other fields |
+|---|---|---|
+| `ready` | the archive is present | |
+| `building` | a build checkpointed within BUILD_STALE | `done`, `total`: bytes of the archive written and in all; both absent while its members are listed |
+| `idle` | no build, or one whose last checkpoint is older than BUILD_STALE | `done`, `total` when known |
+| `failed` | the build failed for a reason another would meet again | `error`: one sentence for the visitor |
+
+**Taking the build in hand.** A request may work on the build when there is no build record (02 §2.14), when the record's last checkpoint is older than BUILD_STALE, or when the record says the build failed; for a failed build it starts a new one. A build record checkpointed within BUILD_STALE belongs to the request that wrote it, and another request leaves it alone.
+
+**Starting** a build:
+
+1. Draw a **build id**: 16 random bytes, as 32 lowercase hex characters. Write the build record, its phase `listing`.
+2. List the members as http-proxy §A9.7 does, rewriting the record at least every BUILD_CHECKPOINT, however many children one folder has. More than SHARE_ARCHIVE_MAX_MEMBERS members, or a listing still running once less than BUILD_MARGIN of the call is left, fails the build (`too many files to put in one archive`): a listing is not resumed.
+3. Write the **member list** as the build object `members`: each folder by its name; each file by its name, its manifest's size, modification time, chunk size and chunk keys.
+4. Lay the archive out from the list: each member's header, data and descriptor offsets, the central directory's offset, and the total size T. The **part size** S is the smallest multiple of 1 MiB that is at least PART_MIN and cuts T into at most PART_COUNT_MAX parts; an S above PART_MAX fails the build (`this folder is too large to put in one archive`). Write the record, its phase `parts`, its next part 0.
+
+**Parts.** Part n is the archive's bytes [n·S, min((n+1)·S, T)), written as the build object `<n>`. A worker produces the parts in order from the record's next part, reading each file's data from its chunks and carrying its CRC-32 as a running value, so it can begin at any part boundary given the CRCs of the members before it and the running CRC of the member that boundary splits. A part depends on the member list alone: two workers of one build write the same bytes under the same name. A worker holds at most PART_BUDGET of parts in flight, and at least one, so its memory stays bounded however large S is.
+
+**Checkpoints.** At least every BUILD_CHECKPOINT, and before it stops, a worker reads the build record, then rewrites it with the next part whose predecessors are all written, the CRC of every member whose data ends at or before that part's start, and the running CRC of the file whose data that start splits. It stops without writing when the record names another build id, or has gone, or when the share is gone; on a share gone, it deletes its build objects and the record.
+
+**Time.** A worker stops at a part boundary once less than BUILD_MARGIN of its call's time is left, checkpoints, and answers. That last checkpoint is written as already older than BUILD_STALE, so the next request resumes the build at once.
+
+**Finishing.** Once every part is written, the bucket joins them in order into the archive, inside the provider, as it assembles a file ([11 §7](../11-infrastructure.md#7-share-function)); then the build objects are deleted, and the record last. A join is not started with less than BUILD_MARGIN plus BUILD_JOIN_PER_PART for each part left: the record says every part is written, and the next request joins them. While the bucket joins, the worker keeps checkpointing the record, so no other request starts a join. A worker that finds the archive present at any point is done.
+
+**Failures.** A file whose chunk is missing fails the build (`a file of this folder could not be read`): the record keeps its phase `failed` and the sentence, and its build objects are deleted. A worker writes `failed` only while the record names its build id; otherwise it deletes its own build objects alone. Any other error ends the request with the record released as at a time stop and its `errors` count raised by one; the next request resumes from the last checkpoint. A checkpoint that advanced the next part, or listing finished, resets the count; BUILD_ATTEMPTS in a row fail the build (`this folder's archive could not be made`). A build whose record or objects have gone (the cache was cleared, retention ran) starts over.
 
 ## 7. Parameters
 
@@ -161,6 +203,17 @@ A function deployed beside a bucket MAY serve the bucket's share links; its URL 
 | FUNCTION_PROBE_WAIT | 180 s | How long a probe request may take to be consumed |
 | PROBE_POLL | 5 s | Probe request polling period |
 | FUNCTION_PROBE_VALIDITY | 7 days | Age after which a confirmation is renewed |
+| PART_MIN | 16 MiB | Smallest part of an archive build (§6.1); at least every provider's smallest multipart part |
+| PART_MAX | 512 MiB | Largest part of an archive build; with PART_COUNT_MAX, about the largest object S3 or GCS stores |
+| PART_COUNT_MAX | 10,000 | Most parts of one archive; the most parts a provider's join takes |
+| PART_BUDGET | 1 GiB | Most bytes of parts a worker has in flight, beyond the one it fills; at most 4 parts |
+| SHARE_ARCHIVE_MAX_MEMBERS | 100,000 | Most members of one folder archive |
+| BUILD_CHECKPOINT | 10 s | Longest a working build goes without rewriting its record |
+| BUILD_STALE | 60 s | Age of a build record's last checkpoint past which another request may take the build in hand |
+| BUILD_MARGIN | 60 s | Time left in a call below which a build stops at the next part boundary |
+| BUILD_JOIN_PER_PART | 20 ms | Call time a join is expected to take per part, kept back beyond BUILD_MARGIN |
+| BUILD_ATTEMPTS | 3 | Requests in a row ending in an unexpected error, with no advance, after which a build fails |
+| BUILD_RETRY_AFTER | 10 s | `retry-after` of a `download` answered before its archive is ready |
 
 ## 8. Conformance
 
@@ -171,5 +224,5 @@ A function deployed beside a bucket MAY serve the bucket's share links; its URL 
 - A delete request drops its chunks and their markers, refuses keys of other domains and non-chunks, and a redelivery is a no-op; a refused key leaves the request in place.
 - An empty delete request is consumed without deleting anything (the probe).
 - A store whose bucket has no function answers `verified = false`, its owner records it unconfirmed and sends it no verify or discard request, and no probe request is left behind; with the function, it answers `true`, a whole-store verification writes 4096 shard-named requests, and a discard request carries exactly its keys.
-- The share function refuses a manifest naming another domain's key or folder, stops serving a removed folder, escapes a folder name holding `</script>`, answers the share page for a shared media file to a request accepting `text/html` or from a link-preview fetcher and a download to any other request or for any other file, answers `preview` with the stored image or the generic one, answers an HLS playlist asked through `p/` with its bytes, one above 1 MiB with 413, and any other file there with a redirect, and rebuilds an archive older than `share_archive_max_age`. With a sites bucket, it publishes a site share there and redirects to the sites domain, which answers a page whole, a folder by its index page and any other file by a redirect to the bucket, and refuses every share route; a request for a revoked site removes it; without one, it serves a site share as a folder share.
+- The share function refuses a manifest naming another domain's key or folder, stops serving a removed folder, escapes a folder name holding `</script>`, answers the share page for a shared media file to a request accepting `text/html` or from a link-preview fetcher and a download to any other request or for any other file, answers `preview` with the stored image or the generic one, answers an HLS playlist asked through `p/` with its bytes, one above 1 MiB with 413, and any other file there with a redirect, and rebuilds an archive older than `share_archive_max_age`. A folder archive (§6.1) equals, byte for byte, the one http-proxy §A9.7 streams for the same folder; one built over several calls, each stopped at its time margin, equals one built in a single call; a part written twice by two workers of one build is the same bytes; an archive past PART_MAX × PART_COUNT_MAX, a listing out of time, and BUILD_ATTEMPTS unexpected errors in a row each fail the build, while errors between advances do not; a join is not started without its time, and keeps its record fresh; a replaced worker's failure leaves the newer record; a worker finding its share gone leaves no build object; a `download` before the archive is complete answers 503 with `retry-after`, and a 302 once it is; `progress` reports `building` with `done` growing to `total`, `idle` once BUILD_STALE has passed without a checkpoint, `ready` once the archive is present, and `failed` with a sentence for a folder holding a file whose chunk is missing or more than SHARE_ARCHIVE_MAX_MEMBERS members; a request finding a build checkpointed within BUILD_STALE does not work on it; a worker stops when the share is revoked or another build replaced its record; a finished build leaves the archive and no build object. With a sites bucket, it publishes a site share there and redirects to the sites domain, which answers a page whole, a folder by its index page and any other file by a redirect to the bucket, and refuses every share route; a request for a revoked site removes it; without one, it serves a site share as a folder share.
 - Transport: a slow but flowing answer is not a stall; a stall is measured from the last byte; 429 and throttling 503 are LOAD, other 5xx LINK, 403 REFUSED, whatever the error body.

@@ -441,13 +441,31 @@ any non-empty lowercase hex token of at most 64 characters (caller-supplied toke
   `tsync/shares/cache/D/<token>.jpg`: a JPEG within the sizes of http-proxy §A9.8, made from the shared
   file ([http-proxy §A9.8](frontends/http-proxy.md#a98-preview-image)), and the **site record**
   `tsync/shares/cache/D/<token>.site`, written by a share server once it has published that site share
-  whole ([http-proxy §A9.9](frontends/http-proxy.md#a99-site-shares)); its body is empty. Anything else
-  in a domain's cache, such as assembly scratch, is rebuildable and deleted by age. Readers SHOULD
+  whole ([http-proxy §A9.9](frontends/http-proxy.md#a99-site-shares)); its body is empty. A folder
+  archive a share function is building ([object-store-common §6.1](backends/object-store-common.md#61-folder-archives))
+  has its **build record** `tsync/shares/cache/D/<token>.build` and its **build objects**
+  `tsync/shares/cache/D/<token>.build.<build id>.<name>`: `members`, the member list, and `<n>`,
+  part `n` in decimal. Anything else in a domain's cache, such as assembly scratch, is rebuildable
+  and deleted by age. Readers SHOULD
   accept a `tsync/shares/<name>.data` object directly under the share tree, and any object directly
   under `tsync/shares/cache/` or under `tsync/shares/cache/compose-tmp/` (meaning a share artifact,
   or assembly scratch, of the layout before caches had a domain, never a share manifest; clear-cache
   and expiry delete it, so a domain named `compose-tmp` has no share cache of its own); writers MUST
   NOT produce them.
+- **Build record** (JSON), read and written only by the share function building it:
+
+  ```json
+  {"v":1,"id":"<build id>","at":1767225600,"phase":"listing","errors":0}
+  {"v":1,"id":"<build id>","at":1767225610,"phase":"parts","total":25001231,"part":16777216,"next":1,"crcs":["1c291ca3"],"crc":"00000000","errors":0}
+  {"v":1,"id":"<build id>","at":1767225620,"phase":"failed","error":"a file of this folder could not be read"}
+  ```
+
+  `at` is the time of the record's last checkpoint, in seconds since the epoch; `errors` counts the requests in a row that ended in an unexpected error ([object-store-common §6.1](backends/object-store-common.md#61-folder-archives)). `total` is the archive's size and `part` its part size, in bytes; `next` is the first part not
+  known written; `crcs` holds the CRC-32 of each member whose data ends at or before part `next`
+  starts, in member order (a folder's is 0), and `crc` the running CRC-32 of the file whose data that start splits,
+  each as 8 lowercase hex characters. The **member list** is a JSON array in archive order:
+  `{"name":"2024/trip"}` for a folder, `{"name":"2024/trip/a.jpg","size":N,"mtime":<ns>,"chunk":<chunk size>,"keys":["<chunk key>",…]}`
+  for a file, names rooted as the archive roots them.
 
 ---
 

@@ -97,11 +97,11 @@ created and adopted buckets alike; each can be declined (§10).
   | every object of the sites bucket | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` |
   | the sites bucket | `s3:ListBucket` |
 
-  Assembly is server-side copy and multipart upload, which need no delete; the delete is for a site
-  record, which goes with its copy. URLs are signed with the role's own credentials.
+  Assembly is server-side copy and multipart upload; the delete is for an archive build's objects,
+  once joined, and for a site record, which goes with its copy. URLs are signed with the role's own credentials.
 - **Function** `tsync-share-<N>`: Lambda, handler `handler.handler`, the limits of
-  [11 §7](../11-infrastructure.md#7-share-function), ephemeral storage SHARE_SCRATCH, environment
-  `BUCKET=B`, `PRESIGN_TTL=<seconds>`, `MAX_BYTES=<bytes>`, and `SITES_BUCKET=<name>` and
+  [11 §7](../11-infrastructure.md#7-share-function), environment
+  `BUCKET=B`, `PRESIGN_TTL=<seconds>`, and `SITES_BUCKET=<name>` and
   `SITES_DOMAIN=<host>` with a sites bucket.
 - **Publishing.** A file is assembled in `B` under the cache, as for a download, then copied into the
   sites bucket by a managed server-side copy, multipart above 5 GB, with its type,
@@ -114,8 +114,8 @@ created and adopted buckets alike; each can be declined (§10).
 - **Endpoint:** a function URL with authentication type `NONE`, and two resource permissions for
   every principal: `lambda:InvokeFunctionUrl` conditioned on that authentication type, and
   `lambda:InvokeFunction` conditioned on the call coming through the function URL.
-- SHARE_SCRATCH defaults to 10240 MB, the provider's maximum, and SHARE_MAX_BYTES to 8 GiB. The
-  ceiling MUST NOT exceed the scratch space less 1 GiB.
+- A call learns the time it has left from its invocation context. An archive's parts are joined by
+  a multipart upload copying each part, the way a file's chunks are.
 
 ## 8. Vanity domain
 

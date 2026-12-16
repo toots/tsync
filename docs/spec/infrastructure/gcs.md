@@ -96,7 +96,8 @@ on an adopted one (§9). Notifications and permission grants are added beside wh
   | the sites bucket | `roles/storage.objectUser` | none |
   | itself | `roles/iam.serviceAccountTokenCreator` | |
 
-  Assembly composes through temporary objects beside the result in the cache, hence the delete. The
+  Assembly composes through temporary objects beside the result in the cache, and an archive
+  build's objects are deleted once joined, hence the delete. The
   last grant lets the function sign download URLs as itself, with no private key at run time.
 - The write grant is one literal prefix because an IAM condition on an object name can say no more:
   it offers `startsWith()`, `endsWith()` and `extract()`, and neither wildcards nor `matches()`, so
@@ -105,7 +106,7 @@ on an adopted one (§9). Notifications and permission grants are added beside wh
   ([02 §2.3](../02-remote-model.md#23-backend-key-layout)).
 - **Function** `tsync-share-<N>` in the store's function region: entry point `gcp_handler` in
   `handler.py`, the limits of [11 §7](../11-infrastructure.md#7-share-function), running as the
-  share service account, environment `BUCKET=B`, `PRESIGN_TTL=<seconds>`, `MAX_BYTES=<bytes>`,
+  share service account, environment `BUCKET=B`, `PRESIGN_TTL=<seconds>`, `TIMEOUT=<SHARE_TIMEOUT in seconds>`,
   `STORE=gcs`, and `SITES_BUCKET=<name>` and `SITES_DOMAIN=<host>` with a sites bucket.
 - **Publishing.** A compose takes its sources from its own bucket, so a file is composed in `B` under
   the cache, as for a download, then copied to the sites bucket by a rewrite. Each object is written
@@ -116,9 +117,8 @@ on an adopted one (§9). Notifications and permission grants are added beside wh
 - **Sweep:** the lifecycle rule of §9 on the sites bucket; the function runs none.
 - **Endpoint:** `roles/run.invoker` for `allUsers` on the function's Cloud Run service; the
   function's own URL.
-- The scratch space is the function's memory, shared with the function itself. SHARE_MAX_BYTES,
-  which bounds a folder archive, defaults to 1 GiB and MUST NOT exceed the share memory less 512 MB: the operator raises the two
-  together.
+- A call has no context saying how much of its time is left: it counts from its start against
+  `TIMEOUT`. An archive's parts are joined by compose, as a file's chunks are.
 
 ## 8. Vanity domain
 

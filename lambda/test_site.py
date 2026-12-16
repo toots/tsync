@@ -33,7 +33,7 @@ TOKEN = "a" * 32
 def load_handler(sites=True):
     os.environ.update(
         BUCKET=BUCKET, SHARES_PREFIX=PREFIX, PRESIGN_TTL="600",
-        MAX_BYTES=str(10), AWS_REGION="us-east-1",
+        AWS_REGION="us-east-1",
     )
     for k in ("SITES_BUCKET", "SITES_DOMAIN"):
         os.environ.pop(k, None)
@@ -112,8 +112,6 @@ def test_first_visit_publishes_then_redirects(s3):
     assert head(s3, "app.js")["ContentType"] == "text/javascript; charset=utf-8"
     assert head(s3, "style.css")["ContentType"] == "text/css; charset=utf-8"
     assert head(s3, "index.html")["CacheControl"] == "no-cache"
-    # The share ceiling (10 bytes here) does not bound a publication.
-    assert head(s3, "index.html")["ContentLength"] > 10
     s3.head_object(Bucket=BUCKET, Key=PREFIX + "cache/d/" + TOKEN + ".site")
 
 

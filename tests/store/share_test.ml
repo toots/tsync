@@ -202,6 +202,8 @@ let routes () =
       get "d1" "p/%FF.ts" [];
       get "d1" "p/" [];
       get "d1" "p" [];
+      get "d1" "prepare" [];
+      get "d1" "progress" [];
       p "== the reserved root folder in a root share (security-model §6.3)";
       let ext = Option.get (Folder_id.of_string "0123456789ab-1") in
       let put k v = C.store.put k (Bigstring.of_string v) in

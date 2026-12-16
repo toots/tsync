@@ -757,7 +757,7 @@ Token, expiry, overwrite and revocation rules are
   share server removes the published site
   ([security §6.5](algorithms/security-model.md#65-published-sites)); then delete its token-keyed
   artifacts in the domain's share cache, the files cached under `tsync/shares/cache/D/<token>/`
-  included. A link that answers anything but 404 or 410, or cannot be reached, leaves the share
+  and the build objects `<token>.build.<build id>.<name>` included. A link that answers anything but 404 or 410, or cannot be reached, leaves the share
   revoked and the operation REFUSED: `"the link is revoked, but its published site stays readable
   until <expiry + SHARE_SITE_GRACE>"`.
 - **`clear_cache()`**: delete every object of the domain's share cache (`tsync/shares/cache/D/`), and

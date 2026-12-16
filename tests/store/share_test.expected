@@ -77,6 +77,8 @@ d1 /p/%zz -> 400 text/plain; charset=utf-8 | - | bad path
 d1 /p/%FF.ts -> 400 text/plain; charset=utf-8 | - | bad path
 d1 /p/ -> 400 text/plain; charset=utf-8 | - | bad path
 d1 /p -> 400 text/plain; charset=utf-8 | - | bad path
+d1 /prepare -> 200 application/json | - | {"state":"ready"}
+d1 /progress -> 200 application/json | - | {"state":"ready"}
 == the reserved root folder in a root share (security-model §6.3)
 d1 /list -> 200 application/json | - | {"dirs":[],"files":[{"name":"</script>.mp3","size":19},{"name":"index.m3u8","size":17},{"name":"notes.txt","size":11},{"name":"packet.ts","size":4},{"name":"seg 0.ts","size":6}]}
 d1 /p/.tsync-ext/r1 -> 404 text/plain; charset=utf-8 | - | not found

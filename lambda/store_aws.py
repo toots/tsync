@@ -100,9 +100,6 @@ class Store:
         for buf in iter(lambda: body.read(CHUNK_READ), b""):
             yield buf
 
-    def upload_file(self, local, key):
-        self.s3.upload_file(local, self.bucket, key)
-
     def signed_url(self, key, filename, content_type=None, inline=False):
         params = {
             "Bucket": self.bucket,

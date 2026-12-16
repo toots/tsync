@@ -185,6 +185,18 @@ module Make (C : Context.S) = struct
                 (List.map (fun (e : Store.entry) -> e.key) entries))
       (Key.share_files d token)
 
+  let delete_build_objects (m : Composite.member) token =
+    let of_token (e : Store.entry) =
+      match Key.cache_artifact d (Key.to_string e.key) with
+        | Some (`Build_object, t) -> String.equal t token
+        | _ -> false
+    in
+    match List.filter of_token (m.store.list_prefix (Key.share_cache_of d)) with
+      | [] -> ()
+      | entries ->
+          m.store.delete_multi
+            (List.map (fun (e : Store.entry) -> e.key) entries)
+
   let revoke s =
     let token = token_of s in
     match Key.share token with
@@ -209,6 +221,7 @@ module Make (C : Context.S) = struct
                         (fun k -> ignore (m.store.delete k))
                         (Key.share_artifacts d token);
                       delete_share_files m token;
+                      delete_build_objects m token;
                       true
                   | _ -> found)
               false

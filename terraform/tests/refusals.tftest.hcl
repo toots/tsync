@@ -76,21 +76,6 @@ run "s3_refuses_domain_without_share" {
   expect_failures = [aws_iam_user.client]
 }
 
-run "s3_refuses_ceiling_above_scratch" {
-  command = plan
-  module { source = "./modules/store-s3" }
-
-  variables {
-    name            = "files"
-    bucket          = "a"
-    lambda_zip      = "tests/stores.tftest.hcl"
-    lambda_zip_hash = "hash"
-    max_share_bytes = 10737418240
-  }
-
-  expect_failures = [aws_iam_user.client]
-}
-
 run "s3_refuses_rule_expiring_requests" {
   command = plan
   module { source = "./modules/store-s3" }
@@ -195,25 +180,6 @@ run "gcs_refuses_domain_without_share" {
     storage_agent_email = "agent@example.org"
     deploy_share        = false
     custom_domain       = "share.example.org"
-  }
-
-  expect_failures = [google_service_account.client]
-}
-
-run "gcs_refuses_ceiling_above_memory" {
-  command = plan
-  module { source = "./modules/store-gcs" }
-
-  variables {
-    name                = "media"
-    bucket              = "a"
-    project             = "project"
-    location            = "US"
-    function_region     = "us-central1"
-    source_bucket       = "src"
-    source_object       = "hash.zip"
-    storage_agent_email = "agent@example.org"
-    max_share_bytes     = 2147483648
   }
 
   expect_failures = [google_service_account.client]

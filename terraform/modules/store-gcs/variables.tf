@@ -113,19 +113,12 @@ variable "share_memory_mb" {
   type        = number
   default     = 2048
   nullable    = false
-  description = "Memory for the share function. Its /tmp is memory, so this is also where a folder archive is built."
+  description = "Memory for the share function."
 }
 
 variable "timeout_seconds" {
   type    = number
   default = 900
-}
-
-variable "max_share_bytes" {
-  type        = number
-  default     = 1073741824 # 1 GiB
-  nullable    = false
-  description = "Refuse a folder whose zip would be larger than this (bytes) with 413; a single file has no ceiling. At most share_memory_mb less 512 MB."
 }
 
 variable "source_bucket" {

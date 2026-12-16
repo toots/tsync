@@ -220,9 +220,17 @@ let () =
             (Key.v (Key.prefix_to_string files ^ name))
             (Bigstring.of_string "file"))
         ["0123-4567.data"; "89ab-cdef.data"];
+      let build =
+        Key.to_string (Option.get (Key.share_build d (token_of folder.url)))
+      in
+      let part = Key.v (build ^ "." ^ String.make 32 'c' ^ ".0") in
+      copy.put part (Bigstring.of_string "part");
       let revoked = S.revoke folder.url in
-      p "revoke a folder share: %b, cached files gone: %b\n" revoked
-        (copy.list_prefix files = []);
+      p
+        "revoke a folder share: %b, cached files gone: %b, build parts gone: %b\n"
+        revoked
+        (copy.list_prefix files = [])
+        (copy.get_opt part = None);
       let other = String.make 32 'b' in
       copy.put
         (Option.get (Key.share other))

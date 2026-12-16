@@ -936,7 +936,7 @@ An implementation MUST exhibit these observable properties.
   failure.
 - **Glob.** Every row of the table in §17.
 - **ZIP.** A fixed member set (a directory, a text file, a 300-byte binary, an empty file, a
-  UTF-8 name) produces a fixed 1144-byte archive that a standard unzipper extracts.
+  UTF-8 name) produces a fixed 1093-byte archive that a standard unzipper extracts.
 - **Mappings and snapshots.** A mapping survives unlink and republish of its source; a short
   file errors instead of growing; writes to the mapping do not reach the file; a truncate of a
   file being imported fails the read rather than the process; no clone is left behind.

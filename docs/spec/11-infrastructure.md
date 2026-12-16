@@ -125,16 +125,15 @@ A store has one unless the operator declines it (§10). Its behaviour is
 
   It MUST NOT be able to write a share manifest (`tsync/shares/<token>`), a chunk, or anything else
   outside the cache and the sites bucket.
-- **Limits.** Timeout SHARE_TIMEOUT, memory SHARE_MEMORY, and one size ceiling SHARE_MAX_BYTES
-  above which a folder archive is refused. A folder archive is built in the function's scratch
-  space before it is uploaded, so the ceiling MUST leave the headroom the provider file states; a
-  deployment asking otherwise is refused before anything is applied. A single file is assembled by
-  the bucket itself, outside the scratch space, and has no size ceiling: only a file of more than
-  10,000 chunks is refused. §17 says what the ceiling could become.
+- **Limits.** Timeout SHARE_TIMEOUT and memory SHARE_MEMORY. Neither bounds what a link serves: a
+  single file is assembled by the bucket itself, and only a file of more than 10,000 chunks is
+  refused; a folder archive is built in the bucket over as many calls as it needs, holding a bounded
+  number of parts in memory, and joined by the bucket as a file is; only one past about 5 TiB, the
+  largest object a provider stores, is refused ([object-store-common §6.1](backends/object-store-common.md#61-folder-archives)).
 - **Environment.** The bucket's name, the presigned-URL lifetime
   ([security §6](algorithms/security-model.md#6-share-capabilities): `share_presign_ttl`),
-  SHARE_MAX_BYTES, the sites bucket's name when there is one, and the provider where the package
-  needs telling.
+  the sites bucket's name when there is one, the provider where the package needs telling, and
+  SHARE_TIMEOUT where the provider does not tell a call how much of its time is left.
 - **Sites bucket.** Optional, per store with a share function and a sites domain (§8): a second
   bucket, always created, that the function publishes site shares into and serves at the sites
   domain ([security §6.5](algorithms/security-model.md#65-published-sites)).
@@ -205,7 +204,6 @@ for one on a store without a share function is refused before anything is applie
 | sites domain | none | §8; with a sites bucket only, which requires it |
 | archived domains | none | map: domain → `after_days`, storage class (§9) |
 | presigned-URL lifetime | `share_presign_ttl` | §7 |
-| share size ceiling | SHARE_MAX_BYTES | §7 |
 | share memory | SHARE_MEMORY | §7 |
 | verify timeout | VERIFY_TIMEOUT | §6 |
 | verify memory | VERIFY_MEMORY | §6 |
@@ -299,22 +297,11 @@ What the live-store tier ([10 §3.3](10-delivery.md#33-live-stores)) triggers.
 | VERIFY_TIMEOUT | 120 s | One shard walk or one delete request ([object-store-common §5.5](backends/object-store-common.md#55-deployment-requirements)) |
 | VERIFY_MEMORY | 512 MB | |
 | VERIFY_CONCURRENCY | 32 | |
-| SHARE_TIMEOUT | 900 s | One archive build |
+| SHARE_TIMEOUT | 900 s | One call; an archive build takes as many as it needs |
 | SHARE_MEMORY | 2048 MB | |
-| SHARE_MAX_BYTES | provider file | Largest folder archive; fits the scratch space, with headroom |
 | SITE_PAGE_MAX_BYTES | 4 MiB | Largest page the function answers whole on the sites domain; within every provider's response cap once encoded |
 | ABORT_INCOMPLETE | 1 day | |
 | STATE_VERSION_RETENTION | 90 days | |
-
-## 17. Open
-
-Not specified, and not required of a deployment:
-
-- **Scratch space bounds an archive only because it is built there first.** An archive uploaded as
-  it is produced needs a part-sized buffer, and is then bounded by one invocation's time alone.
-- **An archive could be sent to the visitor as it is produced**, where the provider's endpoint
-  streams responses without a cap, or built outside the visitor's request, which lifts the time
-  bound too.
 
 ## Conformance
 
@@ -322,8 +309,7 @@ Not specified, and not required of a deployment:
   provider only and no credentials for the other.
 - Planning refuses: a duplicate store name; a vanity domain without a share function; a sites
   bucket without a share function or a sites domain, or named with a `.`; a sites domain without a
-  sites bucket, or equal to the vanity domain; a share
-  ceiling above what the provider file allows; an archived domain named `shares` or holding `/`; a storage
+  sites bucket, or equal to the vanity domain; an archived domain named `shares` or holding `/`; a storage
   class that needs a restore; an operator rule expiring a prefix that covers `tsync/gc-jobs/`.
 - The package holds no test file after the test suite ran in the source directory.
 - On a store just applied: the client's probe confirms the verify function
