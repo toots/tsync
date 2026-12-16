@@ -104,10 +104,6 @@ resource "google_service_account" "client" {
       error_message = "Store ${var.name}: sites_domain must differ from custom_domain: the shared pages need an origin of their own."
     }
     precondition {
-      condition     = var.max_share_bytes <= (var.share_memory_mb - 512) * 1024 * 1024
-      error_message = "Store ${var.name}: max_share_bytes must leave 512 MB of share_memory_mb free, since a folder archive is built in memory. Raise the two together."
-    }
-    precondition {
       condition     = var.create_bucket || length(var.archive_domains) == 0
       error_message = "Store ${var.name}: archive_domains needs a bucket this store creates; an adopted bucket's lifecycle is yours."
     }
@@ -205,7 +201,7 @@ resource "google_cloudfunctions2_function" "share" {
       {
         BUCKET      = local.bucket_name
         PRESIGN_TTL = tostring(var.presign_ttl)
-        MAX_BYTES   = tostring(var.max_share_bytes)
+        TIMEOUT     = tostring(var.timeout_seconds)
         STORE       = "gcs"
       },
       local.sites_enabled == 1 ? { SITES_BUCKET = var.sites_bucket, SITES_DOMAIN = var.sites_domain } : {},

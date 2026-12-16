@@ -92,12 +92,18 @@ val share_preview : Domain_name.t -> string -> t option
     whole (02 §2.14). *)
 val share_site : Domain_name.t -> string -> t option
 
+(** [tsync/shares/cache/<d>/<token>.build], the record of a folder archive a
+    share function is building; its build objects are
+    [<token>.build.<build id>.<name>] beside it (02 §2.14). *)
+val share_build : Domain_name.t -> string -> t option
+
 (** [tsync/shares/cache/<d>/<token>/], where a folder share's files are cached
     as they are fetched. *)
 val share_files : Domain_name.t -> string -> prefix option
 
-(** Every artifact keyed by [token]: its download, preview image and site
-    record, which go with the share; its files are under {!share_files}. *)
+(** Every artifact keyed by [token]: its download, preview image, site record
+    and build record, which go with the share; its files are under
+    {!share_files}, and its build objects are named by build id. *)
 val share_artifacts : Domain_name.t -> string -> t list
 
 (** The domain whose share cache holds a key or name; [cache/compose-tmp/] is
@@ -109,7 +115,8 @@ val share_cache_domain : string -> Domain_name.t option
 val cache_artifact :
   Domain_name.t ->
   string ->
-  ([ `Download | `Preview | `Site | `File ] * string) option
+  ([ `Download | `Preview | `Site | `Build | `Build_object | `File ] * string)
+  option
 
 val shard_prefix : Domain_name.t -> string -> prefix
 val chunk : Domain_name.t -> Chunk_key.t -> t

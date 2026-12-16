@@ -45,7 +45,6 @@ variable "stores" {
       storage_class = optional(string) # default: GLACIER_IR
     })), {})
     presign_ttl            = optional(number)
-    max_share_bytes        = optional(number)
     share_memory_mb        = optional(number)
     verify_timeout_seconds = optional(number)
     verify_memory_mb       = optional(number)
@@ -55,7 +54,6 @@ variable "stores" {
     iam_user_name        = optional(string) # default: tsync-client-<name>
     manage_lifecycle     = optional(bool)
     manage_notifications = optional(bool)
-    share_scratch_mb     = optional(number)
     extra_lifecycle_rules = optional(list(object({
       id              = string
       prefix          = optional(string, "")
@@ -88,7 +86,6 @@ variable "gcs_stores" {
       storage_class = optional(string) # default: ARCHIVE
     })), {})
     presign_ttl            = optional(number)
-    max_share_bytes        = optional(number)
     share_memory_mb        = optional(number)
     verify_timeout_seconds = optional(number)
     verify_memory_mb       = optional(number)

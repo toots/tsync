@@ -29,10 +29,10 @@ confines that prefix to the domain's route as it does the domain's own tree
 ``cache/<domain>/<token>/``, so that it goes with its share: revoking or
 expiring the share deletes the token's artifacts.
 
-Size guard: a folder zip is built in /tmp, which is memory, so its running total
-is capped at MAX_BYTES (default 10 GiB) -> 413. A single file is assembled by
-the store itself, with no /tmp and no byte cap: only its part count is bounded,
-at 10,000 (S3 multipart-copy's limit).
+No size ceiling: a single file is assembled by the store itself, only its part
+count bounded at 10,000 (S3 multipart-copy's limit), and a folder's zip is
+built in the bucket over as many calls as it takes (archive.py), so
+``/{token}/prepare`` and ``/{token}/progress`` drive and report that build.
 """
 
 import base64
@@ -44,8 +44,8 @@ import re
 import time
 import traceback
 import urllib.parse
-import zipfile
 
+import archive
 import manifest
 from share_common import ShareError, cache_prefix, content_disposition
 
@@ -55,7 +55,8 @@ CACHE_PREFIX = cache_prefix(SHARES_PREFIX)
 # Domains sit beside the shares: <root>/<domain>/{manifests,chunks}/.
 _root, _sep, _ = SHARES_PREFIX.rstrip("/").rpartition("/")
 ROOT_PREFIX = _root + "/" if _sep else ""
-MAX_BYTES = int(os.environ.get("MAX_BYTES", str(10 * 1024**3)))
+# The call's time limit where the provider does not tell a call what is left.
+TIMEOUT = int(os.environ.get("TIMEOUT", "900"))
 MAX_PARTS = 10000
 # http-proxy §A9.9: published site shares, served on a host of their own.
 SITES_BUCKET = os.environ.get("SITES_BUCKET") or None
@@ -70,10 +71,6 @@ else:
     from store_aws import Store
 
 store = Store()
-
-
-def too_large():
-    return ShareError(413, "too large to assemble (limit %d bytes)" % MAX_BYTES)
 
 
 def too_many_parts():
@@ -257,74 +254,63 @@ def assemble(m, chunk_prefix, cache_key):
     store.assemble([chunk_key(chunk_prefix, k) for k in m.keys()], cache_key)
 
 
-def mtime_tuple(mtime_ns):
-    try:
-        t = time.localtime(mtime_ns / 1e9)
-        if t.tm_year < 1980:
-            return (1980, 1, 1, 0, 0, 0)
-        return t[:6]
-    except Exception:
-        return (1980, 1, 1, 0, 0, 0)
-
-
-def write_zip(entries, chunk_prefix, cache_key):
-    """Stream (name, file_manifest_key | None) pairs into a zip at cache_key.
-    A None key is a directory marker. Missing/dirty files are skipped."""
-    tmp = "/tmp/" + os.path.basename(cache_key)
-    total = 0
-    try:
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
-            for name, key in entries:
-                if key is None:
-                    marker = name if name.endswith("/") else name + "/"
-                    zf.writestr(zipfile.ZipInfo(marker), b"")
-                    continue
-                try:
-                    m = manifest.Manifest(get_bytes(key))
-                except FileNotFoundError:
-                    continue  # deleted between listing and build
-                except manifest.Malformed:
-                    continue
-                total += m.size
-                if total > MAX_BYTES:
-                    raise too_large()
-                zi = zipfile.ZipInfo(name, date_time=mtime_tuple(m.mtime))
-                if m.symlink is not None:
-                    zi.external_attr = 0xA1FF << 16  # S_IFLNK | 0777
-                    zf.writestr(zi, m.symlink.encode())
-                    continue
-                zi.compress_type = zipfile.ZIP_STORED
-                with zf.open(zi, "w") as w:
-                    for k in m.keys():
-                        for buf in store.read_chunk(chunk_key(chunk_prefix, k)):
-                            w.write(buf)
-        store.upload_file(tmp, cache_key)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-
-
-def iter_dir_entries(dir_prefix, root):
-    """Recursively enumerate a shared directory by walking the inode tree,
-    yielding (zip_name, file_manifest_key). Names are rooted under [root] so
-    unzip creates a single top folder."""
-
-    def walk(ns, prefix):
-        for name, key, is_dir, _ in child_objects(ns):
-            zip_name = prefix + "/" + name
-            if is_dir:
-                yield from walk(key, zip_name)
-            else:
-                yield zip_name, key
-
-    yield from walk(dir_prefix, root)
-
-
-def build_dir_zip(share, cache_key):
+def archive_members(share, tick):
+    """The folder's archive members as http-proxy §A9.7 walks them: the root
+    folder, then depth first, children sorted bytewise by name; symlinks and
+    the reserved root name left out."""
     root = share.get("filename", "share")
     if root.endswith(".zip"):
         root = root[:-4]
-    write_zip(iter_dir_entries(shared_folder(share), root), chunk_prefix(share), cache_key)
+    root_share = share["folderId"] == ".tsync-root"
+    out = [{"name": root}]
+
+    def walk(ex, ns, prefix):
+        tick()
+        base = ns_base(ns)
+        keys = [k for k in store.list_keys(ns) if k != ns]
+        entries = [e for e in ex.map(lambda k: child_entry(base, k), keys) if e]
+        for name, key, is_dir, _, m in sorted(entries, key=lambda e: e[0].encode()):
+            if root_share and prefix == root and name == RESERVED_ROOT_NAME:
+                continue
+            path = prefix + "/" + name
+            if is_dir:
+                out.append({"name": path})
+                walk(ex, key, path)
+            elif m.symlink is None:
+                out.append({"name": path, "size": m.size, "mtime": m.mtime,
+                            "chunk": m.chunk_size, "keys": m.keys()})
+            if len(out) > archive.MAX_MEMBERS:
+                raise archive.Failed(archive.TOO_MANY)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+        walk(ex, shared_folder(share), root)
+    return out
+
+
+def folder_build(token, share, time_left):
+    return archive.Build(
+        store, domain_cache(share["domain"]), token,
+        lambda tick: archive_members(share, tick),
+        lambda k: chunk_key(chunk_prefix(share), k),
+        lambda: share_state(token) != "gone",
+        time_left,
+    )
+
+
+def archive_route(token, share, sub, time_left):
+    """object-store-common §6.1: `download`, `prepare` and `progress` of a
+    folder share."""
+    build = folder_build(token, share, time_left)
+    if sub == "progress":
+        return json_response(build.progress())
+    state = build.take()
+    if sub == "prepare":
+        return json_response(state)
+    if state["state"] == "ready":
+        return download_artifact(token, share)
+    resp = err(503, "archive not ready")
+    resp["headers"]["Retry-After"] = str(archive.RETRY_AFTER)
+    return resp
 
 
 # ── Content types ───────────────────────────────────────────────────────────
@@ -482,19 +468,13 @@ def manifest_domain(token):
 
 
 def artifact(token, share, m=None):
-    # The whole artifact (a file's bytes, or a directory zipped) is cached in
-    # the domain's cache and served presigned. For a dir this freezes the zip at
-    # first-download time; fine given the short share TTL.
+    # A share's whole download, cached in the domain's cache and served
+    # presigned; a folder's is built beforehand by [archive_route].
     cache_key = domain_cache(share["domain"]) + token + ".data"
     if not object_exists(cache_key):
-        if share["type"] == "file":
-            assemble(
-                m or file_manifest(share["key"]), chunk_prefix(share), cache_key
-            )
-        elif share["type"] == "dir":
-            build_dir_zip(share, cache_key)
-        else:
-            raise ShareError(400, "unknown share type")
+        if share["type"] != "file":
+            raise ShareError(503, "archive not ready")
+        assemble(m or file_manifest(share["key"]), chunk_prefix(share), cache_key)
     return cache_key
 
 
@@ -951,6 +931,15 @@ def preview_response(token, share):
     return image_response(CARD_PNG, "image/png")
 
 
+def call_clock(context):
+    """The seconds left in this call: the invocation context says on Lambda,
+    TIMEOUT counted from now elsewhere."""
+    if context is not None and hasattr(context, "get_remaining_time_in_millis"):
+        return lambda: context.get_remaining_time_in_millis() / 1000
+    started = time.monotonic()
+    return lambda: TIMEOUT - (time.monotonic() - started)
+
+
 def handler(event, context):
     # The scheduler's input: a request through the function URL is never one.
     if event.get("sweep") is True:
@@ -988,6 +977,8 @@ def handler(event, context):
                 resp["headers"]["Vary"] = "Accept, User-Agent"
                 return resp
             return download_artifact(token, share)
+        if is_dir and sub in ("download", "prepare", "progress"):
+            return archive_route(token, share, sub, call_clock(context))
         if sub == "download":
             return download_artifact(token, share)
         if not is_dir and sub == "f":

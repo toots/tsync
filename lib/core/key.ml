@@ -68,12 +68,13 @@ let token_key d token suffix =
 let share_download d token = token_key d token ".data"
 let share_preview d token = token_key d token ".jpg"
 let share_site d token = token_key d token ".site"
+let share_build d token = token_key d token ".build"
 let share_files d token = token_key d token "/"
 
 let share_artifacts d token =
   List.filter_map
     (fun key -> key d token)
-    [share_download; share_preview; share_site]
+    [share_download; share_preview; share_site; share_build]
 
 let share_cache_domain k =
   if under share_cache k then (
@@ -95,15 +96,22 @@ let cache_artifact d k =
       | Some stop ->
           Option.map (fun t -> (`File, t)) (token_of (String.sub rel 0 stop))
       | None ->
-          List.find_map
-            (fun (suffix, kind) ->
-              if String.ends_with ~suffix rel then (
-                let stem = String.length rel - String.length suffix in
-                Option.map
-                  (fun t -> (kind, t))
-                  (token_of (String.sub rel 0 stem)))
-              else None)
-            [(".data", `Download); (".jpg", `Preview); (".site", `Site)])
+          (* A token is hex, so its artifact's kind is all after the first dot. *)
+          Option.bind (String.index_opt rel '.') (fun dot ->
+              let kind =
+                match String.sub rel dot (String.length rel - dot) with
+                  | ".data" -> Some `Download
+                  | ".jpg" -> Some `Preview
+                  | ".site" -> Some `Site
+                  | ".build" -> Some `Build
+                  | ext when String.starts_with ~prefix:".build." ext ->
+                      Some `Build_object
+                  | _ -> None
+              in
+              Option.bind kind (fun kind ->
+                  Option.map
+                    (fun t -> (kind, t))
+                    (token_of (String.sub rel 0 dot)))))
   else None
 
 let shard_prefix d sss = chunks d ^ sss ^ "/"

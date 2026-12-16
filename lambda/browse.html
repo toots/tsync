@@ -60,6 +60,10 @@
       button.btn:hover {
         background: #8883;
       }
+      #prep {
+        font-size: 14px;
+        opacity: 0.75;
+      }
       main {
         flex: 1;
         width: 100%;
@@ -222,6 +226,8 @@
       <h1 id="title">share</h1>
       <span class="spacer"></span>
       <button class="btn" id="playall" hidden>▶ Play all</button>
+      <span id="prep" hidden></span>
+      <button class="btn" id="prepretry" hidden>Try again</button>
       <a class="btn" id="dlall">Download all (zip)</a>
     </header>
     <main>
@@ -565,8 +571,64 @@
         show(view, { name: DATA.title }, kind(DATA.title), false);
       }
 
+      // A share function builds a folder's zip in its bucket before it can be
+      // downloaded (object-store-common §6.1); a listener answers ready at once.
+      const prep = document.getElementById("prep");
+      const retry = document.getElementById("prepretry");
+      let polling = null;
+      let preparing = null;
+      async function archive(sub) {
+        const r = await fetch(B + "/" + sub);
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+      }
+      function stopPreparing() {
+        clearInterval(polling);
+        polling = null;
+      }
+      function prepare() {
+        if (preparing) return;
+        preparing = archive("prepare")
+          .then(onProgress, () => {})
+          .finally(() => (preparing = null));
+      }
+      function onProgress(p) {
+        if (!polling) return;
+        if (p.state === "ready") {
+          stopPreparing();
+          prep.hidden = true;
+          location.href = B + "/download";
+        } else if (p.state === "failed") {
+          stopPreparing();
+          prep.textContent = p.error;
+          prep.hidden = retry.hidden = false;
+        } else {
+          prep.textContent =
+            p.total === undefined
+              ? "Preparing the zip: listing files…"
+              : "Preparing the zip: " + humanSize(p.done) + " of " + humanSize(p.total);
+          if (p.state === "idle") prepare();
+        }
+      }
+      function downloadAll() {
+        if (polling) return;
+        retry.hidden = true;
+        prep.textContent = "Preparing the zip…";
+        polling = setInterval(
+          () => archive("progress").then(onProgress, () => {}),
+          2000,
+        );
+        setTimeout(() => polling && (prep.hidden = false), 1000);
+        prepare();
+      }
+      retry.onclick = downloadAll;
+
       if (DATA.file) showFile();
       else {
+        document.getElementById("dlall").onclick = (e) => {
+          e.preventDefault();
+          downloadAll();
+        };
         window.addEventListener("hashchange", sync);
         sync();
       }

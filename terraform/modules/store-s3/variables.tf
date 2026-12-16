@@ -147,20 +147,6 @@ variable "share_memory_mb" {
   description = "Memory for the share function."
 }
 
-variable "share_scratch_mb" {
-  type        = number
-  default     = 10240
-  nullable    = false
-  description = "Ephemeral storage for the share function, where a folder archive is built."
-}
-
-variable "max_share_bytes" {
-  type        = number
-  default     = 8589934592 # 8 GiB
-  nullable    = false
-  description = "Refuse a folder whose zip would be larger than this (bytes) with 413; a single file has no ceiling. At most share_scratch_mb less 1 GiB."
-}
-
 variable "lambda_zip" {
   type        = string
   description = "Path to the packaged Lambda handler zip (built once at the root)."

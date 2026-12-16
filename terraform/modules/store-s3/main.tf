@@ -128,10 +128,6 @@ resource "aws_iam_user" "client" {
       error_message = "Store ${var.name}: sites_domain must differ from custom_domain: the shared pages need an origin of their own."
     }
     precondition {
-      condition     = var.max_share_bytes <= (var.share_scratch_mb - 1024) * 1024 * 1024
-      error_message = "Store ${var.name}: max_share_bytes must leave 1 GiB of share_scratch_mb free, since a folder archive is built there."
-    }
-    precondition {
       condition = alltrue([
         for rule in local.rules_under_tsync : rule.expiration_days == null && alltrue([
           for transition in rule.transitions : contains(local.online_classes, transition.storage_class)
@@ -257,16 +253,11 @@ resource "aws_lambda_function" "share" {
   # the file is inert here. Pinning would force an architecture migration on
   # every existing deployment to buy nothing.
 
-  ephemeral_storage {
-    size = var.share_scratch_mb
-  }
-
   environment {
     variables = merge(
       {
         BUCKET      = local.bucket_id
         PRESIGN_TTL = tostring(var.presign_ttl)
-        MAX_BYTES   = tostring(var.max_share_bytes)
       },
       local.sites_enabled == 1 ? { SITES_BUCKET = var.sites_bucket, SITES_DOMAIN = var.sites_domain } : {},
     )

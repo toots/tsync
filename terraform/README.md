@@ -190,14 +190,13 @@ clouds, under the same names:
 | `sites_bucket`, `sites_domain` | none | a public bucket and a host name for [site shares](#site-shares); both or neither |
 | `archive_domains` | `{}` | per-domain cold storage |
 | `presign_ttl` | `300` | lifetime (s) of a signed download URL |
-| `max_share_bytes` | 8 GiB on S3, 1 GiB on GCS | largest folder a link serves as a zip |
 | `share_memory_mb` | `2048` | memory for the share endpoint |
 | `verify_timeout_seconds` | `120` | stall guard on an integrity check |
 | `verify_memory_mb` | `512` | memory for one integrity check |
 | `verify_max_concurrency` | `32` | integrity checks running at once |
 
 S3 only: `region`, `iam_user_name`, `manage_lifecycle`, `extra_lifecycle_rules`,
-`manage_notifications`, `share_scratch_mb`.
+`manage_notifications`.
 
 GCS only: `location`, `function_region`.
 
@@ -255,16 +254,13 @@ enforced on every request. Nothing in the bucket expires them on a shared clock,
 The link is guarded only by the unguessable token in it. To stop one early:
 `tsync share --revoke <link>`. Links that have expired are removed by `tsync expire`.
 
-A folder's zip is refused with a 413 above `max_share_bytes`, and the build has to
-finish within 15 minutes. A single file has no size ceiling: the bucket assembles it
-itself, using neither the function's disk nor its memory. Only a file of more than
-10,000 chunks is refused.
-
-A folder is zipped inside the function before it is uploaded, which is what the
-default follows: 8 GiB on S3, where the function has a 10 GB disk, and 1 GiB on GCS,
-where it only has its memory. The ceiling has to leave room there — 1 GiB of
-`share_scratch_mb` on S3, 512 MB of `share_memory_mb` on GCS — and a store asking for
-more is refused at plan time. On GCS, raise the two together.
+Nothing a link serves has a size ceiling. A single file is assembled by the bucket
+itself; only a file of more than 10,000 chunks is refused. A folder's zip is built
+in the bucket before it is downloaded: the page shows how far it has got, and the
+download starts once it is ready. A large folder takes several runs of the share
+function, each resuming where the last stopped. A run goes on when the visitor
+closes the page, and the next visit picks up from there. `curl <link>/download` answers 503 with `Retry-After` until the
+zip is ready, so `curl --retry` waits for it.
 
 ### A vanity domain for share links
 

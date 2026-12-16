@@ -142,6 +142,17 @@ let () =
       share_file "aa02" 1.;
       share_file "aa03" 30.;
       share_file "aa07" 1.;
+      share "aa06"
+        (Printf.sprintf {|{"v":1,"expires":%.0f,"domain":"d","type":"dir"}|}
+           (now +. day));
+      let build token ~record ~part =
+        let record_key = Option.get (Key.share_build d token) in
+        put ~age:record record_key "{}";
+        put ~age:part (Key.v (Key.to_string record_key ^ ".b1d.0")) "part"
+      in
+      build "aa01" ~record:1. ~part:1.;
+      build "aa02" ~record:1. ~part:30.;
+      build "aa06" ~record:30. ~part:30.;
       let share_read = ref false in
       let watched =
         {

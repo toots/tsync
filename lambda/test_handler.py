@@ -33,11 +33,8 @@ CHUNK_PREFIX = "p/d/chunks/"
 DOMAIN_PREFIX = "p/d/manifests/"  # a folder's namespace is DOMAIN_PREFIX + <id> + "/"
 
 
-def load_handler(max_bytes=10 * 1024**3):
-    os.environ.update(
-        BUCKET=BUCKET, SHARES_PREFIX=PREFIX, PRESIGN_TTL="600",
-        MAX_BYTES=str(max_bytes),
-    )
+def load_handler():
+    os.environ.update(BUCKET=BUCKET, SHARES_PREFIX=PREFIX, PRESIGN_TTL="600")
     import handler
 
     return importlib.reload(handler)
@@ -376,18 +373,6 @@ def test_media_file_share_without_its_file(s3):
     assert h.handler(event(tok), None)["statusCode"] == 404
 
 
-def test_max_bytes_does_not_bound_a_file(s3):
-    h = load_handler(max_bytes=100)
-    key = put_file(s3, "r", "big.bin", [("llll-7777", b"x" * 500)])
-    tok = file_share(s3, "a6", key, "big.bin")
-    body, _ = follow(s3, h.handler(event(tok, "download"), None))
-    assert body == b"x" * 500
-    put_file(s3, "d3", "big.bin", [("llll-7778", b"y" * 500)])
-    tok = dir_share(s3, "a5", "d3")
-    body, _ = follow(s3, h.handler(event(tok, "f", {"path": "big.bin"}), None))
-    assert body == b"y" * 500
-
-
 def test_max_parts_bounds_a_file(s3):
     h = load_handler()
     h.MAX_PARTS = 1
@@ -582,12 +567,11 @@ def test_dir_download_zip(s3):
     body, _ = follow(s3, h.handler(event(tok, "download"), None))
     zf = zipfile.ZipFile(io.BytesIO(body))
     names = set(zf.namelist())
-    # Entries are rooted under the folder name for a clean unzip; empty dirs and
-    # dirty files are not written.
-    assert names == {"d/a.txt", "d/sub/inner.txt", "d/link"}
+    # http-proxy §A9.7's members: rooted under the folder name, folders as
+    # entries; a symlink and a file mid-upload are left out.
+    assert zf.namelist() == ["d/", "d/a.txt", "d/empty/", "d/sub/", "d/sub/inner.txt"]
     assert zf.read("d/a.txt") == b"aaa"
-    assert zf.read("d/link") == b"a.txt"
-    assert (zf.getinfo("d/link").external_attr >> 16) == 0xA1FF
+    assert zf.testzip() is None
 
 
 def test_dir_download_cached(s3):
@@ -620,14 +604,6 @@ def test_cached_artifacts_live_under_the_cache_prefix(s3):
         if not k["Key"].startswith(PREFIX + "cache/")
     ]
     assert under_shares == [PREFIX + tok]
-
-
-def test_max_bytes_zip(s3):
-    h = load_handler(max_bytes=100)
-    put_file(s3, "d2", "a", [("mmmm-8888", b"y" * 80)], size=80)
-    put_file(s3, "d2", "b", [("nnnn-9999", b"z" * 80)], size=80)
-    tok = dir_share(s3, "a7", "d2", "d2.zip")
-    assert h.handler(event(tok, "download"), None)["statusCode"] == 413
 
 
 def test_reserved_char_name(s3):

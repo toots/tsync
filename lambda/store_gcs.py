@@ -105,9 +105,6 @@ class Store:
         # Chunks are bounded (~8 MiB), so a single download is fine.
         yield self.bucket.blob(key).download_as_bytes()
 
-    def upload_file(self, local, key):
-        self.bucket.blob(key).upload_from_filename(local)
-
     def signed_url(self, key, filename, content_type=None, inline=False):
         # V4 signing. On Cloud Functions the runtime credentials are a bare token
         # with no private key, so signing must go through the IAM SignBlob API.

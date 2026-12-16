@@ -53,11 +53,25 @@ module Make (C : Context.S) = struct
           in
           let listed = Hashtbl.create (List.length listing) in
           List.iter
-            (fun (e : Store.entry) -> Hashtbl.replace listed e.key ())
+            (fun (e : Store.entry) -> Hashtbl.replace listed e.key e)
             listing;
           let bad = ref [] in
           let aged (e : Store.entry) = e.last_modified < cutoff in
-          let rebuilt = function `Download | `File -> true | _ -> false in
+          (* A build record is rewritten at each checkpoint: while it is young,
+             its build is still being resumed. *)
+          let build_left token =
+            match
+              Option.bind (Key.share_build d token) (Hashtbl.find_opt listed)
+            with
+              | Some record -> aged record
+              | None -> true
+          in
+          let by_age (e : Store.entry) kind token =
+            match kind with
+              | `Download | `File | `Build -> aged e
+              | `Build_object -> aged e && build_left token
+              | `Preview | `Site -> false
+          in
           let cached e = Key.cache_artifact d (Key.to_string e.Store.key) in
           (* A listener lists no manifest: a share not listed is asked. *)
           let alive = Hashtbl.create 16 in
@@ -80,11 +94,11 @@ module Make (C : Context.S) = struct
                   Hashtbl.replace alive token held;
                   held
           in
-          (* §4.3: an artifact goes with its share, a download or a file also
-             by age, anything else of the cache by age alone. *)
+          (* §4.3: an artifact goes with its share, a download, a file or a
+             build also by age, anything else of the cache by age alone. *)
           let in_cache e =
             match cached e with
-              | Some (kind, _) when rebuilt kind && aged e -> [e.key]
+              | Some (kind, token) when by_age e kind token -> [e.key]
               | Some (_, token) -> if share_alive token then [] else [e.key]
               | None -> if aged e then [e.key] else []
           in
@@ -95,7 +109,7 @@ module Make (C : Context.S) = struct
               (fun (a : Store.entry) ->
                 match cached a with
                   | Some (kind, t)
-                    when String.equal t token && not (rebuilt kind && aged a) ->
+                    when String.equal t token && not (by_age a kind t) ->
                       Some a.key
                   | _ -> None)
               listing

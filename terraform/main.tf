@@ -64,9 +64,7 @@ module "store" {
   archive_domains       = each.value.archive_domains
   extra_lifecycle_rules = each.value.extra_lifecycle_rules
   presign_ttl           = each.value.presign_ttl
-  max_share_bytes       = each.value.max_share_bytes
   share_memory_mb       = each.value.share_memory_mb
-  share_scratch_mb      = each.value.share_scratch_mb
 
   manage_notifications   = each.value.manage_notifications
   verify_timeout_seconds = each.value.verify_timeout_seconds
@@ -138,7 +136,6 @@ module "store_gcs" {
   sites_domain    = each.value.sites_domain
   archive_domains = each.value.archive_domains
   presign_ttl     = each.value.presign_ttl
-  max_share_bytes = each.value.max_share_bytes
   share_memory_mb = each.value.share_memory_mb
 
   project                = var.gcp_project
