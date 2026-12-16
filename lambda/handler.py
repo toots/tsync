@@ -331,7 +331,7 @@ def folder_build(token, share, time_left):
         store, domain_cache(share["domain"]), token,
         lambda tick: archive_members(share, tick),
         lambda k: chunk_key(chunk_prefix(share), k),
-        lambda: share_state(token) != "gone" and folder_filed(share),
+        lambda: share_state(token) != "gone",
         time_left,
     )
 
@@ -756,9 +756,12 @@ def site_prefix(token):
 
 
 def share_state(token):
-    """'live', 'gone' (absent or expired) or 'unknown' (no answer)."""
+    """'live', 'gone' (absent, expired, or a folder share whose folder is
+    removed) or 'unknown' (no answer)."""
     try:
-        load_share(token)
+        share = load_share(token)
+        if share.get("type") == "dir" and not folder_filed(share):
+            return "gone"
         return "live"
     except ShareError as e:
         return "gone" if e.code in (404, 410) else "unknown"
@@ -893,6 +896,9 @@ def serve_site(token, raw):
     share = load_or_remove(token)
     if share.get("site") is not True:
         raise ShareError(404, "not found")
+    if not folder_filed(share):
+        remove_site(token, share["domain"])
+        raise ShareError(404, "not found")
     ensure_published(share, token)
     parts = url_parts(raw)
     if any(p in (".", "..") for p in parts):
@@ -929,8 +935,8 @@ def serve_site(token, raw):
 
 
 def sweep_sites():
-    """Removes every published site whose share is gone; a share that cannot be
-    read keeps its site."""
+    """Removes every published site whose share or folder is gone; a share
+    that cannot be read keeps its site."""
     removed = 0
     for token in list(store.site_tokens()):
         if share_state(token) == "gone":

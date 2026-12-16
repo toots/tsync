@@ -96,3 +96,28 @@ def test_a_build_whose_folder_is_removed_stops_and_leaves_nothing(s3, monkeypatc
     h.handler(event(token, "prepare"), Clock())
     left = s3.list_objects_v2(Bucket=BUCKET, Prefix=PREFIX + "cache/").get("Contents", [])
     assert left == []
+
+
+def test_an_unreadable_anchor_while_a_build_stops_answers_its_progress(s3, monkeypatch):
+    h = load_handler()
+    monkeypatch.setattr(h.archive, "CHECKPOINT", 0)
+    put_file(s3, "f", "a.txt", [("a001-0001", b"a")])
+    token = dir_share(s3, "aa01", "f", "f.zip")
+    record = PREFIX + "cache/d/" + token + ".build"
+    anchor = h.anchor
+
+    class Clock:
+        def get_remaining_time_in_millis(self):
+            s3.put_object(Bucket=BUCKET, Key=record, Body=json.dumps(
+                {"v": 1, "id": "2" * 32, "phase": "listing", "at": 9_999_999_999}).encode())
+
+            def unreachable(ns):
+                raise ConnectionError()
+
+            monkeypatch.setattr(h, "anchor", unreachable)
+            return 900_000
+
+    resp = h.handler(event(token, "prepare"), Clock())
+    monkeypatch.setattr(h, "anchor", anchor)
+    assert resp["statusCode"] == 200
+    assert json.loads(resp["body"])["state"] == "building"
