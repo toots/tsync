@@ -444,8 +444,10 @@ any non-empty lowercase hex token of at most 64 characters (caller-supplied toke
   whole ([http-proxy §A9.9](frontends/http-proxy.md#a99-site-shares)); its body is empty. Anything else
   in a domain's cache, such as assembly scratch, is rebuildable and deleted by age. Readers SHOULD
   accept a `tsync/shares/<name>.data` object directly under the share tree, and any object directly
-  under `tsync/shares/cache/` (meaning a share artifact of the layout before caches had a domain,
-  never a share manifest; clear-cache and expiry delete it); writers MUST NOT produce them.
+  under `tsync/shares/cache/` or under `tsync/shares/cache/compose-tmp/` (meaning a share artifact,
+  or assembly scratch, of the layout before caches had a domain, never a share manifest; clear-cache
+  and expiry delete it, so a domain named `compose-tmp` has no share cache of its own); writers MUST
+  NOT produce them.
 
 ---
 

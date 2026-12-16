@@ -123,6 +123,8 @@ let () =
            (Printf.sprintf {|{"v":1,"expires":%.0f,"domain":"d","type":"file"}|}
               (now -. day)));
       put ~age:30. (Key.v "tsync/shares/cache/0123-4567.data") "old";
+      put ~age:30. (Key.v "tsync/shares/cache/compose-tmp/0a1b") "temp";
+      put (Key.v "tsync/shares/cache/compose-tmp/2c3d") "temp";
       put ~age:30. (Option.get (Key.share_preview d "aa01")) "jpeg";
       put ~age:30. (Option.get (Key.share_preview d "aa02")) "jpeg";
       put (Option.get (Key.share_preview d "aa09")) "jpeg";

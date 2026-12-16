@@ -80,9 +80,9 @@ let share_cache_domain k =
     let start = String.length share_cache in
     match String.index_from_opt k start '/' with
       | Some stop -> (
-          match Domain_name.of_string (String.sub k start (stop - start)) with
-            | Ok d -> Some d
-            | Error _ -> None)
+          match String.sub k start (stop - start) with
+            | "compose-tmp" -> None
+            | segment -> Result.to_option (Domain_name.of_string segment))
       | None -> None)
   else None
 

@@ -235,6 +235,9 @@ let () =
         (Key.v "tsync/shares/cache/0123-4567.data")
         (Bigstring.of_string "12345");
       copy.put (Key.v "tsync/shares/stray.data") (Bigstring.of_string "123");
+      copy.put
+        (Key.v "tsync/shares/cache/compose-tmp/0123456789abcdef")
+        (Bigstring.of_string "1234");
       let n, bytes = S.clear_cache () in
       p "deleted %d objects (%d bytes); links kept: %b\n" n bytes
         (copy.get_opt (Option.get (Key.share tok)) <> None));

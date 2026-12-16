@@ -52,7 +52,7 @@ revoke a folder share: true, cached files gone: true
 another domain's share: false, still there: true
 
 == the share cache
-deleted 2 objects (8 bytes); links kept: true
+deleted 3 objects (12 bytes); links kept: true
 
 == no member serves links
 refused: Sharing is not available for d.

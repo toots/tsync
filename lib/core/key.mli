@@ -100,7 +100,8 @@ val share_files : Domain_name.t -> string -> prefix option
     record, which go with the share; its files are under {!share_files}. *)
 val share_artifacts : Domain_name.t -> string -> t list
 
-(** The domain whose share cache holds a key or name. *)
+(** The domain whose share cache holds a key or name; [cache/compose-tmp/] is
+    scratch of the layout before caches had a domain, and names none. *)
 val share_cache_domain : string -> Domain_name.t option
 
 (** What a key or name of [d]'s share cache is, with the token it belongs to;
