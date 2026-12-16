@@ -85,9 +85,40 @@ def chunk_prefix(share):
     return domain_root(share) + "chunks/"
 
 
+ROOT_FOLDER_ID = ".tsync-root"
+ANCHOR = ".tsync-parent"
+
+
 def shared_folder(share):
     """The shared folder's namespace prefix."""
     return domain_root(share) + "manifests/" + share["folderId"] + "/"
+
+
+def anchor(folder_ns):
+    """(parent id, name) where the folder of namespace [folder_ns] is filed
+    (spec 02 §2.8), None when it is unanchored."""
+    try:
+        a = get_json(folder_ns + ANCHOR)
+    except (FileNotFoundError, ValueError):
+        return None
+    if isinstance(a, dict) and isinstance(a.get("parent"), str) and isinstance(a.get("name"), str):
+        return (a["parent"], a["name"])
+    return None
+
+
+def folder_filed(share):
+    """Whether a folder share's folder still exists: the root always does,
+    another folder while it has an anchor."""
+    return share["folderId"] == ROOT_FOLDER_ID or anchor(shared_folder(share)) is not None
+
+
+def live_folder(share, token):
+    """Removes the published site of a folder share whose folder is removed,
+    as [load_or_remove] does for a share found gone."""
+    if not folder_filed(share):
+        if share.get("site") is True and sites_enabled():
+            remove_site(token, share["domain"])
+        raise ShareError(404, "not found")
 
 
 # ── S3 helpers ──────────────────────────────────────────────────────────────
@@ -132,7 +163,12 @@ def ns_base(dir_prefix):
 
 def child_entry(base, key):
     """[child_object], with the parsed manifest of a file (None for a folder)
-    last."""
+    last. A folder marker counts only while it is filed, and the reserved root
+    name is omitted (data-model/backend §6.2, spec 01 §2.3): every walk and
+    lookup goes through here."""
+    parent = key[len(base):].split("/", 1)[0]
+    if key.endswith("/" + ANCHOR):
+        return None
     try:
         body = get_bytes(key)
     except FileNotFoundError:
@@ -145,14 +181,21 @@ def child_entry(base, key):
             m = manifest.Manifest(body)
         except manifest.Malformed:
             return None
+        if parent == ROOT_FOLDER_ID and m.name == RESERVED_ROOT_NAME:
+            return None
         return (m.name, key, False, m.size, m)
     try:
         m = json.loads(body)
     except ValueError:
         return None
-    if m.get("dir"):
-        return (m.get("name", ""), base + m["id"] + "/", True, None, None)
-    return None
+    if not (isinstance(m, dict) and m.get("dir") and isinstance(m.get("id"), str) and m["id"]):
+        return None
+    name, ns = m.get("name", ""), base + m["id"] + "/"
+    if parent == ROOT_FOLDER_ID and name == RESERVED_ROOT_NAME:
+        return None
+    if anchor(ns) != (parent, name):
+        return None
+    return (name, ns, True, None, None)
 
 
 def child_object(base, key):
@@ -172,9 +215,9 @@ def child_objects(ns_prefix, read=child_object):
 
 # A child key is its name's hash, so the name behind a listed key never changes:
 # its body read is kept, and every walk still lists live, so a name added or
-# removed is seen at once. Only the size, and a same-named folder recreated
-# under a new id, can be CHILD_TTL old, which resolving does not read or
-# tolerates; a player walking N segments then reads each body once.
+# removed is seen at once. Only the size, a same-named folder recreated under a
+# new id, and a folder moved away can be CHILD_TTL old, which resolving does not
+# read or tolerates; a player walking N segments then reads each body once.
 CHILD_TTL = 30
 _child_cache = {}
 
@@ -261,7 +304,6 @@ def archive_members(share, tick):
     root = share.get("filename", "share")
     if root.endswith(".zip"):
         root = root[:-4]
-    root_share = share["folderId"] == ".tsync-root"
     out = [{"name": root}]
 
     def walk(ex, ns, prefix):
@@ -273,8 +315,6 @@ def archive_members(share, tick):
             if e:
                 entries.append(e)
         for name, key, is_dir, _, m in sorted(entries, key=lambda e: e[0].encode()):
-            if root_share and prefix == root and name == RESERVED_ROOT_NAME:
-                continue
             path = prefix + "/" + name
             if is_dir:
                 out.append({"name": path})
@@ -720,9 +760,12 @@ def site_prefix(token):
 
 
 def share_state(token):
-    """'live', 'gone' (absent or expired) or 'unknown' (no answer)."""
+    """'live', 'gone' (absent, expired, or a folder share whose folder is
+    removed) or 'unknown' (no answer)."""
     try:
-        load_share(token)
+        share = load_share(token)
+        if share.get("type") == "dir" and not folder_filed(share):
+            return "gone"
         return "live"
     except ShareError as e:
         return "gone" if e.code in (404, 410) else "unknown"
@@ -763,8 +806,7 @@ def load_or_remove(token):
 
 def site_files(share):
     """(path below the folder, manifest) of every file of a folder share;
-    symlinks, unreadable manifests and the reserved root folder left out."""
-    root_share = share["folderId"] == ".tsync-root"
+    symlinks and unreadable manifests left out."""
 
     def walk(ex, ns, prefix):
         base = ns_base(ns)
@@ -773,8 +815,6 @@ def site_files(share):
             if e is None:
                 continue
             name, key, is_dir, _, m = e
-            if root_share and not prefix and name == RESERVED_ROOT_NAME:
-                continue
             if is_dir:
                 yield from walk(ex, key, prefix + name + "/")
             elif m.symlink is None:
@@ -860,6 +900,7 @@ def serve_site(token, raw):
     share = load_or_remove(token)
     if share.get("site") is not True:
         raise ShareError(404, "not found")
+    live_folder(share, token)
     ensure_published(share, token)
     parts = url_parts(raw)
     if any(p in (".", "..") for p in parts):
@@ -896,8 +937,8 @@ def serve_site(token, raw):
 
 
 def sweep_sites():
-    """Removes every published site whose share is gone; a share that cannot be
-    read keeps its site."""
+    """Removes every published site whose share or folder is gone; a share
+    that cannot be read keeps its site."""
     removed = 0
     for token in list(store.site_tokens()):
         if share_state(token) == "gone":
@@ -962,6 +1003,8 @@ def handler(event, context):
         if share.get("type") not in ("file", "dir"):
             raise ShareError(400, "unknown share type")
         is_dir = share["type"] == "dir"
+        if is_dir:
+            live_folder(share, token)
         if sub == "preview":
             return preview_response(token, share)
         if sub == "":

@@ -116,10 +116,17 @@ def put_file(s3, folder_id, name, chunks, **kw):
     return key
 
 
+def put_anchor(s3, folder_id, parent_id, name):
+    put(s3, DOMAIN_PREFIX + folder_id + "/.tsync-parent",
+        json.dumps({"parent": parent_id, "name": name}).encode())
+
+
 def put_folder(s3, parent_id, name, child_id):
-    """Write a folder marker naming [child_id] under [parent_id]'s namespace."""
+    """Write a folder marker naming [child_id] under [parent_id]'s namespace,
+    and the anchor that files it there."""
     key = DOMAIN_PREFIX + parent_id + "/" + _slug(name)
     put(s3, key, json.dumps({"dir": True, "name": name, "id": child_id}).encode())
+    put_anchor(s3, child_id, parent_id, name)
     return child_id
 
 
@@ -146,6 +153,11 @@ def file_share(s3, sid, key, filename, expires=9_999_999_999):
 
 
 def dir_share(s3, sid, dir_id, filename="folder.zip", expires=9_999_999_999):
+    """A share of folder [dir_id], filed at the root under its id unless it is
+    the root or already filed."""
+    anchored = DOMAIN_PREFIX + dir_id + "/.tsync-parent"
+    if dir_id != ".tsync-root" and "Contents" not in s3.list_objects_v2(Bucket=BUCKET, Prefix=anchored):
+        put_anchor(s3, dir_id, ".tsync-root", dir_id)
     return share_manifest(s3, sid, {
         "v": 1, "domain": DOMAIN, "type": "dir", "folderId": dir_id,
         "filename": filename, "expires": expires,

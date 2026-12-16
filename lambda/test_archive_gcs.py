@@ -68,6 +68,8 @@ def put_file(h, folder, name, body):
 
 
 def share(h, token):
+    h.store.put_bytes("p/d/manifests/f/.tsync-parent",
+                      json.dumps({"parent": ".tsync-root", "name": "f"}).encode())
     h.store.put_bytes("p/shares/" + token, json.dumps({
         "v": 1, "domain": "d", "type": "dir", "folderId": "f",
         "filename": "f.zip", "expires": 9_999_999_999,
