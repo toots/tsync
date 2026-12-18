@@ -52,7 +52,7 @@ The list is then shown. Enter moves on; `a` adds another backend.
 | `show it in Explorer on this machine (cloud_files)` | Windows | yes |
 | `serve it to other machines over HTTPS (http-proxy)` | Linux, macOS | no |
 
-So on a new domain, Enter twice gives you a folder. Saying yes to the server asks for its port, secret and certificate ([run tsync as a server](server.md)). Each frontend's remaining options sit behind one more question, `other options`, which defaults to no.
+So on a new domain, Enter twice gives you a folder. Saying yes to the server asks for its port, secret and certificate ([run tsync as a server](server.md)). Each frontend's remaining options sit behind one more question, `other options`, which defaults to no. Answer no to all of them to keep the domain without a folder, and reach its files with commands such as [`tsync export`](sharing.md#get-files-out).
 
 **Its secrets.** `use totp` and `use passwords`, both no by default, give the domain a [vault](vault.md) for two-factor codes, and for logins and passkeys. Behind a server, answer no to both and the domain follows the server's choice. Once the service runs, `tsync vault init` creates the vault.
 

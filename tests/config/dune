@@ -105,3 +105,18 @@
  (alias runtest)
  (action
   (diff cleartext_host_test.expected cleartext_host_test.output)))
+
+(executable
+ (name no_frontend_test)
+ (modules no_frontend_test)
+ (libraries tsync_config tsync_catalog tsync_supervisor yojson))
+
+(rule
+ (with-stdout-to
+  no_frontend_test.output
+  (run ./no_frontend_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff no_frontend_test.expected no_frontend_test.output)))

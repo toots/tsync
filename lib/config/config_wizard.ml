@@ -383,8 +383,10 @@ let frontend_type = function
   | f -> Option.bind (get f "type") show
 
 (* 07 §5.9: one question per frontend this system offers; an entry of another
-   type is kept as it is. A new domain starts with the presenting one. *)
-let frontends io ~system current =
+   type is kept as it is. A domain with no list yet starts with the presenting
+   one; an empty list is a choice. *)
+let frontends io ~system listed =
+  let current = Option.value ~default:[] listed in
   let offered = Frontend.offered system in
   let kept =
     List.filter
@@ -400,7 +402,7 @@ let frontends io ~system current =
           List.find_opt (fun f -> frontend_type f = Some name) current
         in
         let default =
-          if current = [] then fe.presenting <> None else existing <> None
+          if listed = None then fe.presenting <> None else existing <> None
         in
         if not (yes io ~default (Printf.sprintf "%s (%s)" w.question name)) then
           None
@@ -502,7 +504,10 @@ let domain io ~advanced ~system d =
   in
   let d = set d "backends" (`List backends) in
   let d =
-    set d "frontends" (`List (frontends io ~system (list_of d "frontends")))
+    let listed =
+      Option.map (fun _ -> list_of d "frontends") (get d "frontends")
+    in
+    set d "frontends" (`List (frontends io ~system listed))
   in
   (* 07 §5.9: a domain following its main stays so unless one is chosen. *)
     match (get d "extensions", extensions io (list_of d "extensions")) with
