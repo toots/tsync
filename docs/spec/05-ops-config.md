@@ -165,7 +165,8 @@ truth"); a `backfill` is refused ("nothing to fill it from"); no `readOnly` eith
 **Frontends.**
 
 - `[]` presents the domain nowhere on this machine: a headless owner keeps it
-  ([07 §2.4](07-daemon-cli.md)) and commands reach it. An absent list is refused.
+  ([07 §2.4](07-daemon-cli.md)) and commands reach it. An absent list is refused, and so is `[]` on Windows, where the
+  release of a sync root and the uninstaller's purge go by the domain's `cloud_files` frontend.
 - Each type at most once per domain.
 - On Windows, the `http-proxy` frontend is refused: a Windows host serves no store
   ([cloud-files.md §2](frontends/cloud-files.md#2-what-a-windows-host-holds)).
@@ -854,7 +855,7 @@ Token, expiry, overwrite and revocation rules are
   not compiled type refused at use, an unknown type at parse; wrong JSON types refused with the JSON
   path in the message; duplicate domain names and backend names (ignoring case) refused; a domain
   name outside the grammar refused; two presenting frontends or a duplicate frontend refused; an empty
-  frontend list accepted, an absent one refused; a domain with
+  frontend list accepted, except on Windows, an absent one refused; a domain with
   an unknown or duplicate extension, or with an unknown key in an extension object refused; a domain
   without `extensions` uses the list its main states, one with `[]` none, one with a subset of the
   main's list that subset, one with a list the main does not state refused naming both; role

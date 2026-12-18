@@ -64,4 +64,5 @@ let () =
   ignore (parsed "not a list" {|,"frontends":"fuse"|});
   p "\n== the wizard, every question left blank\n";
   edited "none stays none" {|,"frontends":[]|};
-  edited "unset takes the default" ""
+  edited "unset takes the default" "";
+  edited "a malformed list takes the default" {|,"frontends":"fuse"|}

@@ -23,7 +23,7 @@ One JSON object. `tsync build-info` prints its location. Keys that are not liste
 |---|---|---|---|
 | `name` | yes | | The domain's name, and its folder's. Unique, ignoring case. No `/`. |
 | `backends` | yes | | See below, and [backend types](#backend-types) |
-| `frontends` | yes | | `[]` for none: the domain is synced and the commands work on it, with no folder to open. See [frontend options](#frontend-options). |
+| `frontends` | yes | | `[]` for none: the domain is synced and the commands work on it, with no folder to open. Windows refuses it. See [frontend options](#frontend-options). |
 | `symlinks` | no | `"keep"` | `"keep"`, `"follow"` or `"skip"`. See [symlinks](#symlinks). An [advanced setting](tuning.md#advanced-settings). |
 | `versioning` | yes | | Keep previous versions |
 | `readOnly` | no | `false` | Refuse local writes. Forced on when no backend is a `main`. |

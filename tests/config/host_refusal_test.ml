@@ -3,10 +3,10 @@ open Tsync_config
 let proxy =
   {|{"type":"http-proxy","name":"nas","role":"main","url":"https://nas.example:8443","secret":"0123456789abcdef0123456789abcdef"}|}
 
-let config ~backend ~frontend =
+let config ~backend ~frontends =
   Printf.sprintf
-    {|{"domains":[{"name":"F","versioning":true,"extensions":[],"backends":[%s],"frontends":["%s"]}]}|}
-    backend frontend
+    {|{"domains":[{"name":"F","versioning":true,"extensions":[],"backends":[%s],"frontends":%s}]}|}
+    backend frontends
 
 (* Printed the same everywhere: [ok] when refused exactly where the host is
    Windows (cloud-files §2), and a config built in code is never refused. *)
@@ -29,11 +29,14 @@ let () =
     (config
        ~backend:
          {|{"type":"local","name":"main","role":"main","path":"/srv/tsync"}|}
-       ~frontend:"android")
+       ~frontends:{|["android"]|})
     ~refused_on_windows:true;
   check "the http-proxy frontend"
-    (config ~backend:proxy ~frontend:"http-proxy")
+    (config ~backend:proxy ~frontends:{|["http-proxy"]|})
+    ~refused_on_windows:true;
+  check "no frontend"
+    (config ~backend:proxy ~frontends:"[]")
     ~refused_on_windows:true;
   check "an http-proxy backend"
-    (config ~backend:proxy ~frontend:"android")
+    (config ~backend:proxy ~frontends:{|["android"]|})
     ~refused_on_windows:false

@@ -505,7 +505,7 @@ let domain io ~advanced ~system d =
   let d = set d "backends" (`List backends) in
   let d =
     let listed =
-      Option.map (fun _ -> list_of d "frontends") (get d "frontends")
+      match get d "frontends" with Some (`List l) -> Some l | _ -> None
     in
     set d "frontends" (`List (frontends io ~system listed))
   in

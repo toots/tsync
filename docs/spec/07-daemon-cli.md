@@ -830,7 +830,7 @@ rows, shared by the Linux tray and the macOS menu so that the two cannot drift. 
   its other options.
 - **Frontends** are one yes-or-no question per frontend whose descriptor offers it on this system
   ([08 §2.1](08-frontends.md#21-frontend-descriptor) **wizard**), presenting ones first, with the
-  descriptor's question. On a domain with no `frontends` key yet the default answer is yes for a
+  descriptor's question. On a domain with no `frontends` list yet the default answer is yes for a
   presenting frontend and no for the others; otherwise it is whether the domain has it, so a domain
   written with `[]` keeps none. A yes prompts for the
   options the descriptor says to ask, then asks once whether to go through its other options
