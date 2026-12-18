@@ -437,12 +437,12 @@ let parse_domain path j =
   in
   let frontends =
     match get l "frontends" with
-      | Some (`List (_ :: _ as fs)) ->
+      | Some (`List fs) ->
           List.mapi
             (fun i f ->
               parse_frontend (Printf.sprintf "%s.frontends[%d]" path i) f)
             fs
-      | Some _ -> fail (sub path "frontends") "expected a non-empty array"
+      | Some _ -> fail (sub path "frontends") "expected an array"
       | None -> fail (sub path "frontends") "required array is missing"
   in
   (* 05 §2.1 rule 5: absent follows the main's stated list; [[]] is none. *)
@@ -846,6 +846,8 @@ let of_string s =
 (* cloud-files §2: Windows holds no store and serves none. *)
 let held_here btype = not (Sys.win32 && btype = "local")
 
+(* A domain without a frontend is refused on Windows: releasing a sync root goes
+   by its domain's frontend. *)
 let refused_on_this_host t =
   if Sys.win32 then
     List.iteri
@@ -860,6 +862,13 @@ let refused_on_this_host t =
                        Windows does not hold"
                       i b.bname)))
           d.backends;
+        if d.frontends = [] then
+          raise
+            (Invalid
+               (Printf.sprintf
+                  "domains[%d].frontends: Windows needs a frontend \
+                   (cloud_files)"
+                  i));
         List.iteri
           (fun j f ->
             if f.ftype = "http-proxy" then

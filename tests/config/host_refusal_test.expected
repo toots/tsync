@@ -1,3 +1,4 @@
 ok   a local store
 ok   the http-proxy frontend
+ok   no frontend
 ok   an http-proxy backend

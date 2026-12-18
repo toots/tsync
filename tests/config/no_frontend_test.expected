@@ -1,0 +1,10 @@
+== the config
+an empty list: 0 frontends
+runs: owner --domain Files
+no list: refused: domains[0].frontends: required array is missing
+not a list: refused: domains[0].frontends: expected an array
+
+== the wizard, every question left blank
+none stays none: none
+unset takes the default: presented
+a malformed list takes the default: presented

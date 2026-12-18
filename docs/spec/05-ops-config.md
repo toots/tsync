@@ -87,7 +87,7 @@ every tool that reads or writes a config (the daemon, every command, the Android
 |---|---|---|---|
 | `name` | string | yes | the domain-name grammar of [01 §2.2](01-core.md#22-domain-names), which refuses the reserved root names and `/`; unique among domains **ignoring case** (it names directories, sockets and macOS identifiers on case-insensitive filesystems); on macOS, two `file_provider` domains whose identifiers or replica-folder projections collide are refused ([file-provider.md §3.3](frontends/file-provider.md#33-domain-identifier)); on Windows, two `cloud_files` domains whose sync root ids collide ([cloud-files.md §4.3](frontends/cloud-files.md#43-sync-root-identifier)) |
 | `backends` | array | yes | each per the backend object below; then role validation |
-| `frontends` | non-empty array | yes | each `"<type>"` or `{"type":"<type>", …options}` |
+| `frontends` | array | yes | each `"<type>"` or `{"type":"<type>", …options}`; `[]` for none |
 | `extensions` | array | no: the main's (below), else `[]` | each `"<name>"` or `{"type":"<name>", …options}`, an extension of [extensions](extensions/README.md), at most once; `[]` for none. Listing any extension gives the domain a vault ([vault](extensions/vault.md)). No extension has options yet |
 | `vaultBackup` | object | no | `{"dir", "everyHours"?, "keep"?}`, this machine's scheduled backups of the vault ([vault §8.3](extensions/vault.md#83-scheduled-backups)): `dir` absolute, `everyHours` 1 to 8760 (24), `keep` 1 to 1000 (14); per machine, never stated by a main; unset: none |
 | `vaultLock` | object | no | `{"idleMinutes"?, "onScreenLock"?, "maxHours"?}`, the vault's auto-lock ([vault §6.2](extensions/vault.md#62-auto-lock)); *domain-wide* by rule 7 (below); unset: the main's, else none |
@@ -164,6 +164,9 @@ truth"); a `backfill` is refused ("nothing to fill it from"); no `readOnly` eith
 
 **Frontends.**
 
+- `[]` presents the domain nowhere on this machine: a headless owner keeps it
+  ([07 §2.4](07-daemon-cli.md)) and commands reach it. An absent list is refused, and so is `[]` on Windows, where the
+  release of a sync root and the uninstaller's purge go by the domain's `cloud_files` frontend.
 - Each type at most once per domain.
 - On Windows, the `http-proxy` frontend is refused: a Windows host serves no store
   ([cloud-files.md §2](frontends/cloud-files.md#2-what-a-windows-host-holds)).
@@ -851,7 +854,8 @@ Token, expiry, overwrite and revocation rules are
   included; a known but
   not compiled type refused at use, an unknown type at parse; wrong JSON types refused with the JSON
   path in the message; duplicate domain names and backend names (ignoring case) refused; a domain
-  name outside the grammar refused; two presenting frontends or a duplicate frontend refused; a domain with
+  name outside the grammar refused; two presenting frontends or a duplicate frontend refused; an empty
+  frontend list accepted, except on Windows, an absent one refused; a domain with
   an unknown or duplicate extension, or with an unknown key in an extension object refused; a domain
   without `extensions` uses the list its main states, one with `[]` none, one with a subset of the
   main's list that subset, one with a list the main does not state refused naming both; role
