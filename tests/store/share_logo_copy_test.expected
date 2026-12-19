@@ -1,0 +1,9 @@
+tsync/photos/share-logo
+never set: holds nothing, 0 puts, 0 deletes
+set: holds one, 1 puts, 0 deletes
+started again: holds one, 1 puts, 0 deletes
+changed: holds two, 2 puts, 0 deletes
+changed, three failures: holds three, 3 puts, 0 deletes
+failures left: 0
+unset: holds nothing, 3 puts, 1 deletes
+started again: holds nothing, 3 puts, 1 deletes

@@ -19,6 +19,8 @@ let fields =
       f ~secret:true ~check:secret_length "secret" "Shared secret" String;
       f ~default:"false" "shares" "Share links (yes, no, or a backend name)"
         Bool_or_string;
+      f ~check:absolute_path ~blank:"the tsync logo" "shareLogo"
+        "Share link logo (PNG)" Path;
       f ~default:"false" "readOnly" "Read-only" Bool;
       f ~default:"false" "uploads" "Whole-file uploads" Bool;
       f ~default:"true" "projectCommits" "Project the commits it receives" Bool;

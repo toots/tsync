@@ -6,7 +6,8 @@ open Tsync_core
 
 type t
 
-val of_context : (module Tsync_remote.Context.S) -> t
+(** [logo] is the PNG a link's card shows instead of {!card}. *)
+val of_context : ?logo:string -> (module Tsync_remote.Context.S) -> t
 
 (** Whether [token] loads as a valid, live share of this domain (§A9.1). *)
 val claims : t -> string -> bool

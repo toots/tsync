@@ -141,6 +141,7 @@ Changing `syncRoot` moves the domain at the next start. The old folder is releas
 | `ssl_certificate`, `ssl_certificate_key` | none | PEM files, absolute paths. Both or neither. |
 | `bind` | every address with TLS, localhost without | Comma-separated addresses to listen on |
 | `shares` | `false` | `true` serves share links for this domain; a backend's name hands out that backend's links instead |
+| `shareLogo` | the tsync logo | A PNG, absolute path, for the cards of this domain's links. See [share links](sharing.md#your-own-logo). |
 | `readOnly` | `false` | Refuse writes from clients for this domain |
 | `max_concurrent` | from the stores, else 16 | Reads and writes of data in progress at once |
 | `max_connections` | | Open connections |

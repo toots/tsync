@@ -51,6 +51,7 @@ let gc_publish_lock d = domain_prefix d ^ "gc-publish.lock"
 let corrupted d = "tsync/corrupted/" ^ Domain_name.to_string d ^ "/"
 let verify_jobs d = "tsync/verify-jobs/" ^ Domain_name.to_string d ^ "/"
 let gc_jobs d = "tsync/gc-jobs/" ^ Domain_name.to_string d ^ "/"
+let share_logo d = domain_prefix d ^ "share-logo"
 let shares = "tsync/shares/"
 let share_cache = "tsync/shares/cache/"
 

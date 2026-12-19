@@ -1,0 +1,14 @@
+== where it is set
+shares on, and a domain beside it: A=/srv/logo.png, B=none
+links of a member: A=/srv/logo.png
+links of another server: refused: http-proxy for A: shareLogo is set on the server behind server, not here
+shares off: refused: http-proxy for A: shareLogo needs shares
+a relative path: refused: domains[0].frontends[0].shareLogo: must be an absolute path
+== the file
+a PNG: 24 bytes
+at the limit: 1048576 bytes
+over the limit: refused: http-proxy for Files: shareLogo <path>: larger than 1048576 bytes
+a JPEG: refused: http-proxy for Files: shareLogo <path>: not a PNG image
+cut short: refused: http-proxy for Files: shareLogo <path>: not a PNG image
+no width: refused: http-proxy for Files: shareLogo <path>: not a PNG image
+missing: refused: http-proxy for Files: shareLogo <path>: No such file or directory

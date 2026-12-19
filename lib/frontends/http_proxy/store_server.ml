@@ -1565,6 +1565,19 @@ let addresses (l : Proxy_options.listener) =
                  (Printf.sprintf "http-proxy: bad bind address %S" a)))
     l.binds
 
+(* §A4.6: a peer's links carry the logo set on that peer, so its store is never
+   written. *)
+let copy_logos bindings routes logos =
+  List.iter2
+    (fun ((b : Proxy_options.binding), route) logo ->
+      match route.share with
+        | `Member m when not (Proxy_options.is_peer b.domain m.name) ->
+            Rt.spawn ~name:"share logo" (fun () ->
+                Share_logo.keep_copy m.store route.domain logo)
+        | _ -> ())
+    (List.combine bindings routes)
+    logos
+
 let run config =
   match Proxy_options.resolve config with
     | None ->
@@ -1577,9 +1590,15 @@ let run config =
               Tsync_http.Transport.server_tls ~certificate ~key)
             listener.tls
         in
-        let routes =
+        let logos =
           List.map
             (fun (b : Proxy_options.binding) ->
+              Option.map (Share_logo.load ~domain:b.domain.name) b.share_logo)
+            bindings
+        in
+        let routes =
+          List.map2
+            (fun (b : Proxy_options.binding) logo ->
               let domain =
                 Tsync_domain.Domain.build ~owner:false
                   ~poke:(owner_poke b.domain.name) config b.domain
@@ -1626,11 +1645,11 @@ let run config =
                     | `Off -> `Off
                     | `Self ->
                         `Self
-                          (Share_server.of_context
+                          (Share_server.of_context ?logo
                              (Tsync_domain.Domain.context domain))
                     | `Member name -> `Member (share_member domain name));
               })
-            bindings
+            bindings logos
         in
         let t =
           create ?max_concurrent:listener.max_concurrent ~listener
@@ -1691,6 +1710,7 @@ let run config =
                 (String.concat ", " (List.map (fun r -> r.name) routes))
                 listener.port
                 (if tls = None then "" else " (TLS)");
+              copy_logos bindings routes logos;
               (* A burst's heap goes back to the system, as an owner's does:
                  the server runs beside one on a small host. Sites are swept
                  hourly, well within SHARE_SITE_GRACE (§A9.9). *)

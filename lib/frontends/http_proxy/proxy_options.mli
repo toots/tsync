@@ -26,16 +26,22 @@ type listener = {
 
 (** [shares]: [`Self] serves [/s/]; [`Member m] hands out the share links of the
     domain's member [m], checked against the domain when routes are built
-    (§A4.6). *)
+    (§A4.6). [share_logo]: the path of the image its links' cards show, only on
+    a domain whose links this listener or a store's share function serves. *)
 type binding = {
   domain : Config.domain;
   secret : string;
   shares : [ `Off | `Self | `Member of string ];
+  share_logo : string option;
   read_only : bool;
   uploads : bool;  (** §A4.8 *)
   project_commits : bool;
   max_entry_commands : int option;
 }
+
+(** Whether the domain's member of that name is another tsync server, which
+    answers its links with its own logo (§A4.6). *)
+val is_peer : Config.domain -> string -> bool
 
 (** [None] when no domain lists the frontend. *)
 val resolve : Config.t -> (listener * binding list) option
