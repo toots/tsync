@@ -230,30 +230,29 @@ module Make (C : Context.S) = struct
 
   (* The manifest is asked for less and less often: an upload may take days. *)
   let await_uploaded s =
-    let pending key =
-      List.exists
-        (fun (m : Composite.member) ->
+    let live_pending b =
+      match Share_manifest.fields (Bigstring.to_string b) with
+        | Some f ->
+            Share_manifest.pending f
+            && Option.fold ~none:false
+                 ~some:(fun e -> e > Unix.gettimeofday ())
+                 (Share_manifest.expires f)
+        | None -> false
+    in
+    (* The member holding the share answers, whatever the others do; with no
+       answer, one that could not be asked may hold it. *)
+    let rec pending ?(unsure = false) key = function
+      | [] -> unsure
+      | (m : Composite.member) :: rest -> (
           match m.store.get_opt key with
-            | None -> false
-            | Some b -> (
-                let body = Bigstring.to_string b in
-                match Share_manifest.fields body with
-                  | Some f ->
-                      Share_manifest.pending f
-                      && Option.fold ~none:false
-                           ~some:(fun e -> e > Unix.gettimeofday ())
-                           (Share_manifest.expires f)
-                  | None -> false))
-        (Composite.members C.composite)
+            | Some b -> live_pending b
+            | None -> pending ~unsure key rest
+            | exception Fail.E f ->
+                Log.debug "share: waiting for an upload: %s" f.reason;
+                pending ~unsure:true key rest)
     in
     let rec wait key n =
-      let again =
-        try pending key
-        with Fail.E f ->
-          Log.debug "share: waiting for an upload: %s" f.reason;
-          true
-      in
-      if again then (
+      if pending key (Composite.members C.composite) then (
         Stop.sleep (Dqueue.backoff n);
         wait key (n + 1))
     in

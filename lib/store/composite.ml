@@ -167,9 +167,9 @@ type copy = {
   forwards : Rt.Semaphore.t;
   discards : Discards.t;
   mutable running : running option;  (** under [memo_m] *)
-  walked : (string, (Key.t, unit) Hashtbl.t) Hashtbl.t;
-      (** the keys an unfinished share job brought, by record id; the worker's
-          alone *)
+  walked : (string, (Key.t, string list) Hashtbl.t) Hashtbl.t;
+      (** by record id, the keys an unfinished share job brought, each with the
+          records that owed it then; the worker's alone *)
 }
 
 type core = {
@@ -510,12 +510,12 @@ let confirmed t m =
 let queued t c = confirmed t c.member
 
 (* Every key of the manifest area a job of this log names, parked ones
-   included, by folder. *)
-let owed_manifests t c =
+   included, with the job's id, by folder. *)
+let owed_manifests t c ids =
   let owed = Hashtbl.create 64 in
-  let add k =
+  let add id k =
     Option.iter
-      (fun folder -> Hashtbl.add owed (Folder_id.to_string folder) k)
+      (fun folder -> Hashtbl.add owed (Folder_id.to_string folder) (k, id))
       (Key.folder_of_namespace_key t.domain k)
   in
   let read id =
@@ -526,10 +526,10 @@ let owed_manifests t c =
   List.iter
     (fun id ->
       match Option.map (fun r -> r.job) (read id) with
-        | Some (Put k | Copy (_, k) | Delete k) -> add k
-        | Some (Delete_many ks) -> List.iter add ks
+        | Some (Put k | Copy (_, k) | Delete k) -> add id k
+        | Some (Delete_many ks) -> List.iter (add id) ks
         | Some (Collection_delete _ | Share _) | None -> ())
-    (Dqueue.Records.list c.records);
+    ids;
   owed
 
 let marker_at (src : Store.t) key =
@@ -538,19 +538,19 @@ let marker_at (src : Store.t) key =
         | `Marker m -> Some m
         | `Unclassifiable | `Not_marker -> None)
 
-let filed t (src : Store.t) ~parent (m : Folder.marker) =
-  match
-    Option.bind
-      (src.get_opt (Key.anchor t.domain m.id))
-      (fun b -> Folder.decode_anchor (Bigstring.to_string b))
-  with
+let anchor_at t (src : Store.t) id =
+  Option.bind
+    (src.get_opt (Key.anchor t.domain id))
+    (fun b -> Folder.decode_anchor (Bigstring.to_string b))
+
+let filed t src ~parent (m : Folder.marker) =
+  match anchor_at t src m.id with
     | Some a -> Folder_id.equal a.parent parent && a.aname = m.name
     | None -> false
 
 (* replication §4.3, share jobs: what the copy lacks or is owed under a
    folder. A nested folder's anchor goes before the marker it validates. *)
-let sync_folder t (src : Store.t) c ~bring root =
-  let owed = owed_manifests t c in
+let sync_folder t (src : Store.t) c ~owed ~bring root =
   let visited = Hashtbl.create 16 in
   let rec visit ?(enter = ignore) id =
     let name = Folder_id.to_string id in
@@ -561,13 +561,11 @@ let sync_folder t (src : Store.t) c ~bring root =
       let keys (s : Store.t) =
         List.map (fun (e : Store.entry) -> e.key) (s.list_prefix ns)
       in
-      let set ks =
-        let h = Hashtbl.create 16 in
-        List.iter (fun k -> Hashtbl.replace h k ()) ks;
-        h
-      in
+      let held = Hashtbl.create 16 and due = Hashtbl.create 16 in
+      List.iter (fun k -> Hashtbl.replace held k ()) (keys c.member.store);
       let owed = Hashtbl.find_all owed name in
-      let held = set (keys c.member.store) and due = set owed in
+      List.iter (fun (k, id) -> Hashtbl.add due k id) owed;
+      let bring k = bring k (Hashtbl.find_all due k) in
       let settle k =
         if Hashtbl.mem due k || not (Hashtbl.mem held k) then bring k
       in
@@ -582,9 +580,26 @@ let sync_folder t (src : Store.t) c ~bring root =
         (List.filter (Key.is_child_of ~namespace:ns) (keys src));
       List.iter
         (fun k -> if not (skip t c k) then bring k)
-        (List.sort_uniq Key.compare owed))
+        (List.sort_uniq Key.compare (List.map fst owed)))
   in
   visit root
+
+let pending_body (m : member) key =
+  match Option.map Bigstring.to_string (m.store.get_opt key) with
+    | Some b
+      when Option.fold ~none:false ~some:Share_manifest.pending
+             (Share_manifest.fields b) ->
+        Some b
+    | _ -> None
+
+(* For a store that cannot replace conditionally: read again just before, since
+   a revocation between the two would be undone. *)
+let settle_plainly (m : member) key =
+  Option.iter
+    (fun b ->
+      m.store.put key
+        (Bigstring.of_string (Share_manifest.with_pending false b)))
+    (pending_body m key)
 
 let rec settle_share ?(attempts = 3) (m : member) key =
   if attempts = 0 then
@@ -592,18 +607,18 @@ let rec settle_share ?(attempts = 3) (m : member) key =
   match m.store.head_opt key with
     | None -> ()
     | Some seen -> (
-        match Option.map Bigstring.to_string (m.store.get_opt key) with
-          | Some b
-            when Option.fold ~none:false ~some:Share_manifest.pending
-                   (Share_manifest.fields b) -> (
+        match pending_body m key with
+          | Some b -> (
               match
                 m.store.put_if_unchanged key
                   (Bigstring.of_string (Share_manifest.with_pending false b))
                   (Some seen)
               with
                 | Written -> ()
-                | Changed -> settle_share ~attempts:(attempts - 1) m key)
-          | _ -> ())
+                | Changed -> settle_share ~attempts:(attempts - 1) m key
+                | exception Fail.E { kind = Refused; _ } -> settle_plainly m key
+              )
+          | None -> ())
 
 (* A share revoked, expired or settled already is owed nothing. *)
 let live_pending t (m : member) key =
@@ -619,6 +634,39 @@ let live_pending t (m : member) key =
   then Some share.target
   else None
 
+let current (src : Store.t) (m : member) k =
+  Option.equal Bigstring.equal (src.get_opt k) (m.store.get_opt k)
+
+(* What changes while a share job runs is brought too. Bounded, since a target
+   may never stop changing; a later pass is short. *)
+let max_passes = 3
+
+let rec bring_file ?(passes = max_passes) ~between t src c k =
+  between ();
+  sync ~between t src c k 0;
+  if passes > 1 && not (current src c.member k) then
+    bring_file ~passes:(passes - 1) ~between t src c k
+
+let rec bring_folder ?(passes = max_passes) ~between ~walked t src c folder =
+  let ids = Dqueue.Records.list c.records in
+  let bring k owed_by =
+    match Hashtbl.find_opt walked k with
+      | Some seen when List.for_all (fun id -> List.mem id seen) owed_by -> ()
+      | _ ->
+          between ();
+          sync ~between t src c k 0;
+          Hashtbl.replace walked k owed_by
+  in
+  sync_folder t src c ~owed:(owed_manifests t c ids) ~bring folder;
+  let known = Hashtbl.create 64 in
+  List.iter (fun id -> Hashtbl.replace known id ()) ids;
+  if
+    passes > 1
+    && List.exists
+         (fun id -> not (Hashtbl.mem known id))
+         (Dqueue.Records.list c.records)
+  then bring_folder ~passes:(passes - 1) ~between ~walked t src c folder
+
 let run_share t src c id token =
   let between () = if Dqueue.overtaken c.queue id then raise Dqueue.Yield in
   let walked =
@@ -629,20 +677,14 @@ let run_share t src c id token =
           Hashtbl.replace c.walked id w;
           w
   in
-  let bring k =
-    if not (Hashtbl.mem walked k) then (
-      between ();
-      sync ~between t src c k 0;
-      Hashtbl.replace walked k ())
-  in
   Option.iter
     (fun key ->
       match live_pending t c.member key with
         | None -> ()
         | Some target ->
             (match target with
-              | `File k -> bring k
-              | `Dir folder -> sync_folder t src c ~bring folder);
+              | `File k -> bring_file ~between t src c k
+              | `Dir folder -> bring_folder ~between ~walked t src c folder);
             settle_share c.member key)
     (Key.share token);
   Hashtbl.remove c.walked id
@@ -1209,9 +1251,42 @@ let share_member ?name t =
                 | Some u -> (m, u)
                 | None -> refuse "%s does not serve share links" n))
 
-let holds_target t (m : member) = function
-  | `File k -> m.store.head_opt k <> None
-  | `Dir id -> m.store.list_prefix ~max_keys:1 (Key.namespace t.domain id) <> []
+(* Past this many records a folder share is marked pending without reading
+   them, so that making a link stays quick. *)
+let max_scanned = 1000
+
+(* Whether the log names a key of the folder or of one below it. *)
+let owes_under t src c root =
+  let ids = Dqueue.Records.list c.records in
+  let known = Hashtbl.create 16 in
+  let rec under id =
+    Folder_id.equal id root
+    || (not (Folder_id.is_root id))
+       &&
+         match Hashtbl.find_opt known id with
+         | Some answer -> answer
+         | None ->
+             (* Set before climbing, which ends a cycle of anchors. *)
+             Hashtbl.replace known id false;
+             let answer =
+               match anchor_at t src id with
+                 | Some a -> under a.parent
+                 | None -> false
+             in
+             Hashtbl.replace known id answer;
+             answer
+  in
+  List.compare_length_with ids max_scanned > 0
+  || Seq.exists
+       (fun name ->
+         Option.fold ~none:false ~some:under (Folder_id.of_string name))
+       (Hashtbl.to_seq_keys (owed_manifests t c ids))
+
+let behind t src c = function
+  | `File k -> c.member.store.head_opt k = None || not (current src c.member k)
+  | `Dir id ->
+      c.member.store.list_prefix ~max_keys:1 (Key.namespace t.domain id) = []
+      || owes_under t src c id
 
 (* The record is held until the manifest is written, or the job could run
    before there is a share to settle and leave it pending for good. *)
@@ -1226,14 +1301,12 @@ let owe_share t c ~token ~rank write =
       if t.owner then Dqueue.adopt c.queue id else t.poke ())
     write
 
-let put_share (t : t) (m : member) ~token body write =
-  let t = t.core in
+let put_share { core = t; source_store = src; _ } (m : member) ~token body write
+    =
   let copy = List.find_opt (fun c -> c.member.name = m.name) t.copies in
   match (copy, Share_manifest.decode body) with
-    | Some c, Some share
-      when (not share.pending)
-           && (Dqueue.Records.list c.records <> []
-              || not (holds_target t m share.target)) ->
+    | Some c, Some share when (not share.pending) && behind t src c share.target
+      ->
         let rank =
           match share.target with `File _ -> `First | `Dir _ -> `Second
         in

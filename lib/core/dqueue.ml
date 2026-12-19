@@ -367,10 +367,9 @@ let resume t =
 let overtaken t id =
   Mutex.protect t.m (fun () ->
       (not t.paused)
-      &&
-        match Ids.min_elt_opt t.order with
-        | Some head -> head < id
-        | None -> false)
+      && Ids.to_seq t.order
+         |> Seq.take_while (fun other -> other < id)
+         |> Seq.exists (fun other -> not (Hashtbl.mem t.failures other)))
 
 let is_paused t = Mutex.protect t.m (fun () -> t.paused)
 

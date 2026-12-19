@@ -49,3 +49,36 @@ rescanned: ready
   second.txt
   settled (share)
 revoked: absent
+== edits while the job runs
+  [alone.txt, chunk 0]
+  alone.txt
+  [alone.txt, edited, chunk 0]
+  alone.txt
+  settled (share)
+  docs/anchor
+  [b.txt, chunk 0]
+  b.txt
+  [a.txt, chunk 0]
+  a.txt
+  [b.txt, edited, chunk 0]
+  b.txt
+  settled (share)
+  docs/anchor
+  docs/
+  a.txt
+  b.txt
+  alone.txt
+  alone.txt
+  b.txt
+current when settled: the file true, the folder's true
+the folder's share ready, the file's ready
+== a store that cannot replace conditionally
+the share: pending
+  [a.txt, chunk 0]
+  a.txt
+  (share)
+the share: ready
+== what else the log owes
+nothing of them: the file ready, its folder ready
+a file two folders down: the file ready, its folder pending, the domain pending
+an older version held: pending

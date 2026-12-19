@@ -123,7 +123,8 @@ val pause : 'job t -> unit
 val resume : 'job t -> unit
 val is_paused : 'job t -> bool
 
-(** Whether a record with a lower id waits, for a running job to {!Yield}. *)
+(** Whether a record with a lower id waits for its first attempt, for a running
+    job to {!Yield}. *)
 val overtaken : 'job t -> string -> bool
 
 (** Records loaded and not parked. *)

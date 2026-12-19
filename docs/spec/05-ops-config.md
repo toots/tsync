@@ -751,7 +751,7 @@ Token, expiry, overwrite and revocation rules are
   link once (a `GET` of `<share URL>/<token>` that follows no redirect), as background work that never
   delays nor fails the creation, so the share server publishes the site before its first visitor
   ([http-proxy §A9.9](frontends/http-proxy.md#a99-site-shares)); a failure is logged at debug level.
-  While the share is pending, this and `preview` wait for it, for as long as the owner runs.
+  While the share is pending, this and `preview` wait for it, for as long as the owner runs. Only the member holding the share is waited for: another one that cannot be reached delays nothing.
 - **`preview(token | url)`**: a separate operation, so `create` returns the link without waiting on a
   decoder. For a file share of an image, a video or an audio file, a host with a thumbnailer makes
   the preview image ([http-proxy §A9.8](frontends/http-proxy.md#a98-preview-image)) through the

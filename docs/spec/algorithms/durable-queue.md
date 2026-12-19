@@ -261,13 +261,15 @@ of [failure-model.md](failure-model.md) §5; the queue acts on the kind only.
 | **Done** | complete the record; reset the failure count |
 | **CANCELLED** (no longer wanted) | complete the record; not a failure |
 | **STOPPING** | leave the record on disk and in no memory; not a failure |
-| **YIELD** (a lower id arrived while the job ran) | leave the record in the run order and take the head again at once; not a failure |
+| **YIELD** (a record with a lower id waits for its first attempt) | leave the record in the run order and take the head again at once; not a failure |
 | Retryable kind (TRANSIENT/*, UNREACHABLE, DEADLINE; in a keyed queue also UNEXPLAINED) | note the failure in the record (`update`); wait `BACKOFF(n)` (stop-aware); requeue (ordered: head; keyed: tail) |
 | Non-retryable kind (ABSENT, EXISTS, REFUSED, INVALID, CORRUPT, UNPREPARED; in an ordered queue also UNEXPLAINED) | note the failure; **park** (§4.7) |
 
-Only a job of an ordered queue yields, only while a lower id is waiting and the queue is not paused,
-and only at a point where what it has done is kept or repeated harmlessly. Without it, an urgent
-record waits for the whole of a long job.
+Only a job of an ordered queue yields, only while such a record is waiting and the queue is not
+paused, and only at a point where what it has done is kept or repeated harmlessly. Without it, an
+urgent record waits for the whole of a long job. A record that already failed, such as a parked one
+taken back into the run order, overtakes nothing: at one attempt per re-arm it would restart a long
+job for ever.
 
 For an ordered queue, UNEXPLAINED is non-retryable: a local bug at the head would otherwise
 block every later record forever.
@@ -511,7 +513,8 @@ At the level of one queue:
   the grace without cancelling it.
 - A parked record is retried at the next rearm, and a job that then succeeds is completed.
 - An urgent record posted behind a backlog runs next, first rank before second, also after a restart;
-  a running job that yields to it stays on disk with no failure noted, and completes after it.
+  a running job that yields to it stays on disk with no failure noted, and completes after it. A
+  parked record re-armed during a long job, urgent or not, does not make it yield.
 
 ---
 

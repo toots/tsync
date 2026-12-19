@@ -134,6 +134,27 @@ let () =
         (if Text.contains (manifest pending.url) "pending" then "pending"
          else "not pending");
       put copy objects;
+      let offline =
+        {
+          (Local.create ~name:"offline" (Filename.concat root "offline")) with
+          get_opt = (fun _ -> Fail.raise_ Fail.Link "offline is unreachable");
+        }
+      in
+      (let module O =
+         Share.Make
+           ((val context ~data:"data-offline"
+                   [
+                     { name = "main"; role = Main; store = main };
+                     { name = "offline"; role = Replica; store = offline };
+                     { name = "copy"; role = Replica; store = copy };
+                   ])) in
+      let answered = Atomic.make false in
+      Rt.spawn ~name:"await" (fun () ->
+          O.await_uploaded pending.url;
+          Atomic.set answered true);
+      Rt.sleep 0.5;
+      p "with another member offline, waited for: %b\n"
+        (not (Atomic.get answered)));
       p "\n== a backfill never serves links\n";
       (let module B =
          Share.Make

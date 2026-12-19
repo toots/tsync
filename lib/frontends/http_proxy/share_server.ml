@@ -698,7 +698,8 @@ let preview ~self ~token t (share : Share_manifest.t) =
           match (stored t key, self) with
             | Some b, _ -> Some b
             | None, Some self
-              when Share_preview.available () && not (has_failed token) -> (
+              when (not share.pending) && Share_preview.available ()
+                   && not (has_failed token) -> (
                 try make_preview ~self ~token ~key ~kind t manifest
                 with Refused _ | Fail.E _ -> None)
             | None, _ -> None)

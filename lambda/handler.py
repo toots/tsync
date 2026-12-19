@@ -923,6 +923,8 @@ def serve_site(token, raw):
     share = load_or_remove(token)
     if share.get("site") is not True:
         raise ShareError(404, "not found")
+    if is_pending(share):
+        return uploading()
     live_folder(share, token)
     ensure_published(share, token)
     parts = url_parts(raw)
@@ -1039,8 +1041,9 @@ def handler(event, context):
             return held
         if sub == "state":
             return state_response(share)
-        # A pending folder's page is shown before anything of it is there.
-        if is_dir and not (is_pending(share) and sub == ""):
+        # A pending folder's page and preview are shown before anything of it is
+        # there.
+        if is_dir and not (is_pending(share) and sub in ("", "preview")):
             live_folder(share, token)
         if sub == "preview":
             return preview_response(token, share)

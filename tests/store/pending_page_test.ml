@@ -38,6 +38,7 @@ let shown (r : Server.response) =
             else ""
           in
           "page:" ^ has "file" ^ has "pending" ^ has "waiting"
+      | String s when String.starts_with ~prefix:"\x89PNG" s -> "(an image)"
       | String s -> String.trim s
       | Empty -> "(empty)"
       | Bigstring _ | Held _ | Stream _ -> "(bytes)"
@@ -93,6 +94,12 @@ let () =
           url = "https://sites.example";
         }
       in
+      let made = ref 0 in
+      Atomic.set Share_preview.thumbnailer
+        (Some
+           (fun ~kind:_ ~deadline:_ _ ->
+             incr made;
+             None));
       let get ?(accept = "*/*") ?(sites = false) token sub params =
         p "  %s%s%s: %s" token
           (if sub = "" then "" else "/" ^ sub)
@@ -100,8 +107,8 @@ let () =
           (shown
              (S.handle t
                 ?sites:(if sites then Some site_options else None)
-                ~tls:false ~max_zip_members:10 ~token ~sub (request accept)
-                params))
+                ~self:"http://self.example" ~tls:false ~max_zip_members:10
+                ~token ~sub (request accept) params))
       in
       let html = "text/html" in
       let a = Key.to_string (Key.child d Folder_id.root "a.txt") in
@@ -122,10 +129,23 @@ let () =
       p "== ready";
       share "f1" a_file ~pending:false;
       List.iter (fun sub -> get "f1" sub [("json", "1")]) ["f"; "state"];
+      p "== a picture's preview, an older version there";
+      let picture ~pending =
+        share "b1" ~pending
+          (Printf.sprintf {|"type":"file","key":"%s","filename":"p.jpg"|}
+             (Key.to_string (Key.child d Folder_id.root "p.jpg")))
+      in
+      file Folder_id.root "p.jpg";
+      picture ~pending:true;
+      get "b1" "preview" [];
+      p "  images asked for: %d" !made;
+      picture ~pending:false;
+      get "b1" "preview" [];
+      p "  images asked for once ready: %d" !made;
       p "== a folder not there";
       share "d1" folder ~pending:true;
       get ~accept:html "d1" "" [];
-      List.iter (fun sub -> get "d1" sub []) ["list"; "prepare"];
+      List.iter (fun sub -> get "d1" sub []) ["list"; "prepare"; "preview"];
       p "== a folder partly there";
       put (Key.anchor d docs)
         (Folder.anchor_body { parent = Folder_id.root; aname = "docs" });

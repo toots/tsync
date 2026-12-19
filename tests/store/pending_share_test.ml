@@ -28,7 +28,7 @@ let chunks name n = List.init n (fun i -> Printf.sprintf "%s, chunk %d" name i)
 let times = { Tsync_core.Fs.mtime = 0; created = 0 }
 
 (* The scene: one main, one copy, every put and delete of the copy named. *)
-let scene label f =
+let scene ?(conditional = true) label f =
   let local n = Local.create ~name:n (Filename.concat root (label ^ "-" ^ n)) in
   let main = local "main" and inner = local "copy" in
   let names = Hashtbl.create 16 and log = ref [] in
@@ -51,6 +51,8 @@ let scene label f =
       put_if_unchanged =
         (fun k b e ->
           !before_put (named k);
+          if not conditional then
+            Fail.raise_ Fail.Refused "cannot replace conditionally";
           say "settled " k;
           inner.put_if_unchanged k b e);
       delete =
@@ -73,14 +75,14 @@ let scene label f =
     Hashtbl.replace names (Key.to_string k) name;
     on.Store.put k (Bigstring.of_string body)
   in
-  let file ?on ?(n = 1) parent leaf =
+  let file ?on ?(n = 1) ?(edit = "") parent leaf =
     let keys =
       List.map
         (fun c ->
           let ck = Chunk_key.of_body c in
           put ?on (Printf.sprintf "[%s]" c) (Key.chunk d ck) c;
           ck)
-        (chunks leaf n)
+        (chunks (leaf ^ edit) n)
     in
     let k = Key.child d parent leaf and cs = Chunking.chunk_size_min in
     put ?on leaf k
@@ -283,5 +285,119 @@ let () =
           ignore (share c 'b' (`File second));
           drain c;
           said ();
-          p "revoked: %s" (state revoked)));
+          p "revoked: %s" (state revoked));
+      let same main inner k = main.Store.get_opt k = inner.Store.get_opt k in
+      scene "edits while the job runs"
+        (fun
+          ~main
+          ~inner
+          ~copy:_
+          ~composite
+          ~file
+          ~folder
+          ~share
+          ~state
+          ~drain
+          ~said
+          ~before_put
+        ->
+          let c = composite () in
+          let folder_keys = folder Folder_id.root "docs" docs in
+          let a = file docs "a.txt" in
+          let b = file docs "b.txt" in
+          let alone = file Folder_id.root "alone.txt" in
+          List.iter (Composite.owe c) (folder_keys @ [a; b; alone]);
+          let edited = Hashtbl.create 4 in
+          let edit_at name f =
+            if not (Hashtbl.mem edited name) then (
+              Hashtbl.replace edited name ();
+              f ())
+          in
+          let at_settling = ref [] and brought = ref None in
+          (before_put :=
+             function
+             | ("a.txt" | "b.txt") as n -> (
+                 match !brought with
+                   | None -> brought := Some n
+                   | Some first when first <> n ->
+                       edit_at "folder" (fun () ->
+                           Composite.owe c (file ~edit:", edited" docs first))
+                   | Some _ -> ())
+             | "alone.txt" as n ->
+                 edit_at n (fun () ->
+                     Composite.owe c
+                       (file ~edit:", edited" Folder_id.root "alone.txt"))
+             | "(share)" ->
+                 at_settling :=
+                   ( same main inner a && same main inner b,
+                     same main inner alone )
+                   :: !at_settling
+             | _ -> ());
+          let folder_share = share c 'a' (`Dir docs) in
+          let file_share = share c 'b' (`File alone) in
+          Composite.start c;
+          drain c;
+          said ();
+          (match !at_settling with
+            | [(folder_current, _); (_, file_current)] ->
+                p "current when settled: the file %b, the folder's %b"
+                  file_current folder_current
+            | l -> p "settled %d times" (List.length l));
+          p "the folder's share %s, the file's %s" (state folder_share)
+            (state file_share));
+      scene ~conditional:false "a store that cannot replace conditionally"
+        (fun
+          ~main:_
+          ~inner:_
+          ~copy:_
+          ~composite
+          ~file
+          ~folder:_
+          ~share
+          ~state
+          ~drain
+          ~said
+          ~before_put:_
+        ->
+          let c = composite () in
+          let key = share c 'a' (`File (file Folder_id.root "a.txt")) in
+          p "the share: %s" (state key);
+          Composite.start c;
+          drain c;
+          said ();
+          p "the share: %s" (state key));
+      scene "what else the log owes"
+        (fun
+          ~main:_
+          ~inner
+          ~copy:_
+          ~composite
+          ~file
+          ~folder
+          ~share
+          ~state
+          ~drain:_
+          ~said:_
+          ~before_put:_
+        ->
+          let c = composite () in
+          ignore (folder ~on:inner Folder_id.root "docs" docs);
+          ignore (folder Folder_id.root "docs" docs);
+          ignore (folder docs "sub" sub);
+          ignore (folder ~on:inner docs "sub" sub);
+          let held = file docs "held.txt" in
+          ignore (file ~on:inner docs "held.txt");
+          let elsewhere = folder Folder_id.root "elsewhere" moved in
+          Composite.owe c (file Folder_id.root "other.txt");
+          List.iter (Composite.owe c) (file moved "far.txt" :: elsewhere);
+          p "nothing of them: the file %s, its folder %s"
+            (state (share c 'a' (`File held)))
+            (state (share c 'b' (`Dir docs)));
+          Composite.owe c (file sub "deep.txt");
+          p "a file two folders down: the file %s, its folder %s, the domain %s"
+            (state (share c 'c' (`File held)))
+            (state (share c 'd' (`Dir docs)))
+            (state (share c 'e' (`Dir Folder_id.root)));
+          let newer = file ~edit:", edited" docs "held.txt" in
+          p "an older version held: %s" (state (share c 'f' (`File newer)))));
   Test_support.finish root

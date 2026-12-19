@@ -10,10 +10,16 @@
 == ready
   f1/f: 200, cache-control -, retry-after -: {"url":"/s/f1/f","name":"a.txt","contentType":"text/plain; charset=utf-8","size":262144}
   f1/state: 200, cache-control no-store, retry-after -: {"pending":false}
+== a picture's preview, an older version there
+  b1/preview: 200, cache-control -, retry-after -: (an image)
+  images asked for: 0
+  b1/preview: 200, cache-control -, retry-after -: (an image)
+  images asked for once ready: 1
 == a folder not there
   d1, a browser: 200, cache-control no-store, retry-after -: page: pending
   d1/list: 503, cache-control no-store, retry-after 30: still being uploaded
   d1/prepare: 503, cache-control no-store, retry-after 30: still being uploaded
+  d1/preview: 200, cache-control -, retry-after -: (an image)
 == a folder partly there
   d1, a browser: 200, cache-control no-store, retry-after -: page: pending
   d1/list: 200, cache-control -, retry-after -: {"dirs":[],"files":[{"name":"b.txt","size":262144}]}

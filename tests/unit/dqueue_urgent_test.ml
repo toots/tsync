@@ -70,5 +70,30 @@ let () =
       p "a long job overtaken: %s" (said ());
       p "failures noted: %d; records left: %d"
         (List.length (Dqueue.retrying q) + List.length (Dqueue.parked q))
-        (List.length (Dqueue.Records.list records)));
+        (List.length (Dqueue.Records.list records));
+      ran := [];
+      let records = Dqueue.Records.open_ (Filename.concat dir "parked") in
+      let q = Dqueue.create ~name:"parked" ~ordered:true kind records in
+      let release = Atomic.make false in
+      Dqueue.start q (fun id j ~cancel:_ ->
+          ran := j :: !ran;
+          if String.starts_with ~prefix:"bad" j then
+            Fail.raise_ Fail.Refused "never";
+          if j = "long" then
+            while not (Atomic.get release) do
+              if Dqueue.overtaken q id then raise Dqueue.Yield;
+              Rt.sleep 0.01
+            done);
+      ignore (Dqueue.post q "bad");
+      ignore (Dqueue.post ~mint:first q "bad-urgent");
+      until "parked" (fun () -> List.length (Dqueue.parked q) = 2);
+      ignore (Dqueue.post q "long");
+      until "the long job started" (fun () -> List.mem "long" !ran);
+      p "re-armed: %d" (Dqueue.rearm q);
+      Rt.sleep 0.1;
+      Atomic.set release true;
+      until "parked again" (fun () ->
+          List.length (Dqueue.parked q) = 2 && Dqueue.pending q = 0);
+      p "the long job ran %d time(s)"
+        (List.length (List.filter (( = ) "long") !ran)));
   Test_support.finish dir

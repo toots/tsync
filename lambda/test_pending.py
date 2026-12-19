@@ -85,6 +85,7 @@ def test_folder(s3):
     # Nothing of it arrived: not taken for a removed folder.
     assert get(h, DIR, accept=BROWSER)["statusCode"] == 200
     assert held_back(get(h, DIR, "list"))
+    assert get(h, DIR, "preview")["statusCode"] == 200
     put_anchor(s3, "alb", ".tsync-root", "alb")
     put_file(s3, "alb", "here.txt", [("aaaa-0003", b"here")])
     page = get(h, DIR, accept=BROWSER)
@@ -112,6 +113,24 @@ def test_a_site(s3, monkeypatch):
     assert page["statusCode"] == 200 and '"waiting": true' in page["body"]
     assert held_back(get(h, DIR))
     assert held_back(get(h, DIR, "list"))
+
+
+def test_a_site_on_its_own_domain(s3):
+    h = site_tests.load_handler()
+    s3.create_bucket(Bucket=site_tests.SITES)
+    token = site_tests.TOKEN
+    site_tests.site_folder(s3)
+    manifest = {
+        "v": 1, "expires": 9_999_999_999, "domain": "d", "type": "dir",
+        "folderId": "site", "filename": "site.zip", "site": True,
+    }
+    page = site_tests.on(site_tests.SITES_DOMAIN, "/%s/" % token)
+    share_manifest(s3, token, {**manifest, "pending": True})
+    assert held_back(h.handler(page, None))
+    assert site_tests.published(s3) == []
+    share_manifest(s3, token, manifest)
+    assert h.handler(page, None)["statusCode"] == 200
+    assert "index.html" in site_tests.published(s3)
 
 
 def test_a_revoked_link_is_gone(s3):

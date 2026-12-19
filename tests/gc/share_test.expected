@@ -3,6 +3,7 @@ a.txt: https://s.example/d/<token>, in 7 days
   {"v":1,"expires":<exp>,"domain":"d","type":"file","key":"tsync/d/manifests/.tsync-root/f01e5cbbc09d4fc4-9a0fcd66f030de75","filename":"a.txt","pending":true}
 its preview: a.txt is not an image, a video or an audio file
 once its job ran: not pending
+with another member offline, waited for: false
 
 == a backfill never serves links
 a.txt: refused (refused/other): Sharing is not available for d.

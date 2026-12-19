@@ -438,8 +438,8 @@ A listener sweeps at startup and then on a timer; a share function as its provid
 
 A share marked `pending` ([02 §2.14](../02-remote-model.md#214-share-manifest-json-and-share-artifacts)) names content its store may lack, or hold an older version of. Every share server answers it so, after the checks of §A9.2 and before anything else:
 
-- **`state`** and **`preview`** answer as for any share.
-- **A file**, or a **site share** on a server that publishes sites: `""` asked for by a browser → the share page in waiting mode; every other route → 503 `still being uploaded` with `retry-after: 30`. The file is not served although an older version may be there.
+- **`state`** answers as for any share. **`preview`** answers the stored image, else the logo or the generic image, also when nothing of a folder is there; none is made, since a failure would be remembered (§A9.8).
+- **A file**, or a **site share** on a server that publishes sites: `""` asked for by a browser → the share page in waiting mode; every other route, and every path of the site on a separate sites domain → 503 `still being uploaded` with `retry-after: 30`. The file is not served although an older version may be there.
 - **A folder**: the page in folder mode, with a banner saying that some files may be missing and the archive button disabled, also when nothing of the folder is there. `list`, `f` and `p` answer from what is there. `download`, `prepare` and `progress` → 503 as above, since an archive or a site is built once and would stay incomplete.
 - A 404 about the folder or a name in it is answered 503 as above: absent is not known to mean gone yet.
 - The page asks `state` every 15 s. Once it is no longer pending, waiting mode reloads the page, and folder mode enables the archive and lists again.
