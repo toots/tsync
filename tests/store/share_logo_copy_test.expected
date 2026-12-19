@@ -1,9 +1,14 @@
 tsync/photos/share-logo
 never set: holds nothing, 0 puts, 0 deletes
+  info: http-proxy for photos: share logo copied to cloud
 set: holds one, 1 puts, 0 deletes
 started again: holds one, 1 puts, 0 deletes
+  info: http-proxy for photos: share logo replaced on cloud
 changed: holds two, 2 puts, 0 deletes
+  warn: http-proxy for photos: share logo not copied to cloud yet: no route to the bucket
+  info: http-proxy for photos: share logo replaced on cloud
 changed, three failures: holds three, 3 puts, 0 deletes
 failures left: 0
+  info: http-proxy for photos: share logo deleted from cloud
 unset: holds nothing, 3 puts, 1 deletes
 started again: holds nothing, 3 puts, 1 deletes

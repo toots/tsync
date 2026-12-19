@@ -8,17 +8,14 @@
 open Tsync_core
 open Tsync_store
 
-val max_bytes : int
-
-(** Whether the bytes are a PNG of at most {!max_bytes}. *)
-val valid : string -> bool
-
-(** The bytes of the file at a path. Raises {!Tsync_config.Config.Invalid}
-    naming the domain and the option. *)
+(** The bytes of the PNG at a path, within {!Share_preview.max_bytes} and
+    {!Share_preview.min_side}. Raises {!Tsync_config.Config.Invalid} naming the
+    domain and the option. *)
 val load : domain:Domain_name.t -> string -> string
 
 (** Makes the store hold the logo, or none for [None], writing only on a
-    difference. *)
+    difference and logging what it wrote: another server naming the same store
+    may have put the copy it replaces. *)
 val settle : Store.t -> Domain_name.t -> string option -> unit
 
 (** {!settle}, tried again every [retry] seconds (60) until it succeeds or the

@@ -37,8 +37,15 @@ let resolved what domains =
                   ^ Option.value ~default:"none" b.share_logo)
                 bindings))
 
-let png =
-  "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x03\x20\x00\x00\x01\xa4"
+let png_of width height =
+  let side n =
+    let b = Bytes.create 4 in
+    Bytes.set_int32_be b 0 (Int32.of_int n);
+    Bytes.to_string b
+  in
+  "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" ^ side width ^ side height
+
+let png = png_of 800 420
 
 let load what contents =
   let path = Filename.temp_file "tsync-logo" ".png" in
@@ -69,9 +76,11 @@ let () =
   p "== the file";
   let padded n = Some (png ^ String.make (n - String.length png) 'x') in
   load "a PNG" (Some png);
-  load "at the limit" (padded Logo.max_bytes);
-  load "over the limit" (padded (Logo.max_bytes + 1));
+  load "at the limit" (padded Share_preview.max_bytes);
+  load "over the limit" (padded (Share_preview.max_bytes + 1));
   load "a JPEG" (Some "\xff\xd8\xff\xe0 and then some more bytes");
   load "cut short" (Some (String.sub png 0 20));
-  load "no width" (Some (String.sub png 0 16 ^ String.make 8 '\000'));
+  load "the least sides" (Some (png_of 300 300));
+  load "too narrow" (Some (png_of 299 420));
+  load "too low" (Some (png_of 800 299));
   load "missing" None

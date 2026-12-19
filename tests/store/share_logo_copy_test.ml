@@ -14,6 +14,8 @@ let root =
     (Printf.sprintf "tsync-share-logo-copy-%d" (Unix.getpid ()))
 
 let () =
+  Atomic.set Log.min_level Info;
+  Atomic.set Log.sink (fun level line -> p "  %s: %s" (Log.name level) line);
   Fs.rm_rf root;
   Rt.run_sync (fun () ->
       let puts = ref 0 and deletes = ref 0 and failures = ref 0 in

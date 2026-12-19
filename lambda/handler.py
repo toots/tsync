@@ -725,17 +725,19 @@ def valid_preview(b):
     return bool(d) and max(d) == PREVIEW_SIZE and min(d) >= PREVIEW_MIN_SIDE
 
 
-LOGO_MAX_BYTES = 1024 * 1024
 # The signature, then IHDR, the first chunk: its length and name.
 PNG_HEADER = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
 
 
 def valid_logo(b):
-    """A PNG of at most LOGO_MAX_BYTES whose width and height are in range."""
+    """A PNG within the preview image's size cap and least side."""
     return (
-        24 <= len(b) <= LOGO_MAX_BYTES
+        24 <= len(b) <= PREVIEW_MAX_BYTES
         and b.startswith(PNG_HEADER)
-        and all(0 < int.from_bytes(b[i:i + 4], "big") < 1 << 31 for i in (16, 20))
+        and all(
+            PREVIEW_MIN_SIDE <= int.from_bytes(b[i:i + 4], "big") < 1 << 31
+            for i in (16, 20)
+        )
     )
 
 

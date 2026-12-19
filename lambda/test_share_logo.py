@@ -46,12 +46,13 @@ def test_the_logo_replaces_the_generic_image(s3):
 def test_an_invalid_logo_is_ignored(s3):
     h = load_handler()
     token = dir_share(s3, "e2", "f")
-    largest = png(size=h.LOGO_MAX_BYTES)
-    for bad in (b"", jpeg(800, 450), png()[:20], png(width=0), png(height=1 << 31), largest + b"x"):
+    largest = png(size=h.PREVIEW_MAX_BYTES)
+    for bad in (b"", jpeg(800, 450), png()[:20], png(width=299), png(height=299), png(height=1 << 31), largest + b"x"):
         put(s3, LOGO_KEY, bad)
         assert preview(h, token) == ("image/png", CARD)
-    put(s3, LOGO_KEY, largest)
-    assert preview(h, token) == ("image/png", largest)
+    for good in (png(width=300, height=300), largest):
+        put(s3, LOGO_KEY, good)
+        assert preview(h, token) == ("image/png", good)
 
 
 def test_a_shared_picture_keeps_its_own_preview(s3):
