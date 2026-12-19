@@ -496,7 +496,15 @@
 (executable
  (name share_logo_test)
  (modules share_logo_test)
- (libraries contract tsync_core tsync_store tsync_remote tsync_http tsync_http_proxy unix yojson))
+ (libraries
+  contract
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_http
+  tsync_http_proxy
+  unix
+  yojson))
 
 (rule
  (with-stdout-to
