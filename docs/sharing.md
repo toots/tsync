@@ -19,7 +19,7 @@ tsync share --clear-cache              # delete downloads the share server prepa
 
 Clearing the cache leaves links working.
 
-A file can only be shared once it has been uploaded to the store that serves links.
+A link works as soon as it is made. When a tsync server hands out links of its bucket (see *Both* below) and the bucket is still behind, what you shared is uploaded ahead of everything else. Until it is there, a file's link shows a page saying it is being uploaded, and opens the file when it is ready; a folder's link shows the files already there, and offers the zip once they all are. Other programs get a "503, try again later" answer. A file this machine has not uploaded yet cannot be shared: `tsync share` says there is no such file.
 
 Something has to answer those links. Two options:
 
@@ -35,7 +35,7 @@ Something has to answer those links. Two options:
 
 The function, and everything it needs, comes from the [Terraform config](../terraform/README.md), for S3 and for GCS, and `tsync config --edit` fills `shareUrl` from it. With several backends, the first that can serve links does. A backfill never serves links: it may lag behind the main.
 
-**Both.** A server whose domain also has a replica (not a backfill) with a `shareUrl` can send its clients' links there: set `"shares"` on its `http-proxy` frontend to that backend's name, e.g. `"shares": "cloud"`. The links then point at the function, and the files never cross the server's uplink. A link can only be made once the file has reached the replica.
+**Both.** A server whose domain also has a replica (not a backfill) with a `shareUrl` can send its clients' links there: set `"shares"` on its `http-proxy` frontend to that backend's name, e.g. `"shares": "cloud"`. The links then point at the function, and the files never cross the server's uplink. A link made before the file has reached the replica puts it first in line. The function must know about this: run Terraform before upgrading the server.
 
 `tsync share` answers "Sharing is not available" when neither is set up.
 

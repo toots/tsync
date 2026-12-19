@@ -75,7 +75,7 @@ module Make (C : Context.S) = struct
     if not (expires > 0. && Float.is_finite expires) then
       Fail.raise_ Fail.Invalid "a share's lifetime must be finite and positive";
     let m, url = chosen ?member () in
-    let target, filename, present =
+    let target, filename =
       match T.find Folder_id.root (segs rel) with
         | `Missing ->
             Fail.raise_ Fail.Absent "%s: no such file or folder in %s" rel name
@@ -90,8 +90,7 @@ module Make (C : Context.S) = struct
             in
             let key = Key.child d parent (Names.leaf_of rel) in
             ( [("type", `String "file"); ("key", `String (Key.to_string key))],
-              (if rel = "" then manifest.name else Names.leaf_of rel),
-              m.store.head_opt key <> None )
+              if rel = "" then manifest.name else Names.leaf_of rel )
         | `Folder id ->
             if T.children id = [] then
               Fail.raise_ Fail.Absent "%s: an empty folder has nothing to share"
@@ -103,34 +102,33 @@ module Make (C : Context.S) = struct
                 ("type", `String "dir");
                 ("folderId", `String (Folder_id.to_string id));
               ],
-              (if rel = "" then name else Names.leaf_of rel) ^ ".zip",
-              m.store.list_prefix ~max_keys:1 (Key.namespace d id) <> [] )
+              (if rel = "" then name else Names.leaf_of rel) ^ ".zip" )
     in
-    if not present then
-      Fail.raise_ Fail.Refused "%s is not on %s yet"
-        (if rel = "" then "/" else rel)
-        m.name;
     let expires = Float.round (Unix.gettimeofday () +. expires) in
     let manifest = body ~expires ~target ~filename ~site in
     let token =
       match token with
         | None ->
             let token = Ids.token () in
-            m.store.put
-              (Option.get (Key.share token))
-              (Bigstring.of_string manifest);
+            Composite.put_share C.composite m ~token manifest (fun body ->
+                m.store.put
+                  (Option.get (Key.share token))
+                  (Bigstring.of_string body));
             token
         | Some t when not (creatable t) ->
             Fail.raise_ Fail.Invalid
               "a token is 32 to 128 lowercase hex characters"
         | Some t -> (
             match
-              m.store.put_if_absent
-                (Option.get (Key.share t))
-                (Bigstring.of_string manifest)
+              Composite.put_share C.composite m ~token:t manifest (fun body ->
+                  m.store.put_if_absent
+                    (Option.get (Key.share t))
+                    (Bigstring.of_string body))
             with
               | Won -> t
-              | Held b when Bigstring.to_string b = manifest -> t
+              | Held b when Share_manifest.same (Bigstring.to_string b) manifest
+                ->
+                  t
               | Held _ -> Fail.raise_ Fail.Exists "the token %s is taken" t)
     in
     { url = link url token; expires }
@@ -230,6 +228,37 @@ module Make (C : Context.S) = struct
           (match !unpublished with f :: _ -> raise (Fail.E f) | [] -> ());
           found
 
+  (* The manifest is asked for less and less often: an upload may take days. *)
+  let await_uploaded s =
+    let pending key =
+      List.exists
+        (fun (m : Composite.member) ->
+          match m.store.get_opt key with
+            | None -> false
+            | Some b -> (
+                let body = Bigstring.to_string b in
+                match Share_manifest.fields body with
+                  | Some f ->
+                      Share_manifest.pending f
+                      && Option.fold ~none:false
+                           ~some:(fun e -> e > Unix.gettimeofday ())
+                           (Share_manifest.expires f)
+                  | None -> false))
+        (Composite.members C.composite)
+    in
+    let rec wait key n =
+      let again =
+        try pending key
+        with Fail.E f ->
+          Log.debug "share: waiting for an upload: %s" f.reason;
+          true
+      in
+      if again then (
+        Stop.sleep (Dqueue.backoff n);
+        wait key (n + 1))
+    in
+    Option.iter (fun key -> wait key 5) (Key.share (token_of s))
+
   let field f k =
     match List.assoc_opt k f with Some (`String s) -> Some s | _ -> None
 
@@ -268,7 +297,9 @@ module Make (C : Context.S) = struct
               (m.store.capabilities Key.shares).share_url )
           with
             | Some "file", Some kind, Some url ->
-                if not (Share_preview.available ()) then
+                if Share_manifest.pending f then
+                  `Not_made (filename ^ " is still being uploaded")
+                else if not (Share_preview.available ()) then
                   `Not_made "this build cannot make preview images"
                 else (
                   match Share_preview.make ~kind (link url token ^ "/f") with

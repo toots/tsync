@@ -11,7 +11,10 @@ type route = {
   domain_settings : Store.domain_settings;
   wake : unit -> unit;
   store : Store.t;
-  share : [ `Off | `Self of Share_server.t | `Member of Composite.member ];
+  share :
+    [ `Off
+    | `Self of Share_server.t
+    | `Member of Composite.t * Composite.member ];
 }
 
 let default_max_concurrent = 16
@@ -412,7 +415,7 @@ let is_manifest_name name =
 (* §A4.3: where a route's share-space operations go. *)
 let share_store route =
   match route.share with
-    | `Member (m : Composite.member) -> m.store
+    | `Member (_, (m : Composite.member)) -> m.store
     | `Off | `Self _ -> route.store
 
 let stored_domain route name =
@@ -663,30 +666,19 @@ let read_within t (r : Server.request) read_body limit =
                   answer (text 413 "too large")
               | Rt.Timeout -> answer (text 408 "body too slow"))
 
-(* §A4.6: a link is handed out only once the member holds what it shares. *)
-let on_member t route k body =
+(* §A4.6: [write] given the body to store, marked pending while the member may
+   lack what the share names. *)
+let put_shared t route k body write =
+  let name = Key.to_string k and text = Bigstring.to_string body in
   match route.share with
-    | `Member (m : Composite.member)
-      when is_manifest_name (Key.to_string k)
+    | `Member (composite, (m : Composite.member))
+      when is_manifest_name name
            && Result.is_error
-                (Tsync_setup_link.Setup_link.stored_of_string
-                   (Bigstring.to_string body)) ->
-        let share =
-          match Share_server.manifest_share (Bigstring.to_string body) with
-            | Some share -> share
-            | None -> bad_request t
-        in
-        let held, name =
-          match share.target with
-            | `File key -> (m.store.head_opt key <> None, share.filename)
-            | `Dir id ->
-                ( m.store.list_prefix ~max_keys:1 (Key.namespace route.domain id)
-                  <> [],
-                  Filename.remove_extension share.filename )
-        in
-        if not held then
-          Fail.raise_ Fail.Refused "%s is not on %s yet" name m.name
-    | _ -> ()
+                (Tsync_setup_link.Setup_link.stored_of_string text) ->
+        if Share_manifest.decode text = None then bad_request t;
+        Composite.put_share composite m ~token:(Key.leaf k) text (fun body ->
+            write (Bigstring.of_string body))
+    | _ -> write body
 
 (* §A4.5: a share manifest may be written on a read-only route. *)
 let writable route k =
@@ -807,13 +799,11 @@ let execute ?(partial = false) t route op body =
           | None -> empty 404)
     | Put k ->
         writable route k;
-        on_member t route k body;
-        s.put k body;
+        put_shared t route k body (s.put k);
         empty 200
     | Claim k -> (
         writable route k;
-        on_member t route k body;
-        match s.put_if_absent k body with
+        match put_shared t route k body (s.put_if_absent k) with
           | Won ->
               (* publication §4.6: the serving owner projects the entry. *)
               if Key.under (Key.log route.domain) k then (
@@ -824,10 +814,15 @@ let execute ?(partial = false) t route op body =
                         changed push route.domain body))
                   t.push);
               { Server.status = 200; headers = []; body = Bigstring body }
+          (* §A4.6: a claim sent again finds its own manifest, marked. *)
+          | Held b
+            when in_share_space (Key.to_string k)
+                 && Share_manifest.same (Bigstring.to_string b)
+                      (Bigstring.to_string body) ->
+              { Server.status = 200; headers = []; body = Bigstring body }
           | Held b -> { Server.status = 200; headers = []; body = Bigstring b })
     | Put_if_unchanged (k, etag) -> (
         writable route k;
-        on_member t route k body;
         let expected =
           Option.map
             (fun etag ->
@@ -840,7 +835,10 @@ let execute ?(partial = false) t route op body =
               })
             etag
         in
-        match s.put_if_unchanged k body expected with
+        match
+          put_shared t route k body (fun body ->
+              s.put_if_unchanged k body expected)
+        with
           | Written -> empty 200
           | Changed -> empty 412)
     | Checksum (k, algo) -> (
@@ -932,7 +930,7 @@ let execute ?(partial = false) t route op body =
         in
         match route.share with
           | `Self _ -> json (`Assoc [("self", `Bool true)])
-          | `Member m -> url m.store
+          | `Member (_, m) -> url m.store
           | `Off -> url s)
     | Domain_settings _ ->
         json (Store.domain_settings_to_json route.domain_settings)
@@ -1571,7 +1569,7 @@ let copy_logos bindings routes logos =
   List.iter2
     (fun ((b : Proxy_options.binding), route) logo ->
       match route.share with
-        | `Member m when not (Proxy_options.is_peer b.domain m.name) ->
+        | `Member (_, m) when not (Proxy_options.is_peer b.domain m.name) ->
             Rt.spawn ~name:"share logo" (fun () ->
                 Share_logo.keep_copy m.store route.domain logo)
         | _ -> ())
@@ -1647,7 +1645,8 @@ let run config =
                         `Self
                           (Share_server.of_context ?logo
                              (Tsync_domain.Domain.context domain))
-                    | `Member name -> `Member (share_member domain name));
+                    | `Member name ->
+                        `Member (domain.composite, share_member domain name));
               })
             bindings logos
         in

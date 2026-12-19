@@ -87,8 +87,9 @@ listed to another domain: false, read by it: refused/denied
 deleted: true
 == shares on a member (§A4.6)
 share url: https://cloud.example
-a link before the member holds its file: refused/other: proxy-m put: HTTP 409: f.mkv is not on cloud yet
-once it does: ok
+a link before the member holds its file: ok, stored marked pending
+claimed again: won
+once the owner ran: stored as sent, the file there true
 the manifest on the member true, on the main false
 read back through the listener: true
 == a backend that throttles for two seconds

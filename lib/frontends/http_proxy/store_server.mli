@@ -17,7 +17,9 @@ type route = {
           entries created here *)
   store : Tsync_store.Store.t;
   share :
-    [ `Off | `Self of Share_server.t | `Member of Tsync_store.Composite.member ];
+    [ `Off
+    | `Self of Share_server.t
+    | `Member of Tsync_store.Composite.t * Tsync_store.Composite.member ];
 }
 
 type t

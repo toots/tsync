@@ -738,8 +738,10 @@ Token, expiry, overwrite and revocation rules are
 - **`create(rel, expires, token?)`**: resolve `rel` through the composite: a file manifest → a file
   share (filename = its leaf); a folder (marker, else the local folder-id index, never minted) with at
   least one child → a folder share (the root's filename is `<domain>.zip`); else `Share_not_found`.
-  The object MUST be present **on the chosen member** (a head there, or for a folder its namespace
-  listing); otherwise `Share_unavailable "<rel> is not on <member> yet"`. The manifest is written to
+  The link is made at once, whether or not the chosen member holds the object yet: on a copy the
+  manifest goes through `put_share`
+  ([replication §4.3](algorithms/replication.md#43-running-jobs-every-job-converges-a-key-on-the-source)),
+  which marks it pending and puts its content ahead of what the copy owes. The manifest is written to
   the chosen member directly, not through the composite (shares sit outside every domain root, so a
   read-only domain can share), never overwriting an existing one. Every share has a finite expiry,
   `SHARE_DEFAULT_EXPIRY` unless the caller chooses another. Returns `<share URL>/<token>`.
@@ -749,6 +751,7 @@ Token, expiry, overwrite and revocation rules are
   link once (a `GET` of `<share URL>/<token>` that follows no redirect), as background work that never
   delays nor fails the creation, so the share server publishes the site before its first visitor
   ([http-proxy §A9.9](frontends/http-proxy.md#a99-site-shares)); a failure is logged at debug level.
+  While the share is pending, this and `preview` wait for it, for as long as the owner runs.
 - **`preview(token | url)`**: a separate operation, so `create` returns the link without waiting on a
   decoder. For a file share of an image, a video or an audio file, a host with a thumbnailer makes
   the preview image ([http-proxy §A9.8](frontends/http-proxy.md#a98-preview-image)) through the

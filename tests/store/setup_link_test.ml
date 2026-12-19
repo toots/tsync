@@ -73,6 +73,17 @@ let () =
       let local name = Local.create ~name (Filename.concat root name) in
       let cloud = local "cloud" in
       let photos = local "photos" in
+      let cloud_member =
+        { Composite.name = "cloud"; role = Replica; store = cloud }
+      in
+      let composite_m =
+        Composite.create ~domain:(Domain_name.v "m")
+          ~data_dir:(Filename.concat root "data-m")
+          ~owner:false ~poke:ignore
+          ~knowledge:
+            { Composite.is_index = Fun.const false; is_log = Fun.const false }
+          [{ name = "main"; role = Main; store = local "m" }; cloud_member]
+      in
       let proxy =
         P.create ~max_concurrent:4
           [
@@ -80,9 +91,7 @@ let () =
             route ~secret:other_secret "notes" (local "notes");
             route ~secret ~read_only:true "films" (local "films");
             route ~secret "m" (local "m")
-              ~share:
-                (`Member
-                   { Composite.name = "cloud"; role = Replica; store = cloud });
+              ~share:(`Member (composite_m, cloud_member));
           ]
       in
       let server =

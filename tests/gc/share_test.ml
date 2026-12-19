@@ -84,13 +84,14 @@ let () =
   in
   Rt.run_sync (fun () ->
       put main objects;
-      let module S =
-        Share.Make
-          ((val context
-                  [
-                    { name = "main"; role = Main; store = main };
-                    { name = "copy"; role = Replica; store = copy };
-                  ])) in
+      let module C =
+        (val context
+               [
+                 { name = "main"; role = Main; store = main };
+                 { name = "copy"; role = Replica; store = copy };
+               ])
+      in
+      let module S = Share.Make (C) in
       let token_of url =
         String.sub url
           (String.rindex url '/' + 1)
@@ -121,8 +122,17 @@ let () =
               p "%s: refused (%s): %s\n" label (Fail.kind_name f.kind) f.reason;
               None
       in
-      p "== the object must be on the member serving links\n";
-      ignore (create "a.txt" "a.txt");
+      p "== the member serving links lacks the object\n";
+      let pending = Option.get (create "a.txt" "a.txt") in
+      p "its preview: %s\n"
+        (match S.preview pending.url with
+          | `Made -> "made"
+          | `Not_made why -> why);
+      Composite.start C.composite;
+      S.await_uploaded pending.url;
+      p "once its job ran: %s\n"
+        (if Text.contains (manifest pending.url) "pending" then "pending"
+         else "not pending");
       put copy objects;
       p "\n== a backfill never serves links\n";
       (let module B =

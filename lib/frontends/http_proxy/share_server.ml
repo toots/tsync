@@ -41,65 +41,12 @@ let of_context ?logo (module C : Context.S) =
     anchor = T.anchor;
   }
 
-type share = {
-  target : [ `File of Key.t | `Dir of Folder_id.t ];
-  filename : string;
-  site : bool;
-}
-
 exception Refused of Server.response
 
 let refuse status msg = raise (Refused (Server.text status msg))
 
-let parse_manifest body =
-  match Yojson.Safe.from_string body with
-    | `Assoc f -> Some f
-    | _ | (exception Yojson.Json_error _) -> None
-
 let manifest_domain body =
-  Option.bind (parse_manifest body) (fun f ->
-      match List.assoc_opt "domain" f with
-        | Some (`String d) -> Result.to_option (Domain_name.of_string d)
-        | _ -> None)
-
-(* 02 §2.14: what a manifest of [domain] shares, or the 502 reason. *)
-let target_of domain f =
-  let str k =
-    match List.assoc_opt k f with Some (`String s) -> Some s | _ -> None
-  in
-  match str "type" with
-    | Some "file" -> (
-        match Option.bind (str "key") Key.of_string with
-          | Some k
-            when Key.under (Key.manifests domain) k
-                 && Key.folder_of_namespace_key domain k <> None ->
-              Ok (`File k)
-          | _ -> Error "corrupt share manifest")
-    | Some "dir" -> (
-        match Option.bind (str "folderId") Folder_id.of_string with
-          | Some id -> Ok (`Dir id)
-          | None -> Error "corrupt share manifest")
-    | _ -> Error "unknown share type"
-
-let filename_of f =
-  match List.assoc_opt "filename" f with Some (`String s) -> s | _ -> "share"
-
-(* 02 §2.14: [site] is [true], on a folder share only. *)
-let site_of target f =
-  match (List.assoc_opt "site" f, target) with
-    | None, _ -> Ok false
-    | Some (`Bool true), `Dir _ -> Ok true
-    | _ -> Error "corrupt share manifest"
-
-let manifest_share body =
-  match (parse_manifest body, manifest_domain body) with
-    | Some f, Some d ->
-        Result.to_option
-          (Result.bind (target_of d f) (fun target ->
-               Result.map
-                 (fun site -> { target; filename = filename_of f; site })
-                 (site_of target f)))
-    | _ -> None
+  Option.bind (Share_manifest.fields body) Share_manifest.domain
 
 (* 02 §2.14, security §6.3: an invalid manifest is 502, another domain's is
    absent. *)
@@ -112,38 +59,28 @@ let load t token =
       | Some b -> Bigstring.to_string b
       | None -> refuse 404 "not found"
   in
-  let f =
-    match parse_manifest body with
-      | Some f -> f
-      | None -> refuse 502 "corrupt share manifest"
-  in
-  let str k =
-    match List.assoc_opt k f with Some (`String s) -> Some s | _ -> None
-  in
+  let or_corrupt = function
+    | Some v -> v
+    | None -> refuse 502 "corrupt share manifest"
+  and or_refuse = function Ok v -> v | Error why -> refuse 502 why in
+  let f = or_corrupt (Share_manifest.fields body) in
   if List.assoc_opt "v" f <> Some (`Int 1) then
     refuse 502 "corrupt share manifest";
-  let domain =
-    match Option.map Domain_name.of_string (str "domain") with
-      | Some (Ok d) -> d
-      | _ -> refuse 502 "corrupt share manifest"
-  in
+  let domain = or_corrupt (Share_manifest.domain f) in
   if not (Domain_name.equal domain t.domain) then refuse 404 "not found";
   if Result.is_ok (Tsync_setup_link.Setup_link.stored_of_string body) then
     refuse 404 "not found";
-  let expires =
-    match List.assoc_opt "expires" f with
-      | Some (`Int n) -> float_of_int n
-      | Some (`Float x) -> x
-      | _ -> refuse 410 "link expired"
-  in
-  if expires < Unix.gettimeofday () then refuse 410 "link expired";
-  let target =
-    match target_of domain f with Ok t -> t | Error m -> refuse 502 m
-  in
-  let site =
-    match site_of target f with Ok s -> s | Error m -> refuse 502 m
-  in
-  { target; filename = filename_of f; site }
+  (match Share_manifest.expires f with
+    | Some expires when expires >= Unix.gettimeofday () -> ()
+    | _ -> refuse 410 "link expired");
+  let target = or_refuse (Share_manifest.target domain f) in
+  {
+    Share_manifest.domain;
+    target;
+    site = or_refuse (Share_manifest.site target f);
+    filename = Share_manifest.filename f;
+    pending = Share_manifest.pending f;
+  }
 
 let claims t token =
   match load t token with _ -> true | exception Refused _ -> false
@@ -261,7 +198,7 @@ let origin ~tls (r : Server.request) =
   in
   scheme ^ "://" ^ host
 
-let share_page ~origin ~token share =
+let share_page ?(waiting = false) ~origin ~token (share : Share_manifest.t) =
   let file = match share.target with `File _ -> true | `Dir _ -> false in
   let title = if file then share.filename else stem share.filename in
   let kinds =
@@ -285,12 +222,16 @@ let share_page ~origin ~token share =
           script_json
             (`Assoc
                ([("base", `String ("/s/" ^ token)); ("title", `String title)]
-               @ if file then [("file", `Bool true)] else [])) );
+               @ (if file then [("file", `Bool true)] else [])
+               @ (if share.pending then [("pending", `Bool true)] else [])
+               @ if waiting then [("waiting", `Bool true)] else [])) );
       ]
   in
   {
     Server.status = 200;
-    headers = ("cache-control", "private") :: html_headers;
+    headers =
+      ("cache-control", if share.pending then "no-store" else "private")
+      :: html_headers;
     body = String page;
   }
 
@@ -749,7 +690,7 @@ let make_preview ~self ~token ~key ~kind t manifest =
                   Hashtbl.replace failed token ());
               None)
 
-let preview ~self ~token t share =
+let preview ~self ~token t (share : Share_manifest.t) =
   let key = Option.get (Key.share_preview t.domain token) in
   let image =
     match (share.target, Share_preview.kind_of_name share.filename) with
@@ -769,80 +710,130 @@ let preview ~self ~token t share =
         image_response ~content_type:"image/png"
           (String (match t.logo with Some b -> b | None -> Lazy.force card))
 
+(* §A9.10 *)
+let still_uploading () =
+  let r = Server.text 503 "still being uploaded" in
+  {
+    r with
+    headers =
+      ("retry-after", "30") :: ("cache-control", "no-store") :: r.headers;
+  }
+
+let state_response (share : Share_manifest.t) =
+  let r = json (`Assoc [("pending", `Bool share.pending)]) in
+  { r with headers = ("cache-control", "no-store") :: r.headers }
+
+(* §A9.10: the page of a pending folder is shown before any of it is there. *)
+let page_folder t (share : Share_manifest.t) id =
+  if not share.pending then live_folder t id
+
+(* §A9.10: the answer to a request a pending share holds back; [None] when the
+   ordinary one stands, what is there of a folder. *)
+let held_back ~sites ~page (share : Share_manifest.t) sub r =
+  let whole =
+    match share.target with
+      | `File _ -> true
+      | `Dir _ -> share.site && sites <> None && not (preview_fetcher r)
+  in
+  match sub with
+    | _ when not share.pending -> None
+    | "preview" | "state" -> None
+    | "" when whole && wants_html r -> Some (page ())
+    | _ when whole -> Some (still_uploading ())
+    | "download" | "prepare" | "progress" -> Some (still_uploading ())
+    | _ -> None
+
 let handle ?self ?sites ~tls ~max_zip_members ~token ~sub t (r : Server.request)
     params =
   try
     let share = load t token in
     let param k = List.assoc_opt k params in
     let share_page = share_page ~origin:(origin ~tls r) ~token in
-    match (share.target, sub) with
-      | _, "preview" -> preview ~self ~token t share
-      | `File key, "" when media share.filename ->
-          let m = servable (manifest_at t key) in
-          let response =
-            if wants_html r then share_page share
-            else file_response t r ~name:share.filename ~inline:false m
-          in
-          {
-            response with
-            headers = ("vary", "accept, user-agent") :: response.headers;
-          }
-      | `File key, ("" | "download") ->
-          file_response t r ~name:share.filename ~inline:false
-            (manifest_at t key)
-      | `File key, "f" ->
-          let m = servable (manifest_at t key) in
-          if param "json" = Some "1" then
-            file_json t ~url:("/s/" ^ token ^ "/f") ~name:share.filename m
-          else file_response t r ~name:share.filename ~inline:true m
-      | `Dir id, "" -> (
-          live_folder t id;
-          match sites with
-            | Some sites when share.site && not (preview_fetcher r) ->
-                site_response t sites ~token id
-            | _ -> share_page share)
-      | `Dir id, "download" ->
-          live_folder t id;
-          zip_response t ~max_members:max_zip_members id share.filename
-      | `Dir id, ("prepare" | "progress") ->
-          (* §A9.3: the archive is streamed, so it is always ready. *)
-          live_folder t id;
-          json (`Assoc [("state", `String "ready")])
-      | `Dir id, "list" -> (
-          live_folder t id;
-          match
-            t.find id (path_parts (Option.value ~default:"" (param "path")))
-          with
-            | `Folder f -> json (listing t f)
-            | _ -> refuse 404 "not found")
-      | `Dir id, sub when sub = "p" || String.starts_with ~prefix:"p/" sub -> (
-          live_folder t id;
-          let parts =
-            url_path_parts (String.sub sub 1 (String.length sub - 1))
-          in
-          if parts = [] then refuse 400 "bad path";
-          match t.find id parts with
-            | `File m ->
-                file_response t r
-                  ~name:(List.nth parts (List.length parts - 1))
-                  ~inline:true m
-            | _ -> refuse 404 "not found")
-      | `Dir id, "f" -> (
-          live_folder t id;
-          let parts = path_parts (Option.value ~default:"" (param "path")) in
-          if parts = [] then refuse 400 "bad path";
-          match t.find id parts with
-            | `File m ->
-                let name = List.nth parts (List.length parts - 1) in
-                if param "json" = Some "1" then
-                  file_json t
-                    ~url:
-                      ("/s/" ^ token ^ "/f?path="
-                      ^ pct_path (String.concat "/" parts))
-                    ~name m
-                else file_response t r ~name ~inline:(param "dl" <> Some "1") m
-            | _ -> refuse 404 "not found")
-      | _ -> refuse 404 "not found"
+    let page () = share_page ~waiting:true share in
+    match held_back ~sites ~page share sub r with
+      | Some response -> response
+      | None -> (
+          try
+            match (share.target, sub) with
+              | _, "preview" -> preview ~self ~token t share
+              | _, "state" -> state_response share
+              | `File key, "" when media share.filename ->
+                  let m = servable (manifest_at t key) in
+                  let response =
+                    if wants_html r then share_page share
+                    else file_response t r ~name:share.filename ~inline:false m
+                  in
+                  {
+                    response with
+                    headers = ("vary", "accept, user-agent") :: response.headers;
+                  }
+              | `File key, ("" | "download") ->
+                  file_response t r ~name:share.filename ~inline:false
+                    (manifest_at t key)
+              | `File key, "f" ->
+                  let m = servable (manifest_at t key) in
+                  if param "json" = Some "1" then
+                    file_json t
+                      ~url:("/s/" ^ token ^ "/f")
+                      ~name:share.filename m
+                  else file_response t r ~name:share.filename ~inline:true m
+              | `Dir id, "" -> (
+                  page_folder t share id;
+                  match sites with
+                    | Some sites when share.site && not (preview_fetcher r) ->
+                        site_response t sites ~token id
+                    | _ -> share_page share)
+              | `Dir id, "download" ->
+                  live_folder t id;
+                  zip_response t ~max_members:max_zip_members id share.filename
+              | `Dir id, ("prepare" | "progress") ->
+                  (* §A9.3: the archive is streamed, so it is always ready. *)
+                  live_folder t id;
+                  json (`Assoc [("state", `String "ready")])
+              | `Dir id, "list" -> (
+                  live_folder t id;
+                  match
+                    t.find id
+                      (path_parts (Option.value ~default:"" (param "path")))
+                  with
+                    | `Folder f -> json (listing t f)
+                    | _ -> refuse 404 "not found")
+              | `Dir id, sub
+                when sub = "p" || String.starts_with ~prefix:"p/" sub -> (
+                  live_folder t id;
+                  let parts =
+                    url_path_parts (String.sub sub 1 (String.length sub - 1))
+                  in
+                  if parts = [] then refuse 400 "bad path";
+                  match t.find id parts with
+                    | `File m ->
+                        file_response t r
+                          ~name:(List.nth parts (List.length parts - 1))
+                          ~inline:true m
+                    | _ -> refuse 404 "not found")
+              | `Dir id, "f" -> (
+                  live_folder t id;
+                  let parts =
+                    path_parts (Option.value ~default:"" (param "path"))
+                  in
+                  if parts = [] then refuse 400 "bad path";
+                  match t.find id parts with
+                    | `File m ->
+                        let name = List.nth parts (List.length parts - 1) in
+                        if param "json" = Some "1" then
+                          file_json t
+                            ~url:
+                              ("/s/" ^ token ^ "/f?path="
+                              ^ pct_path (String.concat "/" parts))
+                            ~name m
+                        else
+                          file_response t r ~name
+                            ~inline:(param "dl" <> Some "1")
+                            m
+                    | _ -> refuse 404 "not found")
+              | _ -> refuse 404 "not found"
+          with Refused { status = 404; _ } when share.pending ->
+            still_uploading ())
   with
     | Refused response -> response
     | Fail.E f ->

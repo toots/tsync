@@ -16,11 +16,12 @@ val publish : string -> unit
 module Make (_ : Tsync_remote.Context.S) : sig
   (** [rel] is a domain path ([""] the whole domain); [expires] seconds from
       now. ABSENT when nothing is at [rel] or a folder is empty; REFUSED when no
-      member serves share links or the object is not on the chosen one yet;
-      EXISTS when [token] holds another share. [member] is the one to make it
-      on, from {!Tsync_config.Config.share_member_name}. [site]: a site share of
-      a folder with an index page (http-proxy §A9.9); ABSENT for a file or a
-      folder without one. *)
+      member serves share links; a chosen member that may lack the object is
+      given the share pending ({!Tsync_store.Composite.put_share}); EXISTS when
+      [token] holds another share. [member] is the one to make it on, from
+      {!Tsync_config.Config.share_member_name}. [site]: a site share of a folder
+      with an index page (http-proxy §A9.9); ABSENT for a file or a folder
+      without one. *)
   val create :
     ?expires:float ->
     ?token:string ->
@@ -41,6 +42,10 @@ module Make (_ : Tsync_remote.Context.S) : sig
       to [SHARE_PREVIEW_TIMEOUT]; the creator runs it after {!create} returned.
   *)
   val preview : string -> [ `Made | `Not_made of string ]
+
+  (** A token or a link: returns once the share is not pending, or is gone or
+      expired. Blocks for as long as the upload takes. *)
+  val await_uploaded : string -> unit
 
   (** Cached share artifacts on every member: objects and bytes deleted. *)
   val clear_cache : unit -> int * int

@@ -1,0 +1,36 @@
+== a file not there
+  f1, a browser: 200, cache-control no-store, retry-after -: page: file pending waiting
+  f1: 503, cache-control no-store, retry-after 30: still being uploaded
+  f1/download: 503, cache-control no-store, retry-after 30: still being uploaded
+  f1/f: 503, cache-control no-store, retry-after 30: still being uploaded
+  f1/state: 200, cache-control no-store, retry-after -: {"pending":true}
+== an older version there
+  f1, a browser: 200, cache-control no-store, retry-after -: page: file pending waiting
+  f1/f: 503, cache-control no-store, retry-after 30: still being uploaded
+== ready
+  f1/f: 200, cache-control -, retry-after -: {"url":"/s/f1/f","name":"a.txt","contentType":"text/plain; charset=utf-8","size":262144}
+  f1/state: 200, cache-control no-store, retry-after -: {"pending":false}
+== a folder not there
+  d1, a browser: 200, cache-control no-store, retry-after -: page: pending
+  d1/list: 503, cache-control no-store, retry-after 30: still being uploaded
+  d1/prepare: 503, cache-control no-store, retry-after 30: still being uploaded
+== a folder partly there
+  d1, a browser: 200, cache-control no-store, retry-after -: page: pending
+  d1/list: 200, cache-control -, retry-after -: {"dirs":[],"files":[{"name":"b.txt","size":262144}]}
+  d1/p/c.txt: 503, cache-control no-store, retry-after 30: still being uploaded
+  d1/download: 503, cache-control no-store, retry-after 30: still being uploaded
+  d1/prepare: 503, cache-control no-store, retry-after 30: still being uploaded
+  d1/progress: 503, cache-control no-store, retry-after 30: still being uploaded
+  d1/state: 200, cache-control no-store, retry-after -: {"pending":true}
+  d1/f: 200, cache-control -, retry-after -: {"url":"/s/d1/f?path=b.txt","name":"b.txt","contentType":"text/plain; charset=utf-8","size":262144}
+== ready
+  d1, a browser: 200, cache-control private, retry-after -: page:
+  d1/prepare: 200, cache-control -, retry-after -: {"state":"ready"}
+  d1/p/c.txt: 404, cache-control -, retry-after -: not found
+  d1/state: 200, cache-control no-store, retry-after -: {"pending":false}
+== a site
+  e1, a browser: 200, cache-control no-store, retry-after -: page: pending waiting
+  e1: 503, cache-control no-store, retry-after 30: still being uploaded
+  published: false
+  without a sites root:
+  e1, a browser: 200, cache-control no-store, retry-after -: page: pending
