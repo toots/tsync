@@ -16,6 +16,7 @@ Not normative. Finding numbers refer to [the 2026-10-01 review](../../review/202
 | Accepting at a copy, submission | `submit`: the owner posts, any other process creates the record and calls `poke` |
 | Chunk forward | `forward_chunk`, bounded by the copy's `forwards` semaphore (`max_forwards = 4`), `Store.Best_effort` |
 | Running jobs (§4.3) | `run_job`, `run_job_body`, `sync`, `ensure_chunk`; three restarts when the referrer changed |
+| Share jobs, yielding (§4.3) | `put_share` (the creator and the listener both go through it), `owe_share`, `behind`, `run_share`, `bring_file`, `bring_folder`, `settle_share`; `sync ~between`; the manifest is read by `Share_manifest` (`lib/core/share_manifest.ml`) |
 | Chunk memo (§4.4) | `Copy_memo` (`look`, `trusted`, `holds`, `note`, `learn_shard`, `forget`), its keys in a `Chunk_set` |
 | Single runner (§4.5) | `Composite.start`, `rescan`, `rearm`, `pause`, `resume`, `settle`, called by `Engine` |
 | Read path (§4.6) | `authority` (the main, else the first archive) answers every key that is not a chunk; `read ~chunk`, `ask`, `walk`, `unreachable_of` for chunks; `compute_checksum` by the authority |
@@ -28,7 +29,7 @@ Not normative. Finding numbers refer to [the 2026-10-01 review](../../review/202
 | Mirror (§4.10) | `Store_mirror.Make.mirror` (`lib/gc/store_mirror.ml`) |
 | Integrity repair (§4.11) | `Integrity.Make`: `repair_chunks`; `Corruption_marker`; `Local.create ?verify_writes` |
 | Degraded, status | `Composite.copy_stats`, `Composite.parked` |
-| Tests | `tests/store/composite_test`, `copy_memo_test`, `tests/gc/queued_test`, `mirror_test`, `verify_test` |
+| Tests | `tests/store/composite_test`, `pending_share_test`, `copy_memo_test`, `tests/gc/queued_test`, `mirror_test`, `verify_test` |
 
 The outgoing chunk space is not named here: `ensure_chunk` reads the plain chunk key from the source,
 and the local driver falls back to it through `Chunk_spaces.read`
@@ -48,6 +49,9 @@ and the local driver falls back to it through `Chunk_spaces.read`
 
 ## Resource choices (not normative)
 
+- A folder's share job holds the keys it brought (`walked`), with the records that owed them, until
+  it completes, so a yield or a retry does not put them again; a restart does. It decodes every record
+  of the log once per pass; making a folder's link does too, up to `max_scanned` records.
 - Chunk forwards per copy: `max_forwards = 4`, taken with `Rt.Semaphore.try_acquire`, so the check and
   the take are one step.
 - The memo holds 16 packed bytes per chunk (`Chunk_set`), and empties itself past its maximum together

@@ -144,7 +144,7 @@ A domain whose links are served by a share endpoint beside one of its copies (a 
 
 - A creator on this host makes its links on the same member ([05 §4.11](../05-ops-config.md#411-share)), so the host and its clients hand out one endpoint's links.
 - Every share-space operation of the route goes to the member's store directly, not through `B`, as a creator on this host writes it ([05 §4.11](../05-ops-config.md#411-share)). Its writes pass the write guard first ([replication §4.9](../algorithms/replication.md#49-write-guard)).
-- A manifest write is accepted only once its target is on the member: for a file share, a head of its `key`; for a folder share, a non-empty listing of its folder's namespace. Otherwise 409, kind `other`, reason `<name> is not on <member> yet`, where `<name>` is the manifest's `filename`, without its extension for a folder. A client cannot ask the member itself: its reads of the domain reach the main.
+- A manifest write goes through `put_share` ([replication §4.3](../algorithms/replication.md#43-running-jobs-every-job-converges-a-key-on-the-source)), which marks the share pending while the member may not hold its target. A client cannot ask the member itself: its reads of the domain reach the main. The answer to a claim is the manifest as the client sent it, also when the one held differs only by `pending`, so a claim sent again after a lost answer still reads as won; a read answers the manifest as stored.
 - The member's share function cannot read this host's config, so the domain's `shareLogo` is copied to the member as `tsync/<domain>/share-logo` ([02 §2.3](../02-remote-model.md#23-backend-key-layout)). Once listening, the server compares the member's object with its logo, writes it when they differ, and deletes it when the option is unset, logging each change it makes. It works behind the write guard and in the background, trying again every `SHARE_LOGO_RETRY` until it succeeds, so an unreachable member delays neither startup nor any request. Hosts naming the same member MUST set the same logo. A member that is itself a tsync server is never written.
 
 ### A4.7 Pushes
@@ -331,6 +331,7 @@ Refusals are `text/plain` bodies `<message>\n`. Any other failure is 500 `intern
 | dir | `f?path=[&dl=1][&json=1]` | resolve `path` (non-empty, else 400) to a file, else 404. `json` → `{"url":"/s/<token>/f?path=<pct-encoded>","name","contentType"(mime or null),"size"}`; otherwise the bytes, `inline` unless `dl` |
 | dir | `p/<path>` | `<path>` percent-decoded segment by segment (a segment that is not valid UTF-8 once decoded → 400), then as `f?path=<path>`: the bytes, `inline`. A playlist's relative URIs resolve against this URL to their own files (§A9.6) |
 | any | `preview` | the share's preview image (§A9.8) |
+| any | `state` | `{"pending":<bool>}`, `cache-control: no-store` (§A9.10) |
 | any other | | 404 |
 
 A **media file** is one whose name maps, in the shared mime table, to `image/*`, `audio/*`, `video/*` or `application/pdf`: what a browser plays or displays by itself. Text and HTML are not media.
@@ -432,6 +433,19 @@ A share server with a **sites root** serves a site share ([02 §2.14](../02-remo
 - by a **sweep**, at least once every `SHARE_SITE_GRACE`, of each `<token>/` of the sites root whose share is gone.
 
 A listener sweeps at startup and then on a timer; a share function as its provider file says ([11 §7](../11-infrastructure.md#7-share-function)).
+
+### A9.10 Pending shares
+
+A share marked `pending` ([02 §2.14](../02-remote-model.md#214-share-manifest-json-and-share-artifacts)) names content its store may lack, or hold an older version of. Every share server answers it so, after the checks of §A9.2 and before anything else:
+
+- **`state`** answers as for any share. **`preview`** answers the stored image, else the logo or the generic image, also when nothing of a folder is there; none is made, since a failure would be remembered (§A9.8).
+- **A file**, or a **site share** on a server that publishes sites: `""` asked for by a browser → the share page in waiting mode; every other route, and every path of the site on a separate sites domain → 503 `still being uploaded` with `retry-after: 30`. The file is not served although an older version may be there.
+- **A folder**: the page in folder mode, with a banner saying that some files may be missing and the archive button disabled, also when nothing of the folder is there. `list`, `f` and `p` answer from what is there. `download`, `prepare` and `progress` → 503 as above, since an archive or a site is built once and would stay incomplete.
+- A 404 about the folder or a name in it is answered 503 as above: absent is not known to mean gone yet.
+- The page asks `state` every 15 s. Once it is no longer pending, waiting mode reloads the page, and folder mode enables the archive and lists again.
+- Page and refusals carry `cache-control: no-store`.
+
+The server cannot tell a slow upload from one that stopped: the host that owes it reports that ([replication §3.3](../algorithms/replication.md#33-durable-local-state-per-domain-and-copy)).
 
 ---
 

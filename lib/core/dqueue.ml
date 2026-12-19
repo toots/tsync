@@ -16,11 +16,19 @@ let valid_id s =
 
 let seq = Atomic.make 0
 
-let submission_id () =
-  let us = Int64.of_float (Unix.gettimeofday () *. 1e6) in
-  Printf.sprintf "%020Ld-%08d-%d" us
+exception Yield
+
+let record_id units_per_second =
+  Printf.sprintf "%020Ld-%08d-%d"
+    (Int64.of_float (Unix.gettimeofday () *. units_per_second))
     (Atomic.fetch_and_add seq 1 mod 100000000)
     (Pid.self ())
+
+let submission_id () = record_id 1e6
+
+(* durable-queue §4.1: a coarser unit is a smaller number, so it sorts ahead. *)
+let urgent_id rank () =
+  record_id (match rank with `First -> 1. | `Second -> 1e3)
 
 let submitter_pid id =
   match String.split_on_char '-' id with
@@ -356,6 +364,13 @@ let resume t =
   Mutex.protect t.m (fun () -> t.paused <- false);
   Rt.Signal.broadcast t.wake
 
+let overtaken t id =
+  Mutex.protect t.m (fun () ->
+      (not t.paused)
+      && Ids.to_seq t.order
+         |> Seq.take_while (fun other -> other < id)
+         |> Seq.exists (fun other -> not (Hashtbl.mem t.failures other)))
+
 let is_paused t = Mutex.protect t.m (fun () -> t.paused)
 
 let count_failure t id fl =
@@ -429,6 +444,7 @@ let run_one t id job cancel =
     | exception Stop.Stopping ->
         forget t id;
         `Stopping
+    | exception Yield -> `Retry 0.
     | exception e -> failed t id e
 
 let unreadable t id fl =

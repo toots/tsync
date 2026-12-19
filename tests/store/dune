@@ -530,3 +530,43 @@
  (alias runtest)
  (action
   (diff share_logo_copy_test.expected share_logo_copy_test.output)))
+
+(executable
+ (name pending_share_test)
+ (modules pending_share_test)
+ (libraries test_support tsync_core tsync_store unix))
+
+(rule
+ (with-stdout-to
+  pending_share_test.output
+  (run ./pending_share_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff pending_share_test.expected pending_share_test.output)))
+
+(executable
+ (name pending_page_test)
+ (modules pending_page_test)
+ (libraries
+  test_support
+  contract
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_http
+  tsync_http_proxy
+  unix
+  threads.posix
+  yojson))
+
+(rule
+ (with-stdout-to
+  pending_page_test.output
+  (run ./pending_page_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff pending_page_test.expected pending_page_test.output)))

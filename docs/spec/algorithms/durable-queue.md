@@ -144,7 +144,7 @@ Every write of an authoritative local object (the classes in
 - A **log** is one directory. It holds one file per **record** and nothing else except temps
   and set-aside records.
 - A record's file name is its **id**: a string over `[0-9A-Za-z-]` that begins with a digit.
-  Ids sort lexicographically in creation order. Readers list only names that match this
+  Ids sort lexicographically in run order: creation order, urgent ids aside. Readers list only names that match this
   grammar exactly, so temps (which begin with `.`) and set-aside records (which contain a `.`)
   are skipped.
 - A record's body is the job, in the encoding its **job kind** defines. The queue never
@@ -152,7 +152,12 @@ Every write of an authoritative local object (the classes in
 - **Record-id format** (owned here). A **submission id** is
   `<20-digit microseconds since the epoch>-<8-digit sequence>-<decimal pid>`, the sequence
   breaking ties within one microsecond, per process and log. Every log names all its records by
-  submission ids. The owner's own posts get strictly increasing ids within a log.
+  submission ids, or by urgent ids. The owner's own posts get strictly increasing ids within a log.
+- An **urgent id** is a submission id whose first field counts a coarser unit, in the same 20 digits:
+  seconds for the **first** rank, milliseconds for the **second**. Every id of a rank sorts before
+  every id of the ranks after it and before every submission id, so an urgent record runs ahead of
+  the backlog, and records of one rank run in creation order. Only a job kind whose jobs commute
+  (§4.9) MAY use urgent ids.
 - **Lock files** (owned here). A log has no claim file: the domain ownership lock is the claim
   ([07](../07-daemon-cli.md) §2.3). A submitter's hold (§4.2) is an exclusive advisory lock on
   the record file itself, of the kind required by §2 A1. Files beside a log directory, and files
@@ -256,8 +261,15 @@ of [failure-model.md](failure-model.md) §5; the queue acts on the kind only.
 | **Done** | complete the record; reset the failure count |
 | **CANCELLED** (no longer wanted) | complete the record; not a failure |
 | **STOPPING** | leave the record on disk and in no memory; not a failure |
+| **YIELD** (a record with a lower id waits for its first attempt) | leave the record in the run order and take the head again at once; not a failure |
 | Retryable kind (TRANSIENT/*, UNREACHABLE, DEADLINE; in a keyed queue also UNEXPLAINED) | note the failure in the record (`update`); wait `BACKOFF(n)` (stop-aware); requeue (ordered: head; keyed: tail) |
 | Non-retryable kind (ABSENT, EXISTS, REFUSED, INVALID, CORRUPT, UNPREPARED; in an ordered queue also UNEXPLAINED) | note the failure; **park** (§4.7) |
+
+Only a job of an ordered queue yields, only while such a record is waiting and the queue is not
+paused, and only at a point where what it has done is kept or repeated harmlessly. Without it, an
+urgent record waits for the whole of a long job. A record that already failed, such as a parked one
+taken back into the run order, overtakes nothing: at one attempt per re-arm it would restart a long
+job for ever.
 
 For an ordered queue, UNEXPLAINED is non-retryable: a local bug at the head would otherwise
 block every later record forever.
@@ -500,6 +512,9 @@ At the level of one queue:
   counted as a failure and leaves the record on disk. A stop that finds a stuck job gives up at
   the grace without cancelling it.
 - A parked record is retried at the next rearm, and a job that then succeeds is completed.
+- An urgent record posted behind a backlog runs next, first rank before second, also after a restart;
+  a running job that yields to it stays on disk with no failure noted, and completes after it. A
+  parked record re-armed during a long job, urgent or not, does not make it yield.
 
 ---
 

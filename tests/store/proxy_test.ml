@@ -67,16 +67,27 @@ let () =
               { Store.no_caps with share_url = Some "https://cloud.example" });
         }
       in
+      let cloud_member =
+        { Composite.name = "cloud"; role = Replica; store = cloud }
+      in
+      let composite_m ~owner =
+        Composite.create ~domain:(Domain_name.v "m")
+          ~data_dir:(Filename.concat root "data-m")
+          ~owner ~poke:ignore
+          ~knowledge:
+            { Composite.is_index = Fun.const false; is_log = Fun.const false }
+          [{ name = "main"; role = Main; store = local "m" }; cloud_member]
+      in
       let proxy =
         P.create ~max_concurrent:4
           [
             route "d" "d" (local "d");
             route "throttled" "throttled" throttled;
             route "ro" "ro" ~read_only:true ~secret:ro_secret (local "ro");
-            route "m" "m" (local "m") ~secret:m_secret
-              ~share:
-                (`Member
-                   { Composite.name = "cloud"; role = Replica; store = cloud });
+            route "m" "m"
+              (Composite.store (composite_m ~owner:false))
+              ~secret:m_secret
+              ~share:(`Member (composite_m ~owner:false, cloud_member));
           ]
       in
       (* The largest answer to a batch read, as the server built it. *)
@@ -254,7 +265,7 @@ let () =
       let link = Option.get (Key.share (String.make 32 'b')) in
       let manifest =
         Printf.sprintf
-          {|{"v":1,"domain":"m","type":"file","key":"%s","filename":"f.mkv"}|}
+          {|{"v":1,"expires":9999999999,"domain":"m","type":"file","key":"%s","filename":"f.mkv"}|}
           (Key.to_string file)
       in
       let file_body =
@@ -264,12 +275,30 @@ let () =
           .body
       in
       Contract.put m file file_body;
-      p "a link before the member holds its file: %s\n"
-        (match Contract.put m link manifest with
-          | () -> "ok"
-          | exception Fail.E f -> Fail.kind_name f.kind ^ ": " ^ f.reason);
-      cloud.put file (body file_body);
-      p "once it does: %s\n" (kind (fun () -> Contract.put m link manifest));
+      let stored () =
+        match Contract.get cloud link with
+          | Some b when b = manifest -> "as sent"
+          | Some b when Share_manifest.same b manifest -> "marked pending"
+          | Some _ -> "other"
+          | None -> "absent"
+      in
+      let put = kind (fun () -> Contract.put m link manifest) in
+      p "a link before the member holds its file: %s, stored %s\n" put
+        (stored ());
+      p "claimed again: %s\n"
+        (match m.put_if_absent link (body manifest) with
+          | Won -> "won"
+          | Held b -> "held " ^ Bigstring.to_string b);
+      let owner = composite_m ~owner:true in
+      Composite.start owner;
+      let rec settled n =
+        if n > 0 && stored () <> "as sent" then (
+          Rt.sleep 0.02;
+          settled (n - 1))
+      in
+      settled 500;
+      p "once the owner ran: stored %s, the file there %b\n" (stored ())
+        (cloud.head_opt file <> None);
       p "the manifest on the member %b, on the main %b\n"
         (cloud.head_opt link <> None)
         ((local "m").head_opt link <> None);

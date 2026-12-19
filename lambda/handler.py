@@ -432,6 +432,13 @@ def err(code, msg):
     return {"statusCode": code, "headers": {"Content-Type": "text/plain"}, "body": msg + "\n"}
 
 
+def uploading():
+    """http-proxy §A9.10: what a pending share's store may not hold yet."""
+    resp = err(503, "still being uploaded")
+    resp["headers"].update({"Retry-After": "30", "Cache-Control": "no-store"})
+    return resp
+
+
 def redirect(url):
     return {"statusCode": 302, "headers": {"Location": url}}
 
@@ -916,6 +923,8 @@ def serve_site(token, raw):
     share = load_or_remove(token)
     if share.get("site") is not True:
         raise ShareError(404, "not found")
+    if is_pending(share):
+        return uploading()
     live_folder(share, token)
     ensure_published(share, token)
     parts = url_parts(raw)
@@ -1013,6 +1022,7 @@ def handler(event, context):
         removed = sweep_sites() if sites_enabled() else 0
         print("sites swept: %d removed" % removed)
         return {"removed": removed}
+    share = {}
     try:
         if sites_enabled() and request_host(event) == SITES_DOMAIN:
             return handle_sites_host(event)
@@ -1026,7 +1036,14 @@ def handler(event, context):
         if share.get("type") not in ("file", "dir"):
             raise ShareError(400, "unknown share type")
         is_dir = share["type"] == "dir"
-        if is_dir:
+        held = held_back(share, token, sub, event)
+        if held:
+            return held
+        if sub == "state":
+            return state_response(share)
+        # A pending folder's page and preview are shown before anything of it is
+        # there.
+        if is_dir and not (is_pending(share) and sub in ("", "preview")):
             live_folder(share, token)
         if sub == "preview":
             return preview_response(token, share)
@@ -1035,7 +1052,10 @@ def handler(event, context):
                 ensure_published(share, token)
                 return site_redirect(token)
             if is_dir:
-                return html_response(render_browse(share, token, event))
+                resp = html_response(render_browse(share, token, event))
+                if is_pending(share):
+                    resp["headers"]["Cache-Control"] = "no-store"
+                return resp
             if is_media(share["filename"]):
                 m = file_manifest(share["key"])
                 check_parts(m)
@@ -1065,6 +1085,8 @@ def handler(event, context):
             )
         raise ShareError(404, "not found")
     except ShareError as e:
+        if e.code == 404 and is_pending(share):
+            return uploading()
         return err(e.code, e.msg)
     except Exception as e:
         # Anything else is a bug or an unexpected backend state: log the full
@@ -1072,6 +1094,34 @@ def handler(event, context):
         # rather than a bare "Internal Server Error".
         traceback.print_exc()
         return err(500, "internal error (%s)" % type(e).__name__)
+
+
+def is_pending(share):
+    """02 §2.14: the bucket may not hold what the share names yet."""
+    return share.get("pending") is True
+
+
+def state_response(share):
+    resp = json_response({"pending": is_pending(share)})
+    resp["headers"]["Cache-Control"] = "no-store"
+    return resp
+
+
+def held_back(share, token, sub, event):
+    """http-proxy §A9.10: the answer to a request a pending share holds back,
+    None when the ordinary one stands."""
+    if not is_pending(share) or sub in ("preview", "state"):
+        return None
+    whole = share["type"] == "file" or (
+        share.get("site") and sites_enabled() and not preview_fetcher(event)
+    )
+    if whole and sub == "" and wants_html(event):
+        resp = html_response(render_browse(share, token, event, waiting=True))
+        resp["headers"]["Cache-Control"] = "no-store"
+        return resp
+    if whole or sub in ("download", "prepare", "progress"):
+        return uploading()
+    return None
 
 
 def gcp_handler(request):
@@ -1112,7 +1162,7 @@ def origin(event):
     return "https://" + host.split(",")[0].strip()
 
 
-def render_browse(share, token, event):
+def render_browse(share, token, event, waiting=False):
     title = share.get("filename", "share")
     is_file = share["type"] == "file"
     if not is_file and title.endswith(".zip"):
@@ -1120,6 +1170,10 @@ def render_browse(share, token, event):
     data = {"base": "/" + token, "title": title}
     if is_file:
         data["file"] = True
+    if is_pending(share):
+        data["pending"] = True
+    if waiting:
+        data["waiting"] = True
     # Static OG/description tags for link-preview crawlers, which don't run the
     # JS that lists the folder. No live listing here (kept O(1)), so the
     # description is generic.

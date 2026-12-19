@@ -426,6 +426,7 @@ any non-empty lowercase hex token of at most 64 characters (caller-supplied toke
 {"v":1,"expires":1767225600,"domain":"Files","type":"file","key":"tsync/Files/manifests/<folder id>/<leaf hash>","filename":"report.pdf"}
 {"v":1,"expires":1767225600,"domain":"Files","type":"dir","folderId":"<folder id>","filename":"2024.zip"}
 {"v":1,"expires":1767225600,"domain":"Files","type":"dir","folderId":"<folder id>","filename":"site.zip","site":true}
+{"v":1,"expires":1767225600,"domain":"Files","type":"file","key":"…","filename":"clip.mov","pending":true}
 {"v":1,"expires":1767225600,"domain":"Files","type":"setup","sealed":"<base64url>"}
 ```
 
@@ -433,6 +434,11 @@ any non-empty lowercase hex token of at most 64 characters (caller-supplied toke
   `filename = "<domain>.zip"`.
 - `site: true`, on a `dir` share only: the share is a **site share**, served as a published copy of
   the folder ([security §6.5](algorithms/security-model.md#65-published-sites)).
+- `pending: true`, on a `file` or `dir` share: the store holding the share may not hold what it names
+  yet. Written with the share and removed by the copy's job
+  ([replication §4.3](algorithms/replication.md#43-running-jobs-every-job-converges-a-key-on-the-source)),
+  served as [http-proxy §A9.10](frontends/http-proxy.md#a910-pending-shares). Any value but `true`
+  means it is not pending.
 - **Reader**: `v` MUST be `1`; `domain` MUST be a valid domain name; for `file`, `key` MUST lie under
   `tsync/<domain>/manifests/` and be a child key; for `dir`, `folderId` MUST be a folder id ([01-core.md §2.5](01-core.md#25-folder-ids)); for `setup`, `sealed` follows [setup-link §4](algorithms/setup-link.md#4-sealed-manifest); `site`, when present, MUST be `true` on a `dir` share.
   Otherwise the share is refused. Unknown fields are ignored.

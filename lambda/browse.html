@@ -133,6 +133,12 @@
       main.file .pv-body {
         padding: 0;
       }
+      #pending {
+        margin: 8px 4px;
+        padding: 10px 14px;
+        border-radius: 8px;
+        background: #8882;
+      }
       .empty {
         color: #888;
         padding: 24px 8px;
@@ -235,6 +241,7 @@
       <a class="btn" id="dlall">Download all (zip)</a>
     </header>
     <main>
+      <div id="pending" role="status" hidden></div>
       <div class="crumbs" id="crumbs"></div>
       <ul id="list"></ul>
       <div class="pv-body" id="view" hidden></div>
@@ -340,6 +347,10 @@
           const r = await fetch(
             B + "/list?path=" + encodeURIComponent(path.join("/")),
           );
+          if (r.status === 503 && uploading) {
+            ul.innerHTML = '<div class="empty">Nothing here yet</div>';
+            return;
+          }
           if (!r.ok) throw new Error(r.status);
           data = await r.json();
         } catch (e) {
@@ -630,11 +641,52 @@
       }
       retry.onclick = downloadAll;
 
-      if (DATA.file) showFile();
-      else {
+      // The bucket may not hold everything yet (http-proxy §A9.10).
+      let uploading = DATA.pending === true;
+      const banner = document.getElementById("pending");
+      function whenUploaded(ready) {
+        const timer = setInterval(async () => {
+          try {
+            const r = await fetch(B + "/state", { cache: "no-store" });
+            if (!r.ok || (await r.json()).pending) return;
+          } catch {
+            return;
+          }
+          clearInterval(timer);
+          uploading = false;
+          ready();
+        }, 15000);
+      }
+      function showWaiting() {
+        banner.textContent =
+          DATA.title + " is still being uploaded. This page will open it when it is ready.";
+        for (const id of ["crumbs", "list", "dlall"]) document.getElementById(id).hidden = true;
+        whenUploaded(() => {
+          // A file that downloads leaves this page on screen.
+          banner.textContent = DATA.title + " is ready.";
+          location.reload();
+        });
+      }
+      function showPartial() {
+        banner.textContent = "Still uploading: some files may be missing.";
+        dlall.setAttribute("aria-disabled", "true");
+        whenUploaded(() => {
+          banner.hidden = true;
+          dlall.removeAttribute("aria-disabled");
+          render();
+        });
+      }
+      if (uploading) {
+        banner.hidden = false;
+        if (DATA.waiting) showWaiting();
+        else showPartial();
+      }
+
+      if (DATA.file && !DATA.waiting) showFile();
+      else if (!DATA.waiting) {
         document.getElementById("dlall").onclick = (e) => {
           e.preventDefault();
-          downloadAll();
+          if (!uploading) downloadAll();
         };
         window.addEventListener("hashchange", sync);
         sync();

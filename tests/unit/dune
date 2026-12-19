@@ -563,3 +563,18 @@
  (alias runtest)
  (action
   (diff release_backoff_test.expected release_backoff_test.output)))
+
+(executable
+ (name dqueue_urgent_test)
+ (modules dqueue_urgent_test)
+ (libraries test_support tsync_core unix))
+
+(rule
+ (with-stdout-to
+  dqueue_urgent_test.output
+  (run ./dqueue_urgent_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff dqueue_urgent_test.expected dqueue_urgent_test.output)))

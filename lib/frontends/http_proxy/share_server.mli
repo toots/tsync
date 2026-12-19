@@ -15,15 +15,6 @@ val claims : t -> string -> bool
 (** The manifest's domain, when the body parses as one. *)
 val manifest_domain : string -> Domain_name.t option
 
-type share = {
-  target : [ `File of Key.t | `Dir of Folder_id.t ];
-  filename : string;
-  site : bool;
-}
-
-(** What the manifest body shares, when it parses as a valid one. *)
-val manifest_share : string -> share option
-
 (** Whether [token] holds a live share of this domain, a definite absence
     (absent, another domain's or expired), or no answer (§A9.9). *)
 val share_state : t -> string -> [ `Live | `Gone | `Unknown ]

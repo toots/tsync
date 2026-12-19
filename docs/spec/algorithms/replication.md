@@ -80,6 +80,7 @@ Every copy skips per-store caches (folder index objects, which describe the stor
 {"op":"delete","key":"tsync/d/…"}
 {"op":"delete_multi","keys":["tsync/d/…","tsync/d/…"]}
 {"op":"delete_multi","keys":["tsync/d/chunks/…"],"run":"<run name>","shard":"<sss>","generation":<n>}
+{"op":"share","token":"<token>"}
 ```
 
 - The last shape is a **collection delete**, appended by a collecting owner ([gc §5.5](gc.md#55-the-collector-phase-by-phase)); `generation` is the odd collection generation of that run ([02 §2.12](../02-remote-model.md#212-collection-run-record-and-generation-json)). `run`, `shard` and `generation` are present together or not at all.
@@ -215,6 +216,49 @@ ensure_chunk(C, c):
 - Because every job reads the source when it runs, order between logs, and a parked job run after later ones, converge on the source's state. That is why jobs carry no bodies, and why a copy job is not a copy on the target: a target-side copy would carry forward whatever the target's `src` happened to hold.
 
 **Collection deletes** (`delete_multi` with `run` and `shard`) are not converged on the source: they run as §4.8 specifies.
+
+**Share jobs.** A share whose target the copy may not hold yet is written to the copy at once, marked `pending` ([02 §2.14](../02-remote-model.md#214-share-manifest-json-and-share-artifacts)), and the copy owes a job that brings the target ahead of the backlog:
+
+```
+put_share(C, token, manifest):                             -- the one way a share is written to a copy
+  if manifest is pending already, or C is current for the target:
+     write manifest; return                                -- a file: C's manifest of it is the source's, byte for byte;
+                                                           -- a folder: C holds a key of its namespace, and C's log names
+                                                           -- none of it or of a folder below it
+  record := Share(token), under an urgent id (durable-queue §4.1; a file first rank, a folder second),
+            held by its submitter until the next line returned or failed
+  write manifest with pending = true
+  release the record; hand it to the owner
+
+run(Share(token)) at copy C:
+  guard(C, "copy to " C)
+  m := C.store.get_opt(share manifest of token)
+  if m = none, not pending, expired, or not a share of this domain: return
+  file k:    sync(k), again while C's manifest of k is not the source's
+  folder id: owed := every key of the manifest area a job of C's log names
+             bring(k) = sync(k) if k ∈ owed or C's listing of k's namespace lacks k
+             visit(id), where visit(f), once per folder, =
+               bring f's anchor, then the marker it was entered by       -- neither for the root
+               for k in f's children on the source: if k is a marker filed in f: visit(its folder)
+                                                    else bring(k)
+               sync the owed keys of f's namespace not brought yet        -- deletions
+             again while C's log gained a record since owed was read, bringing only
+             what a record not seen before names, or what is missing
+  replace C's share manifest by itself without pending, only if unchanged; if it changed, read it again;
+  on a store that cannot replace conditionally, read it again and put it
+```
+
+- The record is held while the manifest is written, so the job never runs before there is a share to settle, and a creator that dies in between leaves a job that finds none. One token is one job.
+- The replacement is conditional, so it never brings back a share revoked meanwhile. Where the store refuses conditional replacement, a revocation landing between the read and the put is undone; the alternative is a link that never becomes ready.
+- What changes while the job runs is brought before the share is settled, also when the job yielded or failed in between: an archive or a site is built once from what is there. The passes MAY be bounded (3), each being as short as what the one before missed.
+- What the log owes elsewhere does not make a share pending: on a paused copy it would stay so. A folder MAY be marked pending without reading a log too long to read while a link is made.
+- A folder's anchor goes before its marker, and both before its content, so a visitor of the part already there meets no disowned marker ([data-model/backend §6.2](../data-model/backend.md#62-what-readers-see-mid-projection)).
+- The target's ordinary jobs stay in the log. They find its chunks on the copy when they run. Nothing is taken out of the log on a share job's behalf.
+- A share job visits what is missing or owed, not the folder: a share of a large folder that is current costs listings.
+- For a folder, a log that names nothing of it says the copy is current for every key its owner wrote. Content older than the copy, which mirror (§4.10) brings, is noticed only for a folder wholly absent.
+- A token is a credential: it appears in the record, never in status or a log line.
+
+**Yielding.** Between two chunks, and between two keys of a share job, an ordinary or share job MUST yield ([durable-queue §4.6](durable-queue.md#46-outcomes)) when a record with a lower id waits for its first attempt. It never yields between its last chunk check and the referrer's put. The chunks sent are on the copy and, under an even G, in its memo; a folder's share job MAY also remember, in memory, the keys it finished and the records that owed them. A collection delete does not yield.
 
 **Queue discipline.** Retryable kinds block the head and are retried with backoff; non-retryable kinds (REFUSED, INVALID, CORRUPT, UNEXPLAINED, …) **park** the record and it is retried at ownership start, periodically and on request ([durable-queue §4.6–4.7](durable-queue.md#46-outcomes)). Parking lets later jobs run past a parked one, which is safe because every job converges on the source when it runs. While any record is parked the copy is degraded (§3.3).
 
@@ -421,7 +465,7 @@ for each corruption marker (store S, chunk c), sequentially:
 
 **S3 (per-key convergence).** Every job sets its keys on the copy to the source's state at the time it runs. The last job for a key runs after the last main write of that key by this owner, so after quiescence (no writes, logs empty, nothing parked) every non-skipped key the owner wrote equals the source's value, whatever the order between logs, across owners and machines.
 
-**S4 (order within a log).** One worker, head-of-line blocking for retryable failures: effects apply in id order. Parking may reorder, which S3 makes harmless.
+**S4 (order within a log).** One worker, head-of-line blocking for retryable failures: effects apply in id order, urgent ids first. Parking may reorder, which S3 makes harmless.
 
 **S5 (no false absence).** In a domain with a main, `read` returns `none` only if the main answered `none` and, for a chunk, every archive answered `none` too. A replica's `none` never becomes the domain's.
 
@@ -504,6 +548,7 @@ An implementation MUST exhibit:
 - **Main down.** Every write verb fails; no log entry, tree head or tree record is read from a copy; the replica is unchanged and owed nothing; verification requests to the replica are refused. A write taken earlier stays owed and lands when the main returns.
 - **One main.** A configuration with two mains is refused. A conditional write is evaluated by the main alone; a `Held` or `Changed` answer records no job.
 - **Durability.** A job is on disk before the write returns, and survives a failure of the copy. After a restart the copy's jobs are intact and run in id order, with writes made meanwhile recorded behind them. A stop mid-job leaves it owed. A permanent failure parks the job and reports the copy degraded, across restarts; the parked job completes on retry once the cause clears. A record submitted by a non-owner is run by the owner after its poke.
+- **Shares ahead of the backlog.** A share of a file the copy lacks, or holds an older version of, is pending on the copy at once, and one of a file or folder it is current for is not, whatever else its log holds; its job runs before the backlog and before a share of a folder recorded earlier, a long job in progress yields to it and later sends no chunk twice, and the manifest loses `pending` only once the file's current content is there. A folder's job brings every nested file, and the deletions owed in it, and puts nothing the copy holds and owes nothing for. A file edited after the job brought it is brought again before the share is ready. A share revoked or expired before its job runs costs the copy nothing and stays gone. On a store that refuses conditional replacement the share still becomes ready.
 - **Convergence.** A delete job whose key the source holds again restores the key on the copy. A put job whose key the source no longer holds deletes it on the copy. A rename is converged as a put of the destination and a delete of the source. Two logs replayed in either order converge on the source.
 - **Referrer after referenced.** A manifest reaches a copy only after every chunk it names; a log entry is copied whatever chunks the copy holds; a chunk missing at the source because its referrer changed restarts the job with the new body; a chunk no main holds parks the job as CORRUPT with the key named.
 - **Memo.** 40 manifests × 4 chunks over 4 shards cost no per-chunk metadata reads, 4 shard listings and 160 chunk puts, and the same content under new names costs nothing more. While a run record is present the memo is not relied on. After a collection deletes a chunk from the copy and the chunk is referenced again, the manifest's job puts the chunk before the manifest.

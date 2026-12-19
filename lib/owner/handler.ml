@@ -1168,13 +1168,22 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
             ?member:(Tsync_config.Config.share_member_name t.domain.domain)
             (target t r.item)
         in
-        if r.site then t.background (fun () -> Tsync_share.Share.publish c.url);
-        (* 05 §4.11: the link is answered before any image is made. *)
-        t.background (fun () ->
-            match S.preview c.url with
-              | `Made -> ()
-              | `Not_made why -> Log.debug "share preview: %s" why
-              | exception Fail.E f -> Log.debug "share preview: %s" f.reason);
+        let follow_up () =
+          if r.site then
+            t.background (fun () -> Tsync_share.Share.publish c.url);
+          t.background (fun () ->
+              match S.preview c.url with
+                | `Made -> ()
+                | `Not_made why -> Log.debug "share preview: %s" why
+                | exception Fail.E f -> Log.debug "share preview: %s" f.reason)
+        in
+        (* 05 §4.11: the link is answered before any image is made, and waits
+           for its upload without holding the one image made at a time. *)
+        Rt.spawn ~name:"share upload" (fun () ->
+            try
+              S.await_uploaded c.url;
+              follow_up ()
+            with Stop.Stopping | Rt.Cancelled -> ());
         { Protocol.url = c.url; expires = c.expires }
     | Share_preview s ->
         let module S =

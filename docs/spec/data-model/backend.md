@@ -266,7 +266,7 @@ objects added, existing ones immutable).
   store, so IAM rules and lifecycle rules take one literal prefix); the body names its domain.
 - **Attributes** format version, domain, expiry time, type, display filename, and a reference: for a file
   the manifest's **stored location**, for a folder its **folder id**. A folder share MAY be a **site
-  share**.
+  share**. A share written before its store holds what it names is **pending** until it does.
 - **Placement** on one member of the domain (the first readable member advertising a share endpoint),
   written directly, not through the composite. A share is not replicated: it exists only on the store
   that holds it.
