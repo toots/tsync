@@ -940,4 +940,5 @@ Token, expiry, overwrite and revocation rules are
 | `SHARE_DEFAULT_EXPIRY` | 7 days | [security-model.md §6.2](algorithms/security-model.md#62-lifetime) |
 | `SHARE_SITE_GRACE` | 2 days | longest a published site outlives its share's expiry ([security-model.md §6.5](algorithms/security-model.md#65-published-sites)) |
 | `SHARE_PREVIEW_MAX_BYTES` / `SHARE_PREVIEW_SIZE` / `SHARE_PREVIEW_MIN_SIDE` / `SHARE_PREVIEW_TIMEOUT` | 300 KiB / 800 px / 300 px / 20 s | preview image: size cap, exact longest side, least shortest side (a card's least width), time to make one ([http-proxy §A9.8](frontends/http-proxy.md#a98-preview-image)) |
+| `SHARE_LOGO_MAX_BYTES` / `SHARE_LOGO_RETRY` | 1 MiB / 60 s | a domain's logo on its links' cards: size cap, delay between attempts to copy it ([http-proxy §A4.6](frontends/http-proxy.md#a46-shares-on-a-member)) |
 | default chunk / cache chunk size | 8 MiB / 16 MiB | range: [01 §3.5](01-core.md#35-chunk-size) |
