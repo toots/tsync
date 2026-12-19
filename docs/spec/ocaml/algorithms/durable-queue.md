@@ -15,13 +15,14 @@ Finding numbers refer to [the 2026-10-01 review](../../review/2026-10-01-rewrite
 | Ordered and keyed queues (§4.5) | `Dqueue.create ~ordered`; `ordered_worker`, `keyed_worker`, coalescing in `take` |
 | Outcomes (§4.6) | `run_one`, `failed`; `Rt.Cancelled` completes, `Stop.Stopping` leaves the record, `Fail.retryable` decides retry or park; `Dqueue.backoff` |
 | Parking, re-arm (§4.7) | `Dqueue.parked`, `Dqueue.rearm`, `rearm_interval`; `Engine.rearm` (the upload queue and `Composite.rearm`) from the owner's `housekeeping` (`lib/owner/owner.ml`) and from the retry request |
+| Urgent ids, yielding (§4.1, §4.6) | `Dqueue.urgent_id`, `Dqueue.overtaken`, the exception `Dqueue.Yield` |
 | Settle, pause (§4.8) | `Dqueue.settle`, `settle_timeout`, `pause`, `resume`; `Engine.drain`, `Composite.settle` |
 | Job kind | `'job Dqueue.kind` (`decode`, `encode`, `key`, `note`, `accepts`) |
 | The logs of a domain | the upload records with their keyed `uploads` queue, and the local intents, a log with no queue (`lib/sync/local_ops.ml`); one copy log per replica or backfill (`lib/store/composite.ml`), pending discards (`lib/store/discards.ml`) |
 | Start and recovery | `Engine.start`: `recover`, `Cycle.recover_local`, `Dqueue.start`, `Dqueue.rescan` |
 | Bulk publisher (§7.3) | `Bulk.upload_file`, `install`, `await` (`lib/sync/bulk.ml`), over `Local_ops.install`: the chunks, then the manifest installed with its before-value under the metadata lock; the run waits for the commit of its keys |
 | Non-owner submitter | `Composite.create ~owner:false`: `submit` creates the record and calls `poke` |
-| Tests | `tests/unit/dqueue_test`, `dqueue_raise_test`, `tests/sync/cycle_test` (a restarted owner), `tests/gc/queued_test` |
+| Tests | `tests/unit/dqueue_test`, `dqueue_urgent_test`, `dqueue_raise_test`, `tests/sync/cycle_test` (a restarted owner), `tests/gc/queued_test` |
 
 ## Departures from the spec
 

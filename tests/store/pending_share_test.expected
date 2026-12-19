@@ -1,0 +1,51 @@
+== ahead of a backlog, across a restart
+the folder's share pending, the file's pending
+  [late.txt, chunk 0]
+  late.txt
+  settled (share)
+  docs/anchor
+  tsync/d/manifests/0000000000a1-1/4610416bf3685e86-fe4ee5da43c39098
+  sub/anchor
+  sub/
+  [b.txt, chunk 0]
+  b.txt
+  [a.txt, chunk 0]
+  a.txt
+  -gone.txt
+  settled (share)
+  [old.txt, chunk 0]
+  old.txt
+  docs/anchor
+  docs/
+  a.txt
+  sub/anchor
+  sub/
+  b.txt
+  -gone.txt
+  late.txt
+the folder's share ready, the file's ready
+== a long job yields
+the share: pending
+  [long.mkv, chunk 0]
+  [long.mkv, chunk 1]
+  [small.pdf, chunk 0]
+  small.pdf
+  settled (share)
+  [long.mkv, chunk 2]
+  [long.mkv, chunk 3]
+  long.mkv
+  small.pdf
+the share: ready
+== a current copy, a revoked share, an expired one
+of a file held, nothing owed: ready
+of a file missing, nothing owed: pending
+revoked: absent; expired: pending
+== a rescan while the link is written, a revoke as it is settled
+rescanned: ready
+  [first.txt, chunk 0]
+  first.txt
+  settled (share)
+  [second.txt, chunk 0]
+  second.txt
+  settled (share)
+revoked: absent

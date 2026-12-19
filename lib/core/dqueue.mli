@@ -17,6 +17,14 @@ val valid_id : string -> bool
 (** [<20-digit µs>-<8-digit seq>-<pid>]. *)
 val submission_id : unit -> string
 
+(** An id that runs before every submission id; a first rank before a second
+    (durable-queue §4.1). *)
+val urgent_id : [ `First | `Second ] -> unit -> string
+
+(** Raised by a job of an ordered queue to let a lower id run first: it stays in
+    the run order, with no failure noted. *)
+exception Yield
+
 (** The files of one log. *)
 module Records : sig
   type t
@@ -114,6 +122,9 @@ val rearm : 'job t -> int
 val pause : 'job t -> unit
 val resume : 'job t -> unit
 val is_paused : 'job t -> bool
+
+(** Whether a record with a lower id waits, for a running job to {!Yield}. *)
+val overtaken : 'job t -> string -> bool
 
 (** Records loaded and not parked. *)
 val pending : 'job t -> int

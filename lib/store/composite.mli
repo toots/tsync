@@ -38,6 +38,7 @@ type job =
       shard : string;
       generation : int;
     }
+  | Share of string  (** a share's token *)
 
 type record = {
   job : job;
@@ -144,6 +145,13 @@ val guard : t -> member -> string -> unit
     never a backfill. REFUSED saying why. Both a creator and the listener ask
     it, so they agree. *)
 val share_member : ?name:string -> t -> member * string
+
+(** [put_share t m ~token body write] writes a file or folder share through
+    [write], on the member {!share_member} chose. On a copy that may not hold
+    the target yet the body written is pending, and the copy owes the target
+    ahead of its backlog (replication §4.3, share jobs); the job clears the
+    mark. *)
+val put_share : t -> member -> token:string -> string -> (string -> 'a) -> 'a
 
 (** Record, durably, a collection's deletions owed to one copy. *)
 val submit_collection_delete :
