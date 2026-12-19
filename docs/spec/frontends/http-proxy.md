@@ -331,6 +331,7 @@ Refusals are `text/plain` bodies `<message>\n`. Any other failure is 500 `intern
 | dir | `f?path=[&dl=1][&json=1]` | resolve `path` (non-empty, else 400) to a file, else 404. `json` → `{"url":"/s/<token>/f?path=<pct-encoded>","name","contentType"(mime or null),"size"}`; otherwise the bytes, `inline` unless `dl` |
 | dir | `p/<path>` | `<path>` percent-decoded segment by segment (a segment that is not valid UTF-8 once decoded → 400), then as `f?path=<path>`: the bytes, `inline`. A playlist's relative URIs resolve against this URL to their own files (§A9.6) |
 | any | `preview` | the share's preview image (§A9.8) |
+| any | `state` | `{"pending":<bool>}`, `cache-control: no-store` (§A9.10) |
 | any other | | 404 |
 
 A **media file** is one whose name maps, in the shared mime table, to `image/*`, `audio/*`, `video/*` or `application/pdf`: what a browser plays or displays by itself. Text and HTML are not media.
@@ -432,6 +433,19 @@ A share server with a **sites root** serves a site share ([02 §2.14](../02-remo
 - by a **sweep**, at least once every `SHARE_SITE_GRACE`, of each `<token>/` of the sites root whose share is gone.
 
 A listener sweeps at startup and then on a timer; a share function as its provider file says ([11 §7](../11-infrastructure.md#7-share-function)).
+
+### A9.10 Pending shares
+
+A share marked `pending` ([02 §2.14](../02-remote-model.md#214-share-manifest-json-and-share-artifacts)) names content its store may lack, or hold an older version of. Every share server answers it so, after the checks of §A9.2 and before anything else:
+
+- **`state`** and **`preview`** answer as for any share.
+- **A file**, or a **site share** on a server that publishes sites: `""` asked for by a browser → the share page in waiting mode; every other route → 503 `still being uploaded` with `retry-after: 30`. The file is not served although an older version may be there.
+- **A folder**: the page in folder mode, with a banner saying that some files may be missing and the archive button disabled, also when nothing of the folder is there. `list`, `f` and `p` answer from what is there. `download`, `prepare` and `progress` → 503 as above, since an archive or a site is built once and would stay incomplete.
+- A 404 about the folder or a name in it is answered 503 as above: absent is not known to mean gone yet.
+- The page asks `state` every 15 s. Once it is no longer pending, waiting mode reloads the page, and folder mode enables the archive and lists again.
+- Page and refusals carry `cache-control: no-store`.
+
+The server cannot tell a slow upload from one that stopped: the host that owes it reports that ([replication §3.3](../algorithms/replication.md#33-durable-local-state-per-domain-and-copy)).
 
 ---
 
