@@ -67,6 +67,11 @@ val gc_publish_lock : Domain_name.t -> t
 val corrupted : Domain_name.t -> prefix
 val verify_jobs : Domain_name.t -> prefix
 val gc_jobs : Domain_name.t -> prefix
+
+(** [tsync/<d>/share-logo], the image the cards of [d]'s links show when a share
+    function serves them (http-proxy §A4.6). *)
+val share_logo : Domain_name.t -> t
+
 val shares : prefix
 val share_cache : prefix
 

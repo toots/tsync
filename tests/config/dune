@@ -120,3 +120,18 @@
  (alias runtest)
  (action
   (diff no_frontend_test.expected no_frontend_test.output)))
+
+(executable
+ (name share_logo_option_test)
+ (modules share_logo_option_test)
+ (libraries tsync_core tsync_config tsync_catalog tsync_http_proxy unix))
+
+(rule
+ (with-stdout-to
+  share_logo_option_test.output
+  (run ./share_logo_option_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff share_logo_option_test.expected share_logo_option_test.output)))

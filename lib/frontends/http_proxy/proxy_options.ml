@@ -21,6 +21,7 @@ type binding = {
   domain : Config.domain;
   secret : string;
   shares : [ `Off | `Self | `Member of string ];
+  share_logo : string option;
   read_only : bool;
   uploads : bool;
   project_commits : bool;
@@ -81,6 +82,24 @@ let sites_url u =
     invalid "http-proxy: sites_url takes no query or fragment";
   if String.ends_with ~suffix:"/" u then String.sub u 0 (String.length u - 1)
   else u
+
+let is_peer (d : Config.domain) name =
+  List.exists
+    (fun (b : Config.backend) -> b.bname = name && b.btype = "http-proxy")
+    d.backends
+
+let share_logo dom shares opts =
+  let invalid why =
+    invalid "http-proxy for %s: shareLogo %s"
+      (Tsync_core.Domain_name.to_string dom.Config.name)
+      why
+  in
+  match (str (present (List.assoc_opt "shareLogo" opts)), shares) with
+    | None, _ -> None
+    | Some _, `Off -> invalid "needs shares"
+    | Some _, `Member m when is_peer dom m ->
+        invalid (Printf.sprintf "is set on the server behind %s, not here" m)
+    | path, _ -> path
 
 let resolve (config : Config.t) =
   let bound =
@@ -167,15 +186,18 @@ let resolve (config : Config.t) =
               | Some s -> s
               | None -> invalid "http-proxy for %s: a secret is required" name
           in
+          let shares =
+            match Config.share_member_name dom with
+              | Some m -> `Member m
+              | None ->
+                  if bool (present (List.assoc_opt "shares" opts)) then `Self
+                  else `Off
+          in
           {
             domain = dom;
             secret;
-            shares =
-              (match Config.share_member_name dom with
-                | Some m -> `Member m
-                | None ->
-                    if bool (present (List.assoc_opt "shares" opts)) then `Self
-                    else `Off);
+            shares;
+            share_logo = share_logo dom shares opts;
             read_only =
               dom.read_only || bool (present (List.assoc_opt "readOnly" opts));
             uploads = bool (present (List.assoc_opt "uploads" opts));

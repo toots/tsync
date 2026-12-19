@@ -39,6 +39,22 @@ The function, and everything it needs, comes from the [Terraform config](../terr
 
 `tsync share` answers "Sharing is not available" when neither is set up.
 
+### Your own logo
+
+A link's card shows the tsync logo when it has no picture of its own. To show yours, give the server's `http-proxy` frontend an image, beside `shares`:
+
+```json
+{ "type": "http-proxy", "shares": true, "shareLogo": "/etc/tsync/logo.png", … }
+```
+
+It is a PNG of at most 300 KiB and at least 300 pixels wide and high; 800 x 420 fits a card best. Restart tsync after changing the file or the option. It applies to the links already made, though a chat app may keep showing a card it has seen.
+
+When `shares` names a backend, the server copies the logo to its bucket for the function to show. With `"shares": true` nothing is copied, so a link that goes to a bucket's function, as one made on the server itself does when a backend has a `shareUrl`, keeps the tsync logo: name the backend in `shares` to have the logo there.
+
+Servers that name the same bucket for a domain must set the same logo. Each makes the bucket match its own option when it starts, so one without `shareLogo` deletes the logo another one copied; the log says when that happens.
+
+The function must be at least as recent as this option: run Terraform again after upgrading. A bucket with no tsync server in front keeps the tsync logo, and links handed out by another tsync server show the logo set on that server.
+
 ## Site shares
 
 A folder that holds a website, such as an old family site of HTML pages with its pictures and sounds, can be shared so that its pages open in the browser, scripts and links included:

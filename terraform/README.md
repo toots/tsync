@@ -699,7 +699,7 @@ Test them locally from the repo root:
 ```
 python3 -m venv .venv && . .venv/bin/activate
 pip install boto3 moto pytest
-pytest lambda/test_handler.py lambda/test_site.py
+pytest lambda/test_handler.py lambda/test_site.py lambda/test_share_logo.py
 ```
 
 The GCS-side tests (`test_store_gcs.py`, `test_store_gcs_site.py`, `test_verify_gcs.py`) additionally need

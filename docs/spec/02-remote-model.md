@@ -102,6 +102,8 @@ tsync/D/log/<group>/<number>                    log entries (format: 03-journal-
 tsync/D/log-takeover/<number>-<generation>      projection takeovers (format: 03-journal-sync.md)
 tsync/D/tree-head                               tree head (format: 03-journal-sync.md)
 tsync/D/cursor                                  cursor (format: 03-journal-sync.md)
+tsync/D/share-logo                              logo of D's share links, a PNG, on the member whose share function
+                                                serves them (http-proxy §A4.6)
 tsync/corrupted/D/<sss>/<chunk key>             corruption marker
 tsync/verify-jobs/D/<sss>                       verify job
 tsync/gc-jobs/D/<run>/<shard>                   discard job

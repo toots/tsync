@@ -492,3 +492,41 @@
   (<> %{os_type} Win32))
  (action
   (diff proxy_unsigned_test.expected proxy_unsigned_test.output)))
+
+(executable
+ (name share_logo_test)
+ (modules share_logo_test)
+ (libraries
+  contract
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_http
+  tsync_http_proxy
+  unix
+  yojson))
+
+(rule
+ (with-stdout-to
+  share_logo_test.output
+  (run ./share_logo_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff share_logo_test.expected share_logo_test.output)))
+
+(executable
+ (name share_logo_copy_test)
+ (modules share_logo_copy_test)
+ (libraries tsync_core tsync_store tsync_http_proxy unix))
+
+(rule
+ (with-stdout-to
+  share_logo_copy_test.output
+  (run ./share_logo_copy_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff share_logo_copy_test.expected share_logo_copy_test.output)))

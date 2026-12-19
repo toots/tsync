@@ -7,6 +7,7 @@ module W = Tsync_http_proxy_client.Proxy_wire
 type t = {
   domain : Domain_name.t;
   store : Store.t;
+  logo : string option;
   find :
     Folder_id.t ->
     string list ->
@@ -20,12 +21,13 @@ let entry_name (e : Tree.entry) =
 
 (* security-model §6.3: a root share omits the reserved folder, and a path
    through it is absent. *)
-let of_context (module C : Context.S) =
+let of_context ?logo (module C : Context.S) =
   let module T = Tree.Make (C) in
   let reserved id name = Folder_id.is_root id && Names.is_reserved name in
   {
     domain = C.domain;
     store = C.store;
+    logo;
     find =
       (fun id parts ->
         match parts with
@@ -764,7 +766,8 @@ let preview ~self ~token t share =
   match image with
     | Some b -> image_response ~content_type:"image/jpeg" (Bigstring b)
     | None ->
-        image_response ~content_type:"image/png" (String (Lazy.force card))
+        image_response ~content_type:"image/png"
+          (String (match t.logo with Some b -> b | None -> Lazy.force card))
 
 let handle ?self ?sites ~tls ~max_zip_members ~token ~sub t (r : Server.request)
     params =
