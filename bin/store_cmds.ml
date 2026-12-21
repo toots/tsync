@@ -727,9 +727,10 @@ let versions_cmd =
 module Listing = struct
   open Tsync_checkout
 
-  type row = { name : string; text : string }
+  type row = { name : string; is_dir : bool; text : string }
 
-  let folder name = { name; text = Printf.sprintf "dir    %s/" name }
+  let folder name =
+    { name; is_dir = true; text = Printf.sprintf "dir    %s/" name }
 
   let file name ~size availability =
     let state =
@@ -739,7 +740,11 @@ module Listing = struct
         | `Pinned until when until = Float.infinity -> "pinned forever"
         | `Pinned until -> "pinned until " ^ Narrate.date until
     in
-    { name; text = Printf.sprintf "%s  %s  %d bytes" state name size }
+    {
+      name;
+      is_dir = false;
+      text = Printf.sprintf "%s  %s  %d bytes" state name size;
+    }
 
   (* Only what [Cache.availability] reads: the bodies' place and their size. *)
   let cache ~cache_root (dom : Tsync_config.Config.domain) =
@@ -790,6 +795,8 @@ let ls path deleted name verbose =
   let path = Option.value ~default:"" (List.nth_opt paths 0) in
   run (fun () ->
       let open Tsync_checkout in
+      if not (Names.valid_path path) then
+        fail "%S is not a path in a domain" path;
       Names.check_unreserved ~op:"ls" path;
       let config = config () in
       let dom = domain ?name config in
@@ -802,18 +809,28 @@ let ls path deleted name verbose =
         | `Dir -> ()
         | `Absent when not (is_staged ()) -> fail "%s: no such folder" path
         | `File | `Absent -> fail "%s is a file; ls lists a folder" path);
-      Listing.rows ~cache_root dom mirror path
-      |> List.filter (fun (r : Listing.row) -> Listing.visible path r.name)
-      |> List.sort (fun (a : Listing.row) (b : Listing.row) ->
-          Listing.by_name a.name b.name)
-      |> List.iter (fun (r : Listing.row) -> say "%s" r.text);
+      let rows =
+        Listing.rows ~cache_root dom mirror path
+        |> List.filter (fun (r : Listing.row) -> Listing.visible path r.name)
+        |> List.sort (fun (a : Listing.row) (b : Listing.row) ->
+            Listing.by_name a.name b.name)
+      in
+      List.iter (fun (r : Listing.row) -> say "%s" r.text) rows;
+      (* A file made again here and not yet published has no manifest in the
+         store either. *)
+      let is_here name =
+        List.exists
+          (fun (r : Listing.row) -> r.name = name && not r.is_dir)
+          rows
+      in
       (match Mirror.folder_id mirror path with
         | Some folder when deleted ->
             let dom = Tsync_domain.Domain.build ~owner:false config dom in
             let module V = Versions ((val Tsync_domain.Domain.context dom)) in
             V.gone ~folder ()
             |> List.map (fun (g : V.gone) -> g.last.name)
-            |> List.filter (Listing.visible path)
+            |> List.filter (fun name ->
+                Listing.visible path name && not (is_here name))
             |> List.sort Listing.by_name
             |> List.iter (say "deleted  %s")
         | None when deleted ->

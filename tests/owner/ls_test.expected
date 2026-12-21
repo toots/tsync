@@ -45,3 +45,20 @@ $ tsync ls Music/new.wav
 $ tsync ls .tsync-ext
   tsync: ".tsync-ext" is reserved
   exit 1
+$ tsync ls --deleted
+  online-only  apple.txt  9 bytes
+  cached  gone.txt  10 bytes
+  pinned forever  kept.txt  4 bytes
+  dir    Music/
+  pinned until <time>  pinned.txt  6 bytes
+  cached  Zebra.txt  14 bytes
+  exit 0
+$ tsync ls ..
+  tsync: ".." is not a path in a domain
+  exit 1
+$ tsync ls ./.tsync-ext
+  tsync: "./.tsync-ext" is not a path in a domain
+  exit 1
+$ tsync ls Music/..
+  tsync: "Music/.." is not a path in a domain
+  exit 1

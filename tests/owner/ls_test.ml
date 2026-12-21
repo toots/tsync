@@ -111,4 +111,9 @@ let () =
   ls ["apple.txt"];
   ls ["Music/new.wav"];
   ls [".tsync-ext"];
+  stage "gone.txt" "made again";
+  ls ["--deleted"];
+  ls [".."];
+  ls ["./.tsync-ext"];
+  ls ["Music/.."];
   Fs.rm_rf root
