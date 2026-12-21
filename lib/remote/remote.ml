@@ -299,8 +299,14 @@ module Make (C : Context.S) = struct
          (Key.as_prefix (Key.v (Key.prefix_to_string (Key.versions d) ^ group))))
     |> List.sort (fun (a, _) (b, _) -> compare b a)
 
-  let all_versions () =
-    let prefix = Key.prefix_to_string (Key.versions d) in
+  let all_versions ?folder () =
+    let area = Key.versions d in
+    let prefix = Key.prefix_to_string area in
+    let listed =
+      match folder with
+        | None -> area
+        | Some id -> Key.as_prefix (Key.v (prefix ^ Folder_id.to_string id))
+    in
     let groups = Hashtbl.create 64 in
     List.iter
       (fun (e : Store.entry) ->
@@ -316,7 +322,7 @@ module Make (C : Context.S) = struct
                 ((ns, e)
                 :: Option.value ~default:[] (Hashtbl.find_opt groups group))
           | None -> ())
-      (store.list_prefix (Key.versions d));
+      (store.list_prefix listed);
     Hashtbl.fold
       (fun group vs acc ->
         (group, List.sort (fun (a, _) (b, _) -> compare b a) vs) :: acc)

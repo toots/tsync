@@ -14,7 +14,7 @@ tsync default-domain --clear
 
 `tsync status` always covers every domain.
 
-**Paths inside a domain** are spelled the same way in every command (`cache`, `versions`, `share`, `export`, `mirror --path`, `rsync`):
+**Paths inside a domain** are spelled the same way in every command (`ls`, `cache`, `versions`, `share`, `export`, `mirror --path`, `rsync`):
 
 | Spelling | Means |
 |---|---|
@@ -54,6 +54,7 @@ A command acts on one domain: paths naming two, or one that differs from `--doma
 
 | Command | Does |
 |---|---|
+| `tsync ls [PATH] [--deleted]` | List a folder and whether each file's content is on this machine; `--deleted` adds deleted files that can be [put back](history.md) |
 | `tsync cache --fetch [--keep DUR] PATH…` | Make files or folders available offline |
 | `tsync cache --fetch --keep forever PATH…` | Keep them offline until evicted, new and changed files included |
 | `tsync cache --evict PATH…` | Make them online only |

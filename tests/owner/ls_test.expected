@@ -1,0 +1,47 @@
+$ tsync ls 
+  online-only  apple.txt  9 bytes
+  online-only  gone.txt  4 bytes
+  pinned forever  kept.txt  4 bytes
+  dir    Music/
+  pinned until <time>  pinned.txt  6 bytes
+  online-only  Zebra.txt  5 bytes
+  exit 0
+$ tsync ls docs:Music/
+  online-only  lost.wav  4 bytes
+  online-only  take one.wav  4 bytes
+  exit 0
+$ tsync ls --deleted
+  online-only  apple.txt  9 bytes
+  pinned forever  kept.txt  4 bytes
+  dir    Music/
+  pinned until <time>  pinned.txt  6 bytes
+  online-only  Zebra.txt  5 bytes
+  deleted  gone.txt
+  exit 0
+$ tsync ls --deleted Music
+  online-only  take one.wav  4 bytes
+  deleted  lost.wav
+  exit 0
+$ tsync ls 
+  online-only  apple.txt  9 bytes
+  pinned forever  kept.txt  4 bytes
+  dir    Music/
+  pinned until <time>  pinned.txt  6 bytes
+  cached  Zebra.txt  14 bytes
+  exit 0
+$ tsync ls Music
+  cached  new.wav  3 bytes
+  online-only  take one.wav  4 bytes
+  exit 0
+$ tsync ls nowhere
+  tsync: nowhere: no such folder
+  exit 1
+$ tsync ls apple.txt
+  tsync: apple.txt is a file; ls lists a folder
+  exit 1
+$ tsync ls Music/new.wav
+  tsync: Music/new.wav is a file; ls lists a folder
+  exit 1
+$ tsync ls .tsync-ext
+  tsync: ".tsync-ext" is reserved
+  exit 1

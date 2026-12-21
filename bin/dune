@@ -21,6 +21,7 @@
   tsync_share
   tsync_remote
   tsync_sync
+  tsync_checkout
   tsync_supervisor
   tsync_status
   tsync_http
