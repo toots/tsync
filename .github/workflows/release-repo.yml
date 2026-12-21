@@ -2,8 +2,9 @@ name: release-repo
 
 # Republishes the apt and dnf repositories from whatever the nightly release
 # holds, so `apt-get upgrade` and `dnf upgrade` reach the same builds the
-# download links do. Triggered by either packaging workflow: each run rebuilds
-# the whole site from the release, so running twice is running once.
+# download links do. Triggered by either packaging workflow, and by a change to
+# the articles/ pages it also serves: each run rebuilds the whole site from the
+# release, so running twice is running once.
 #
 # Needs Pages set to build from GitHub Actions, and REPO_SIGNING_KEY -- see
 # scripts/setup_repo_signing.sh.
@@ -12,6 +13,9 @@ on:
     workflows: [release-deb, release-rpm]
     types: [completed]
     branches: [main]
+  push:
+    branches: [main]
+    paths: [articles/**]
   workflow_dispatch:
 
 # Serialized and never cancelled: a queued run supersedes its predecessor's
@@ -27,7 +31,7 @@ jobs:
     # builder over main's site.
     if: >-
       github.ref == 'refs/heads/main'
-      && (github.event_name == 'workflow_dispatch'
+      && (github.event_name != 'workflow_run'
           || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -110,7 +114,9 @@ jobs:
           done
 
       - name: Build the site
-        run: ./linux/repo/build.sh pkgs site
+        run: |
+          ./linux/repo/build.sh pkgs site
+          cp -R articles site/articles
 
       - uses: actions/upload-pages-artifact@v3
         with:

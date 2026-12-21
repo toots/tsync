@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>tsync, part 1: the backend</title>
+<style>
+/* Same look as the Liquidsoap pages (GitHub "Hacker" theme): monospace, one dark theme, green headings, base16 code colours. */
+:root {
+  color-scheme: dark;
+  --bg: #151515; --fg: #eaeaea; --muted: #999; --line: #666; --code-bg: rgba(0,0,0,.9); --code-edge: rgba(255,255,255,.15);
+  --green: #b5e853; --green-soft: rgba(181,232,83,.10); --link: #63c0f5; --tint: #1e1e1e;
+  --good: #90a959; --bad: #ac4142;
+  --syn-base: #d0d0d0; --syn-key: #6a9fb5; --syn-hash: #f4bf75; --syn-id: #aa759f; --syn-str: #90a959; --syn-num: #d28445; --syn-com: #888;
+  --mono: Monaco, "Bitstream Vera Sans Mono", "Lucida Console", Menlo, Consolas, Terminal, monospace;
+  --sans: Helvetica, Arial, sans-serif;
+}
+body { background: var(--bg); color: var(--fg); font: 16px/1.5 var(--mono); -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.site { background: rgba(0,0,0,.1); border-bottom: 1px dashed var(--green); padding-block: 20px; margin: 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))) 40px; padding-inline: max(16px, env(safe-area-inset-left, 0px)); }
+.site > div, article { max-width: 1000px; margin: 0 auto; }
+.site a { text-decoration: none; text-shadow: none; }
+.site .name { font-size: 30px; font-weight: bold; letter-spacing: -1px; color: var(--green); margin: 0;
+  text-shadow: 0 1px 1px rgba(0,0,0,.1), 0 0 5px rgba(181,232,83,.1), 0 0 10px rgba(181,232,83,.1); }
+.site .name::before { content: "./ "; font-size: 24px; }
+.site .tag { font-size: 18px; font-weight: 300; color: #666; margin: 0; }
+article { padding-block: 0 80px; }
+h1, h2, h3 { font-weight: normal; color: var(--green); letter-spacing: -.03em; margin: 0 0 20px; text-wrap: balance;
+  text-shadow: 0 1px 1px rgba(0,0,0,.1), 0 0 5px rgba(181,232,83,.1), 0 0 10px rgba(181,232,83,.1); }
+h1 { font-size: 30px; text-shadow: 0 0 10px; }
+h2 { font-size: 24px; margin-top: 40px; text-shadow: 0 0 5px; }
+h3 { font-size: 18px; margin-top: 30px; }
+.prefix { display: block; font-size: 13px; color: var(--syn-hash); text-shadow: none; letter-spacing: 0; margin-bottom: 2px; }
+p { margin: 0 0 16px; text-align: justify; hyphens: auto; }
+ul { margin: 0 0 16px; padding-left: 1.6em; }
+li { line-height: 1.4; margin-bottom: 6px; list-style-type: "– "; }
+a { color: var(--link); text-decoration: none; text-shadow: 0 0 5px rgba(104,182,255,.5); }
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 1px dashed var(--green); outline-offset: 2px; }
+strong { font-weight: bold; }
+code { font-family: var(--mono); font-size: .92em; background: var(--code-bg); border: 1px solid var(--code-edge); padding: 0 3px; border-radius: 2px; color: var(--syn-id); }
+pre { background: var(--code-bg); border: 1px solid var(--code-edge); border-radius: 2px; padding: 10px; margin: 0 0 20px; overflow-x: auto;
+  font: 14px/1.5 var(--mono); color: var(--syn-base); }
+pre code { background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
+.k { color: var(--syn-key); } .h { color: var(--syn-hash); } .i { color: var(--syn-id); }
+.s { color: var(--syn-str); } .n { color: var(--syn-num); } .c { color: var(--syn-com); }
+
+figure { margin: 24px 0 28px; }
+.fig { overflow-x: auto; background: var(--code-bg); border: 1px solid var(--code-edge); border-radius: 2px; padding: 12px 8px; }
+figure svg { display: block; width: 100%; min-width: 600px; height: auto; font-family: var(--sans); }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+figcaption::before { content: "↑ "; color: var(--green); }
+svg .e { fill: none; stroke: var(--line); stroke-width: 1.25; }
+svg .d { stroke-dasharray: 4 3; }
+svg .a { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.5; }
+svg .tint { fill: var(--tint); stroke: var(--line); stroke-width: 1.25; }
+svg .good { fill: none; stroke: var(--good); stroke-width: 1.5; }
+svg .bad { fill: none; stroke: var(--bad); stroke-width: 1.5; }
+svg .grid { stroke: var(--line); stroke-opacity: .5; stroke-width: 1; }
+svg .ah { fill: var(--line); }
+svg .hot { fill: none; stroke: var(--green); stroke-width: 2; }
+svg .dot { fill: var(--green); }
+svg text { fill: var(--fg); }
+svg text.q { fill: var(--muted); }
+svg .b { font-weight: 600; }
+svg .m { font-family: var(--mono); }
+@media (max-width: 600px) { body { font-size: 15px; } h1, .site .name { font-size: 24px; } p { text-align: left; } }
+</style>
+</head>
+<body>
+
+<header class="site"><div>
+<a href="https://github.com/toots/tsync"><p class="name">tsync</p></a>
+<p class="tag">Building an on-demand storage app from scratch</p>
+</div></header>
+
+<article>
+<h1>Part 1: the backend</h1>
+
+<h2 id="how-it-started">How it started</h2>
+<p>While on vacation this past summer, I tried to access some of my files from my mother’s place in France. After decades of archiving, including terabytes of raw video footage from musical projects, my data was split across several services: Google Drive (terrible user experience) for long-term storage, Dropbox for the files I needed day to day, and more.</p>
+<p>At the scale of my storage, no consumer-grade plan could hold all my data in a single application. I have also always wanted to own my data, so that it stays immune to capricious for-profit corporate decisions and, let’s face it, the potential for oppressive political forces that seem to be in the air these days.</p>
+<p>Since this is the age of robots, and I was already running a home server on a Mac mini M1 with <a href="https://asahilinux.org/">Asahi Linux</a> (an incredible project), I thought the robots could help! My plan was a beefed-up local hard drive, with long-term cloud storage, the cheapest option online, as a last resort.</p>
+<p>Even with frontier AI models, engineering a large, complex application is still <em>very</em> hard! An AI can write the code, sometimes as elegantly as I would, using APIs and algorithms I had never heard of. But the hard problems remain, and the human in the loop is nowhere near optional.</p>
+<p>There’s a lot to say about the new automation technologies: they are changing fast and have become unavoidable. While we figure out what our digital world will look like with them, let’s at least use them to free ourselves from other long-standing dependencies.</p>
+<p>This article is the first of a series that covers the engineering decisions behind the application. We’ll start with the core part, the one that solves the hardest problems: the backend.</p>
+
+<h2 id="the-application">The application</h2>
+<p>The application is a straight-up Dropbox clone, nothing fancy or revolutionary. I need to get rid of my dependency on this platform so we’re rebuilding it. Here is what I need:</p>
+<ul>
+<li><strong>Drop-in folder</strong>: one folder where I can add, read, write and delete files, with everything synced to the storage transparently.</li>
+<li><strong>Partial view</strong>: I have several terabytes in storage, so I don’t want all of it on my machine. Files should be fetched when I need them and evicted when local storage gets past a certain size.</li>
+<li><strong>Decentralized infrastructure, minimal stack</strong>: I do not want to run a database. The solution should work with just a client and the stored data.</li>
+<li><strong>Concurrent access</strong>: I want to access my files from several machines.</li>
+<li><strong>Data efficiency</strong>: when I update a file, only the parts that changed should be uploaded.</li>
+<li><strong>Data integrity</strong>: drives fail and storage gets corrupted, so I want to be able to check the integrity of the stored data.</li>
+<li><strong>Versioning</strong>: I want to keep every version of a file and restore any of them.</li>
+<li><strong>Sharing</strong>: I want to send links that let people download stored files.</li>
+</ul>
+<p>The client handles some of these (drop-in folder, partial view) and the backend, where the data is stored, handles the rest. We’ll start with the backend.</p>
+
+<h2 id="full-picture">The full picture</h2>
+<p>Here is the whole backend in one picture. Every block in it is explained in a section below.</p>
+<figure>
+<div class="fig"><svg viewBox="0 44 760 452" role="img" aria-label="Clients share one store; on a bucket, functions work next to the data" font-size="13">
+<defs><marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<rect x="24" y="56" width="200" height="48" rx="8" class="e"/><text x="124" y="85" text-anchor="middle">Laptop: tsync client</text>
+<rect x="248" y="56" width="200" height="48" rx="8" class="e"/><text x="348" y="85" text-anchor="middle">Home server: tsync client</text>
+<g class="e"><path d="M124 104V152" marker-end="url(#m1)"/><path d="M348 104V152" marker-end="url(#m1)"/><path d="M488 348H442" marker-end="url(#m1)"/><path d="M612 432V384" marker-end="url(#m1)"/></g>
+<text x="132" y="134" font-size="11.5" class="q">commit to the log, upload chunks</text>
+<rect x="24" y="152" width="416" height="232" rx="8" class="a"/><text x="40" y="178" class="b">The store: a local drive or a cloud bucket</text>
+<rect x="40" y="192" width="184" height="72" rx="8" class="e"/><text x="56" y="216" class="b">Log</text><text x="56" y="234" font-size="11.5" class="q">numbered entries,</text><text x="56" y="250" font-size="11.5" class="q">one winner per number</text>
+<rect x="240" y="192" width="184" height="72" rx="8" class="e"/><text x="256" y="216" class="b">Tree</text><text x="256" y="234" font-size="11.5" class="q">folders by id,</text><text x="256" y="250" font-size="11.5" class="q">files as manifests</text>
+<rect x="40" y="296" width="184" height="72" rx="8" class="e"/><text x="56" y="320" class="b">Chunks</text><text x="56" y="338" font-size="11.5" class="q">8 MiB pieces, named by</text><text x="56" y="354" font-size="11.5" class="q">the hash of their bytes</text>
+<rect x="240" y="296" width="184" height="72" rx="8" class="e"/><text x="256" y="320" class="b">Versions</text><text x="256" y="338" font-size="11.5" class="q">replaced manifests,</text><text x="256" y="354" font-size="11.5" class="q">kept by timestamp</text>
+<rect x="488" y="312" width="248" height="72" rx="8" class="tint"/><text x="504" y="336" class="b">Functions (bucket only)</text><text x="504" y="354" font-size="11.5" class="q">check every chunk,</text><text x="504" y="370" font-size="11.5" class="q">serve share links</text>
+<rect x="488" y="432" width="248" height="48" rx="8" class="e"/><text x="612" y="461" text-anchor="middle">Visitor with a share link</text>
+</svg></div>
+<figcaption>Clients share one store; on a bucket, functions work next to the data.</figcaption>
+</figure>
+<ul>
+<li><strong>The stores</strong> and the few operations they offer: <a href="#dumb-store">A dumb store</a>.</li>
+<li><strong>Chunks and manifests</strong>: <a href="#files">How files are stored</a>, and how chunk names double as checksums in <a href="#integrity">Integrity</a>.</li>
+<li><strong>The tree</strong> of folders and files: <a href="#folders">How folders are stored</a>.</li>
+<li><strong>The log</strong>, and how several machines write at once: <a href="#concurrency">Concurrent access with no database</a>.</li>
+<li><strong>Versions</strong>: <a href="#versioning">Versioning, almost for free</a>.</li>
+<li><strong>Functions (bucket only)</strong>: <a href="#cloud">Leveraging cloud storage</a> and <a href="#sharing">Sharing without a server</a>.</li>
+</ul>
+
+<h2 id="dumb-store">A dumb store</h2>
+<p>The storage holds everything: the files, the tree, the history, and the coordination between machines. It can be a hard drive, a cloud bucket (S3 or Google Cloud Storage), or both. It is a collection of <strong>objects</strong>: blobs of bytes, each stored under a unique name shaped like a path, such as <code>photos/2024/img.jpg</code>. On a disk, that name is the file’s path; in a bucket, it is the object’s name.</p>
+<p>tsync relies on a short list of operations:</p>
+<ul>
+<li>store an object under a name, or read it back, in whole or in part;</li>
+<li>ask whether an object exists, and how large it is;</li>
+<li>list every name that starts with a given text, such as <code>photos/2024/</code>;</li>
+<li>delete an object, or copy it under another name;</li>
+<li>create an object under a name <strong>only if no object has that name yet</strong>: <code>put_if_absent</code>.</li>
+</ul>
+<p><code>put_if_absent</code> is the most important conceptual piece of the backend: it lets several machines write to the same store safely, as the section on concurrent access shows.</p>
+
+<h2 id="files"><span class="prefix">chunks/</span>How files are stored</h2>
+<p>A file is cut into <strong>chunks</strong> of 8 MiB, each stored as its own object and named after the hash of its bytes. A small <strong>manifest</strong> describes the file: size, times, chunk size and name, then its chunk names in order.</p>
+<figure>
+<div class="fig"><svg viewBox="0 52 760 234" role="img" aria-label="A file is stored as a manifest and the chunks it names" font-size="12">
+<defs><marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<text x="24" y="72" font-size="13" class="b">The file</text><text x="24" y="90" font-size="11.5" class="q">clip.mov, 20 MiB</text>
+<text x="248" y="72" font-size="13" class="b">Its manifest</text>
+<text x="552" y="72" font-size="13" class="b">The store</text><text x="552" y="90" font-size="11.5" class="q">one object per chunk</text>
+<g class="e"><path d="M184 144H262" marker-end="url(#m2)"/><path d="M472 144H550" marker-end="url(#m2)"/><path d="M184 184H262" marker-end="url(#m2)"/><path d="M472 184H550" marker-end="url(#m2)"/><path d="M184 224H262" marker-end="url(#m2)"/><path d="M472 224H550" marker-end="url(#m2)"/></g>
+<rect x="24" y="128" width="160" height="32" rx="6" class="e"/><rect x="24" y="168" width="160" height="32" rx="6" class="e"/><rect x="24" y="208" width="160" height="32" rx="6" class="e"/>
+<text x="104" y="148" text-anchor="middle" class="q">bytes 0 to 8 MiB</text><text x="104" y="188" text-anchor="middle" class="q">8 to 16 MiB</text><text x="104" y="228" text-anchor="middle" class="q">16 to 20 MiB</text>
+<rect x="248" y="100" width="240" height="156" rx="8" class="a"/><text x="264" y="120" font-size="11.5" class="q">size, times, chunk size, name</text>
+<rect x="264" y="128" width="208" height="32" rx="6" class="e"/><rect x="264" y="168" width="208" height="32" rx="6" class="e"/><rect x="264" y="208" width="208" height="32" rx="6" class="e"/>
+<text x="368" y="148" text-anchor="middle" font-size="11" class="m">d447…af2d</text><text x="368" y="188" text-anchor="middle" font-size="11" class="m">9c1e…02b7</text><text x="368" y="228" text-anchor="middle" font-size="11" class="m">07ab…c41d</text>
+<rect x="552" y="128" width="184" height="32" rx="6" class="e"/><rect x="552" y="168" width="184" height="32" rx="6" class="e"/><rect x="552" y="208" width="184" height="32" rx="6" class="e"/>
+<text x="644" y="148" text-anchor="middle" font-size="11" class="m">chunks/d44/d447…af2d</text><text x="644" y="188" text-anchor="middle" font-size="11" class="m">chunks/9c1/9c1e…02b7</text><text x="644" y="228" text-anchor="middle" font-size="11" class="m">chunks/07a/07ab…c41d</text>
+<text x="224" y="274" font-size="11.5" class="q">each name is the hash of the chunk’s bytes</text>
+</svg></div>
+<figcaption>A file is stored as a manifest and the chunks it names.</figcaption>
+</figure>
+<p>A chunk’s name is <a href="https://xxhash.com/">XXH3-64</a> computed twice, with seeds 0 and 1, each digest written as 16 hex characters, joined by a dash:</p>
+<pre><code>chunk(<span class="s">"hello world"</span>) = <span class="h">d447b1ea40e6988b</span>-<span class="h">b7aeb52a10fdaf2d</span></code></pre>
+<p><strong>Collisions.</strong> Two different chunks with the same name would be silently merged: the second would count as already stored, and its file would read back the wrong bytes. With 128 bits of name, the odds of any collision among the 1.2 million chunks of 10 TB are about 10⁻²⁷ (the birthday bound, treating the two digests as independent). The hash is not cryptographic, so someone with write access could forge a collision on purpose. The stores belong to the user, so that is outside the threat model, and the speed is worth it.</p>
+<p><strong>Layout.</strong> Chunks live under <code>chunks/&lt;first 3 hex&gt;/&lt;name&gt;</code>. The 4,096 prefixes keep folders small on disks, spread the load over a bucket’s per-prefix request limits, and split whole-store work into independent pieces.</p>
+
+<h3>Data efficiency follows</h3>
+<p>Equal bytes get equal names, so they are stored once: an edit uploads only the chunks it touched, and a copied or moved file uploads nothing.</p>
+<figure>
+<div class="fig"><svg viewBox="0 52 760 222" role="img" aria-label="Edit one part of a file, and only that chunk is uploaded" font-size="12">
+<defs><marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<g class="e"><path d="M64 104V142" marker-end="url(#m3)"/><path d="M64 184V222" marker-end="url(#m3)"/><path d="M152 104V142" marker-end="url(#m3)"/><path d="M152 184V222" marker-end="url(#m3)"/><path d="M240 104V142" marker-end="url(#m3)"/><path d="M240 184V222" marker-end="url(#m3)"/><path d="M328 104V142" marker-end="url(#m3)"/><path d="M328 184V222" marker-end="url(#m3)"/><path d="M416 104V142" marker-end="url(#m3)"/><path d="M416 184V222" marker-end="url(#m3)"/><path d="M504 104V142" marker-end="url(#m3)"/><path d="M504 184V222" marker-end="url(#m3)"/></g>
+<g class="e"><rect x="24" y="64" width="80" height="40" rx="6"/><rect x="112" y="64" width="80" height="40" rx="6"/><rect x="200" y="64" width="80" height="40" rx="6"/><rect x="376" y="64" width="80" height="40" rx="6"/><rect x="464" y="64" width="80" height="40" rx="6"/>
+<rect x="24" y="144" width="80" height="40" rx="6"/><rect x="112" y="144" width="80" height="40" rx="6"/><rect x="200" y="144" width="80" height="40" rx="6"/><rect x="376" y="144" width="80" height="40" rx="6"/><rect x="464" y="144" width="80" height="40" rx="6"/>
+<rect x="24" y="224" width="80" height="40" rx="6"/><rect x="112" y="224" width="80" height="40" rx="6"/><rect x="200" y="224" width="80" height="40" rx="6"/><rect x="376" y="224" width="80" height="40" rx="6"/><rect x="464" y="224" width="80" height="40" rx="6"/></g>
+<g class="a"><rect x="288" y="64" width="80" height="40" rx="6"/><rect x="288" y="144" width="80" height="40" rx="6"/><rect x="288" y="224" width="80" height="40" rx="6"/></g>
+<text x="64" y="88" text-anchor="middle" class="q">8 MiB</text><text x="152" y="88" text-anchor="middle" class="q">8 MiB</text><text x="240" y="88" text-anchor="middle" class="q">8 MiB</text><text x="328" y="88" text-anchor="middle" class="b">edited</text><text x="416" y="88" text-anchor="middle" class="q">8 MiB</text><text x="504" y="88" text-anchor="middle" class="q">8 MiB</text>
+<g font-size="11" class="m"><text x="64" y="168" text-anchor="middle" class="m">d447…af2d</text><text x="152" y="168" text-anchor="middle" class="m">9c1e…02b7</text><text x="240" y="168" text-anchor="middle" class="m">07ab…c41d</text><text x="328" y="168" text-anchor="middle" class="m b">e3f2…9a10</text><text x="416" y="168" text-anchor="middle" class="m">5b0d…7e33</text><text x="504" y="168" text-anchor="middle" class="m">a71c…d58f</text></g>
+<text x="64" y="248" text-anchor="middle" class="q">stored</text><text x="152" y="248" text-anchor="middle" class="q">stored</text><text x="240" y="248" text-anchor="middle" class="q">stored</text><text x="328" y="248" text-anchor="middle" class="b">uploaded</text><text x="416" y="248" text-anchor="middle" class="q">stored</text><text x="504" y="248" text-anchor="middle" class="q">stored</text>
+<text x="568" y="80" class="b">The file</text><text x="568" y="96" font-size="11.5" class="q">cut every 8 MiB</text>
+<text x="568" y="160" class="b">The manifest</text><text x="568" y="176" font-size="11.5" class="q">one name per chunk: its hash</text>
+<text x="568" y="240" class="b">The store</text><text x="568" y="256" font-size="11.5" class="q">only the new chunk is sent</text>
+</svg></div>
+<figcaption>Edit one part of a file, and only that chunk is uploaded.</figcaption>
+</figure>
+<p><strong>Why fixed-size chunks.</strong> Content-defined chunking copes better with insertions, but fixed cuts need no agreement between clients and map any byte to its chunk by arithmetic. Video, audio and photos are rarely edited by insertion.</p>
+
+<h2 id="integrity">Integrity: the name is the checksum</h2>
+<p>A chunk is correct if and only if its bytes hash to its name. Checking integrity therefore needs no stored checksum, and no trust in the store or in the client that wrote the chunk:</p>
+<ul>
+<li><strong>Every stored chunk can be checked</strong>, at any time, by hashing it and comparing the result with its name. A local drive checks each chunk right after it is written and can re-check the whole store; a bucket does the same with a function running next to the data, described in <a href="#cloud">Leveraging cloud storage</a>.</li>
+<li><strong>Every downloaded chunk is checked</strong> before use. On a mismatch it is fetched once more, then reported as damaged.</li>
+<li><strong>Damage heals on the next upload.</strong> A chunk known to be bad never counts as “already stored”, so the next file holding those bytes uploads it again. Otherwise deduplication would spread one bad chunk into every file that shares it.</li>
+</ul>
+
+<h2 id="folders"><span class="prefix">manifests/</span>How folders are stored</h2>
+<p>A file is now a manifest plus its chunks. Next come folders, and which files sit in which folder. The obvious design records each file’s full path in its manifest (<code>Photos/2024/img.jpg</code>), but then renaming a folder rewrites every manifest below it: 50,000 of them for a folder of 50,000 photos. tsync names folders by identity instead:</p>
+<ul>
+<li><strong>Folder ids.</strong> The client that creates a folder mints its id: the first 12 hex characters of its own id, a dash, and a counter (<code>3f2a9c1b7d4e-1a</code>). No two clients can mint the same id, and the id never changes.</li>
+<li><strong>One namespace per folder.</strong> Each folder owns <code>manifests/&lt;folder id&gt;/</code>, where each child is stored under the <strong>hash of its name</strong> (the same two seeded hashes as chunks): a manifest for a file, a small marker for a subfolder.</li>
+<li><strong>Anchors.</strong> A folder sits at exactly one place in the tree, but a failed move can leave its old marker behind. Each folder’s namespace therefore holds an anchor recording the folder’s current parent and name, and a marker that does not match the anchor is ignored.</li>
+</ul>
+<figure>
+<div class="fig"><svg viewBox="0 52 760 290" role="img" aria-label="Moving Photos into Archive deletes one marker, rewrites the anchor and writes one marker; hello.txt’s manifest and chunk stay untouched" font-size="13">
+<defs><marker id="m4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<g class="e"><path d="M232 128H278" marker-end="url(#m4)"/><path d="M232 260H256V148H278" class="d" marker-end="url(#m4)"/><path d="M504 200H566" marker-end="url(#m4)"/></g>
+<rect x="24" y="60" width="224" height="116" rx="8" class="e d"/><text x="40" y="84" font-size="12" class="m q">manifests/.tsync-root/</text>
+<rect x="40" y="100" width="192" height="56" rx="8" class="bad" style="fill:rgba(172,65,66,.12)"/><text x="56" y="124" class="b">Marker: Photos</text><text x="56" y="142" font-size="11.5" style="fill:var(--bad)">id 3f2a9c1b7d4e-1a · deleted</text>
+<rect x="24" y="192" width="224" height="116" rx="8" class="e d"/><text x="40" y="216" font-size="12" class="m q">manifests/&lt;Archive id&gt;/</text>
+<rect x="40" y="232" width="192" height="56" rx="8" class="a"/><text x="56" y="256" class="b">Marker: Photos</text><text x="56" y="274" font-size="11.5" class="q">id 3f2a9c1b7d4e-1a · written</text>
+<rect x="280" y="60" width="240" height="192" rx="8" class="e d"/><text x="296" y="84" font-size="12" class="m q">manifests/3f2a9c1b7d4e-1a/</text>
+<rect x="296" y="100" width="208" height="56" rx="8" class="a"/><text x="312" y="124" class="b">Anchor</text><text x="312" y="142" font-size="11.5" class="q">parent: root → Archive</text>
+<rect x="296" y="172" width="208" height="56" rx="8" class="e"/><text x="312" y="196" class="b">Manifest of hello.txt</text><text x="312" y="214" font-size="11.5" class="q">size, times, chunk names</text>
+<rect x="552" y="60" width="184" height="192" rx="8" class="e d"/><text x="568" y="84" font-size="12" class="m q">chunks/</text>
+<rect x="568" y="172" width="152" height="56" rx="8" class="e"/><text x="584" y="196" font-size="12" class="m">d447…af2d</text><text x="584" y="214" font-size="11.5" class="q">8 MiB of bytes</text>
+<rect x="24" y="324" width="16" height="12" rx="3" class="a"/><text x="48" y="334" font-size="11.5" class="q">written</text><rect x="112" y="324" width="16" height="12" rx="3" class="bad" style="fill:rgba(172,65,66,.12)"/><text x="136" y="334" font-size="11.5" class="q">deleted</text><text x="200" y="334" font-size="11.5" class="q">by moving Photos into Archive; hello.txt’s manifest and chunk stay untouched</text>
+</svg></div>
+<figcaption>Folders are named by id, so moving Photos into Archive changes three small objects.</figcaption>
+</figure>
+<p>On the store, the same example reads:</p>
+<pre><code><span class="k">manifests/.tsync-root/</span><span class="h">857fcda0047eeab4-a677d171b8d38674</span>       <span class="c">marker: "Photos", id 3f2a9c1b7d4e-1a</span>
+<span class="k">manifests/</span><span class="i">3f2a9c1b7d4e-1a</span><span class="k">/.tsync-parent</span>                       <span class="c">anchor: parent = root, name = "Photos"</span>
+<span class="k">manifests/</span><span class="i">3f2a9c1b7d4e-1a</span><span class="k">/</span><span class="h">285b8db6c3eef5e0-7b23aee4b1561b8f</span>   <span class="c">manifest of hello.txt</span>
+<span class="k">chunks/d44/</span><span class="h">d447b1ea40e6988b-b7aeb52a10fdaf2d</span>                  <span class="c">hello.txt's only chunk</span></code></pre>
+<p>Hashed names are fixed-length and safe whatever the file name; the real name is recorded inside each manifest and marker. Reading a path costs one small read per folder level, and nothing is downloaded that was not asked for.</p>
+<p>On the store, a name is an exact sequence of bytes: <code>Photo.jpg</code> and <code>photo.jpg</code> are two files, as are the two Unicode spellings of <code>é</code>. A Mac treats each pair as one name, Windows refuses some names outright, and Linux accepts them all. Keeping one exact tree on disks that disagree about names is the client’s job and is actually pretty tricky to do right. We’ll explain how this is done in a follow-up article.</p>
+
+<h2 id="concurrency"><span class="prefix">log/</span>Concurrent access with no database</h2>
+<p>Here two requirements meet: several machines writing at once, and no database. Writing the tree directly does not work: two clients that each read, decide and then write can overwrite each other, and a bucket has no transactions to prevent it. Every store does offer <code>put_if_absent</code>. The numbered log built on it is the base mechanism of tsync’s synchronization.</p>
+
+<h3>One log, one conditional write per commit</h3>
+<p>Every change is an entry in a numbered log, 1, 2, 3, … with no gaps:</p>
+<pre><code><span class="k">log/</span><span class="n">000000000123</span><span class="k">/</span><span class="n">0000000001234567</span></code></pre>
+<p>An entry holds <strong>commands</strong>, each naming one file or folder with its value before and after:</p>
+<pre><code>{<span class="k">"v"</span>:<span class="n">1</span>,<span class="k">"author"</span>:<span class="i">"3f9a0c1b2d4e5f60718293a4b5c6d7e8"</span>,<span class="k">"commands"</span>:[
+  {<span class="k">"file"</span>:[<span class="i">"3f9a0c1b2d4e-40a"</span>,<span class="s">"one.jpg"</span>],<span class="k">"before"</span>:<span class="n">null</span>,<span class="k">"after"</span>:<span class="s">"&lt;manifest&gt;"</span>},
+  {<span class="k">"folder"</span>:<span class="i">"3f9a0c1b2d4e-40b"</span>,<span class="k">"before"</span>:[<span class="i">".tsync-root"</span>,<span class="s">"Photos"</span>],<span class="k">"after"</span>:[<span class="i">".tsync-root"</span>,<span class="s">"Pics"</span>]}
+]}</code></pre>
+<p><strong>A client that has read the log up to entry <em>n</em> commits by creating entry <em>n</em> + 1 with <code>put_if_absent</code>.</strong> Exactly one create succeeds. The store answers the loser with the winning entry; the loser merges it and tries <em>n</em> + 2, and a file both sides changed becomes a conflicted copy. If the reply to a successful create is lost, the retry finds its own identical entry and the store answers “won”.</p>
+<figure>
+<div class="fig"><svg viewBox="0 50 760 594" role="img" aria-label="Two clients race for entry n+1; the store picks one winner and the other merges and takes n+2" font-size="13">
+<defs><marker id="m5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<text x="130" y="70" text-anchor="middle" font-size="11.5" class="q">Client A</text><text x="380" y="70" text-anchor="middle" font-size="11.5" class="q">The store (disk or bucket)</text><text x="630" y="70" text-anchor="middle" font-size="11.5" class="q">Client B</text>
+<g class="e"><path d="M130 134V210H275" marker-end="url(#m5)"/><path d="M630 134V210H485" marker-end="url(#m5)"/><path d="M330 234V310H235" marker-end="url(#m5)"/><path d="M430 234V310H525" marker-end="url(#m5)"/><path d="M630 334V386" marker-end="url(#m5)"/><path d="M630 434V510H485" marker-end="url(#m5)"/><path d="M380 534V610H525" marker-end="url(#m5)"/></g>
+<g class="e"><rect x="25" y="86" width="210" height="48" rx="8"/><rect x="525" y="86" width="210" height="48" rx="8"/><rect x="25" y="286" width="210" height="48" rx="8"/><rect x="525" y="286" width="210" height="48" rx="8"/><rect x="525" y="386" width="210" height="48" rx="8"/><rect x="525" y="586" width="210" height="48" rx="8"/></g>
+<g class="a"><rect x="275" y="186" width="210" height="48" rx="8"/><rect x="275" y="486" width="210" height="48" rx="8"/></g>
+<text x="130" y="114" text-anchor="middle">Has read the log up to n</text><text x="630" y="114" text-anchor="middle">Has read the log up to n</text>
+<text x="380" y="214" text-anchor="middle" class="b">Log entry n+1</text>
+<text x="130" y="314" text-anchor="middle">Committed: n+1 is A’s</text><text x="630" y="314" text-anchor="middle">Lost: now knows A’s change</text>
+<text x="630" y="414" text-anchor="middle">Merges it, rebuilds batch</text>
+<text x="380" y="514" text-anchor="middle" class="b">Log entry n+2</text>
+<text x="630" y="614" text-anchor="middle">Committed: n+2 is B’s</text>
+<g font-size="11.5" class="m"><text x="138" y="176" class="q m">put_if_absent(n+1)</text><text x="622" y="176" text-anchor="end" class="q m">put_if_absent(n+1)</text><text x="638" y="476" class="q m">put_if_absent(n+2)</text></g>
+<g font-size="11.5"><text x="322" y="270" text-anchor="end" class="q">won</text><text x="438" y="270" class="q">held, with A’s entry</text><text x="388" y="576" class="q">won</text></g>
+</svg></div>
+<figcaption>The store picks one winner; the loser merges and takes the next number.</figcaption>
+</figure>
+<p>The log is the only place where concurrency is resolved. All other stored objects can be written without coordination:</p>
+<ul>
+<li><strong>Chunks:</strong> two clients writing the same chunk write the same bytes under the same name, because the name is the hash of the bytes.</li>
+<li><strong>Folder ids:</strong> two clients creating folders mint different ids, because each id starts with its client’s own id.</li>
+<li><strong>Uploads:</strong> a file’s chunks are uploaded before the entry that carries its manifest, so an upload that takes hours never holds the log. Only that entry, which holds the manifest and no file content, goes through <code>put_if_absent</code>.</li>
+</ul>
+<p>Winning entry <em>n</em> + 1 is all a commit needs. The client built its batch after reading every entry up to <em>n</em>, so the <code>before</code> value of each command is exactly what the tree held at entry <em>n</em>, and no other entry can come in between. In effect, <code>put_if_absent</code> acts as a compare-and-swap on the head of the log. A check followed by a write would let two entries claim the same position.</p>
+<p>Cloud buckets evaluate <code>put_if_absent</code> themselves. On a disk, the entry is written to a temporary file, which is then hard-linked to its final name: creating a link fails if the name exists, so exactly one writer wins, and the winner’s entry is complete the moment its name appears. A plain rename would silently replace the other writer’s entry.</p>
+
+<h3>The tree follows the log</h3>
+<figure>
+<div class="fig"><svg viewBox="0 50 760 166" role="img" aria-label="The log is the truth; the tree is applied from it, entry by entry" font-size="13">
+<defs><marker id="m6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<g class="e"><rect x="24" y="72" width="72" height="40" rx="6"/><rect x="104" y="72" width="72" height="40" rx="6"/><rect x="184" y="72" width="72" height="40" rx="6"/><rect x="264" y="72" width="72" height="40" rx="6"/><rect x="344" y="72" width="72" height="40" rx="6"/></g>
+<text x="60" y="96" text-anchor="middle" class="q">entry 1</text><text x="140" y="96" text-anchor="middle" class="q">entry 2</text><text x="220" y="96" text-anchor="middle" class="q">entry 3</text><text x="300" y="96" text-anchor="middle" class="q">entry 4</text><text x="380" y="96" text-anchor="middle" class="q">entry 5</text>
+<rect x="424" y="72" width="72" height="40" rx="6" class="a"/><text x="460" y="96" text-anchor="middle" class="b">entry 6</text>
+<g class="e"><path d="M496 92H534" marker-end="url(#m6)"/><path d="M380 150V116" marker-end="url(#m6)"/></g>
+<rect x="536" y="60" width="200" height="88" rx="8" class="e"/><text x="552" y="84" class="b">Tree objects</text><text x="552" y="104" font-size="11.5" class="q">manifests, markers, anchors</text><text x="552" y="120" font-size="11.5" class="q">read without the log by new</text><text x="552" y="136" font-size="11.5" class="q">clients and share links</text>
+<text x="380" y="168" text-anchor="middle" font-size="11.5" class="q m">tree-head = 5</text>
+<text x="24" y="200" font-size="11.5" class="q">The author of entry 6 applies its commands to the tree, then moves tree-head to 6.</text>
+</svg></div>
+<figcaption>The log is the truth; the tree is applied from it, entry by entry.</figcaption>
+</figure>
+<p>After winning an entry, its author <strong>projects</strong> it: it applies the commands to the tree objects of the previous section, then advances a small <code>tree-head</code> object. New clients, share links and integrity checks read the tree directly, without the log. If the author crashes mid-way, another client takes over, and claims the takeover with <code>put_if_absent</code> too. A client that fell far behind does not replay the log either: it merges against the tree and joins the log at its head.</p>
+
+<h3>Merging after a lost race</h3>
+<p>A client that loses the race for entry <em>n</em> + 1 merges the winning entry into the client’s own changes before trying <em>n</em> + 2. That merge, an algebra of file system changes, gets a detailed later article. In short, the merge compares three trees (the store’s tree as the client last saw it, the client’s own tree, and the store’s tree now), the store’s version wins every clash, and what the client loses is kept under another name.</p>
+
+<h2 id="versioning"><span class="prefix">versions/</span>Versioning, almost for free</h2>
+<p>Content never changes in place, so a version is just a file’s previous manifest. Before the projection replaces or deletes a manifest, it first saves the old one under the folder id, the hash of the file name and a timestamp in nanoseconds:</p>
+<pre><code><span class="k">versions/</span><span class="i">3f2a9c1b7d4e-1a</span><span class="k">/</span><span class="h">285b8db6c3eef5e0-7b23aee4b1561b8f</span><span class="k">/</span><span class="n">1759140000500000000</span></code></pre>
+<figure>
+<div class="fig"><svg viewBox="0 52 760 196" role="img" aria-label="Versions share their chunks; each one costs a single manifest" font-size="13">
+<g class="grid"><line x1="24" x2="700" y1="110" y2="110"/><line x1="24" x2="700" y1="150" y2="150"/><line x1="24" x2="700" y1="190" y2="190"/>
+<line x1="300" x2="300" y1="84" y2="206"/><line x1="390" x2="390" y1="84" y2="206"/><line x1="480" x2="480" y1="84" y2="206"/><line x1="570" x2="570" y1="84" y2="206"/><line x1="660" x2="660" y1="84" y2="206"/></g>
+<g font-size="11"><text x="300" y="72" text-anchor="middle" class="q m">d447…</text><text x="390" y="72" text-anchor="middle" class="q m">9c1e…</text><text x="480" y="72" text-anchor="middle" class="q m">07ab…</text><text x="570" y="72" text-anchor="middle" class="q m">e3f2…</text><text x="660" y="72" text-anchor="middle" class="q m">5b0d…</text></g>
+<text x="24" y="72" font-size="11.5" class="q">chunks in the store</text>
+<text x="24" y="114">Version 1, March</text><text x="24" y="154">Version 2, June</text><text x="24" y="194" class="b">Current version</text>
+<g class="dot"><circle cx="300" cy="110" r="7"/><circle cx="390" cy="110" r="7"/><circle cx="480" cy="110" r="7"/><circle cx="300" cy="150" r="7"/><circle cx="390" cy="150" r="7"/><circle cx="570" cy="150" r="7"/><circle cx="300" cy="190" r="7"/><circle cx="660" cy="190" r="7"/><circle cx="570" cy="190" r="7"/></g>
+<text x="24" y="238" font-size="11.5" class="q">Three versions of a 3-chunk file: 5 chunks stored in all, plus one small manifest per version.</text>
+</svg></div>
+<figcaption>Versions share their chunks; each one costs a single manifest.</figcaption>
+</figure>
+<p>Saving the version before the manifest changes means no content is ever left unreferenced. Versions are filed by folder id and file name, so:</p>
+<ul>
+<li>a deleted file keeps its versions, and restoring one is an ordinary edit that writes the old manifest back;</li>
+<li>renaming the folder keeps the versions, because the folder id does not change;</li>
+<li>renaming the file leaves the old versions under the old name, so the rename writes one manifest instead of copying every version.</li>
+</ul>
+
+<h3>Deleting a file keeps its chunks</h3>
+<p>Deleting a file only deletes its manifest, which keeps the delete fast and atomic. Chunks that no manifest references any more are removed later by garbage collection. Finding them while the store is used concurrently is not trivial and is the subject of a later article.</p>
+
+<h2 id="cloud">Leveraging cloud storage</h2>
+<p>Everything so far works the same on a local drive and on a cloud bucket. A bucket adds two things: cheaper storage classes, and code that runs next to the data.</p>
+
+<h3>Cold storage</h3>
+<p>Cold storage classes are the cheapest, which suits rarely touched footage. A lifecycle rule on the bucket can move objects to a colder class after some days, under two conditions. Only chunks move, because the log, manifests and versions are read all the time. And only to classes that read immediately, because opening a file reads ranges of its chunks; Glacier-style classes that need a restore first are refused.</p>
+
+<h3><span class="prefix">corrupted/</span>Serverless functions</h3>
+<p>Cloud storage also provides serverless functions, which run specific tasks directly against the data in the bucket. One way tsync leverages them is a function (AWS Lambda for S3, a Cloud Run function for GCS) that the bucket’s own notification wakes whenever an object is written, to check every chunk as it lands:</p>
+<figure>
+<div class="fig"><svg viewBox="0 38 760 250" role="img" aria-label="Every chunk is checked inside the cloud, as it lands or on request" font-size="13">
+<defs><marker id="m8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<g class="e"><path d="M176 104H198" marker-end="url(#m8)"/><path d="M352 104H374" marker-end="url(#m8)"/><path d="M568 104H584V72H598" marker-end="url(#m8)"/><path d="M584 104V136H598" marker-end="url(#m8)"/><path d="M352 244H472V134" marker-end="url(#m8)"/></g>
+<rect x="24" y="76" width="152" height="56" rx="8" class="e"/><text x="100" y="100" text-anchor="middle" class="b">A chunk lands</text><text x="100" y="118" text-anchor="middle" font-size="11.5" class="q">upload or copy</text>
+<rect x="200" y="76" width="152" height="56" rx="8" class="e"/><text x="276" y="100" text-anchor="middle" class="b">Bucket notifies</text><text x="276" y="118" text-anchor="middle" font-size="11.5" class="q">object created</text>
+<rect x="376" y="76" width="192" height="56" rx="8" class="a"/><text x="472" y="100" text-anchor="middle" class="b">Function checks it</text><text x="472" y="118" text-anchor="middle" font-size="11.5" class="q">removes marker, then hashes</text>
+<rect x="600" y="44" width="136" height="56" rx="8" class="good"/><text x="668" y="68" text-anchor="middle" class="b">Hash = name</text><text x="668" y="86" text-anchor="middle" font-size="11.5" class="q">clean</text>
+<rect x="600" y="108" width="136" height="56" rx="8" class="bad"/><text x="668" y="132" text-anchor="middle" class="b">Hash ≠ name</text><text x="668" y="150" text-anchor="middle" font-size="11.5" class="q">writes a marker</text>
+<rect x="24" y="216" width="328" height="56" rx="8" class="e"/><text x="40" y="240" class="b">Full check, on request</text><text x="40" y="258" font-size="11.5" class="q">one run of the function per chunk prefix</text>
+<text x="480" y="196" font-size="11.5" class="q">each request wakes the function</text>
+</svg></div>
+<figcaption>Every chunk is checked inside the cloud, as it lands or on request.</figcaption>
+</figure>
+<p>The function removes any old <strong>corruption marker</strong> first, then hashes the chunk, and writes a marker under <code>corrupted/</code> on a mismatch. The order matters because notifications can arrive twice and out of order: a stale “clean” on bad bytes could never be undone, while a spurious marker costs one re-upload. Clients check for a marker before trusting a chunk. A full recheck queues one run of the same function per chunk prefix.</p>
+
+<h2 id="sharing"><span class="prefix">shares/</span>Sharing without a server</h2>
+<p>A share link must work for someone with no tsync and no credentials. A second function, also running beside the bucket, serves it.</p>
+<p><strong>A share is an object in the bucket</strong>, <code>shares/&lt;token&gt;</code>, where the token is 128 random bits and the link is the function’s URL followed by that token:</p>
+<pre><code>{<span class="k">"v"</span>:<span class="n">1</span>,<span class="k">"expires"</span>:<span class="n">1767225600</span>,<span class="k">"type"</span>:<span class="s">"dir"</span>,<span class="k">"folderId"</span>:<span class="i">"3f2a9c1b7d4e-1a"</span>,<span class="k">"filename"</span>:<span class="s">"2024.zip"</span>}</code></pre>
+<p>The token is the permission, and the expiry travels inside the object, so revoking a link is deleting it. A folder share names the folder’s id, so it survives renames.</p>
+<figure>
+<div class="fig"><svg viewBox="0 46 760 304" role="img" aria-label="The function decides; the bytes go straight from the bucket" font-size="13">
+<defs><marker id="m9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<g class="grid"><line x1="120" x2="120" y1="92" y2="340" stroke-dasharray="4 4"/><line x1="380" x2="380" y1="92" y2="340" stroke-dasharray="4 4"/><line x1="640" x2="640" y1="92" y2="340" stroke-dasharray="4 4"/></g>
+<rect x="20" y="52" width="200" height="40" rx="8" class="e"/><text x="120" y="77" text-anchor="middle" class="b">Visitor</text>
+<rect x="280" y="52" width="200" height="40" rx="8" class="a"/><text x="380" y="77" text-anchor="middle" class="b">Share function</text>
+<rect x="540" y="52" width="200" height="40" rx="8" class="e"/><text x="640" y="77" text-anchor="middle" class="b">Bucket</text>
+<g class="e"><path d="M120 132H378" marker-end="url(#m9)"/><path d="M380 180H638" marker-end="url(#m9)"/><path d="M380 228H638" marker-end="url(#m9)"/><path d="M380 276H122" marker-end="url(#m9)"/></g>
+<path d="M120 324H638" class="hot" marker-end="url(#m9)"/>
+<g font-size="11.5"><text x="250" y="124" text-anchor="middle" class="q">1. opens the link</text><text x="510" y="172" text-anchor="middle" class="q">2. reads the share and the tree</text><text x="510" y="220" text-anchor="middle" class="q">3. has the bucket assemble the file</text><text x="250" y="268" text-anchor="middle" class="q">4. redirects to a signed URL</text><text x="510" y="316" text-anchor="middle" class="b">5. downloads straight from the bucket</text></g>
+</svg></div>
+<figcaption>The function decides; the bytes go straight from the bucket.</figcaption>
+</figure>
+<p>The bytes never pass through the function, because a function has a time limit, little memory and costly bandwidth:</p>
+<ul>
+<li><strong>A file</strong> is assembled from its chunks by the bucket itself, once, into a cache area, and the visitor downloads it through a short-lived signed URL.</li>
+<li><strong>A folder</strong> becomes a zip, built in the bucket in parts over as many calls as needed and resumable from a small progress record. Each part depends only on the folder’s file list, so two calls writing the same part write identical bytes. The bucket then joins the parts.</li>
+</ul>
+<p>The function can read the bucket and write only to the share cache. The same machinery publishes a folder as a static website.</p>
+
+<h2 id="next">What comes next</h2>
+<p>Some topics we still need to examine further are:</p>
+<ul>
+<li><strong>Sync and conflicts:</strong> the algebra of file system changes behind the merge, its four kinds of clash, and why every client converges to the same tree.</li>
+<li><strong>Garbage collection under live writers</strong>, with only the store to coordinate through.</li>
+<li><strong>The client:</strong> the drop-in folder, the partial view, and eviction.</li>
+<li><strong>Optimizations</strong> and other implementation challenges.</li>
+<li><strong>Third-party apps:</strong> Android, iOS and macOS.</li>
+</ul>
+</article>
+</body>
+</html>
