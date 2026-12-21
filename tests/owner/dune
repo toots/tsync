@@ -557,3 +557,31 @@
  (alias runtest)
  (action
   (diff list_dir_rows_test.expected list_dir_rows_test.output)))
+
+(executable
+ (name ls_test)
+ (modules ls_test)
+ (libraries tsync_core tsync_checkout tsync_config unix))
+
+(rule
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (with-stdout-to
+   ls_test.output
+   (run ./ls_test.exe %{dep:../../bin/tsync.exe}))))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff ls_test.expected ls_test.output)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (= %{os_type} Win32))
+ (action
+  (echo
+   "ls_test: not run, its CLI config holds a local store, which Windows refuses\n")))

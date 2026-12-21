@@ -645,22 +645,29 @@ module Versions (C : Tsync_remote.Context.S) = struct
             versions;
           0
 
+  type gone = { folder : Folder_id.t; ns : int64; last : Manifest.t }
+
+  (* The files with saved versions and no manifest, reserved ones included. *)
+  let gone ?folder () =
+    List.filter_map
+      (fun (group, versions) ->
+        match (E.group_folder group, versions) with
+          | Some folder, (ns, e) :: _ -> (
+              match manifest e with
+                | Some last when R.head_slot folder last.name = None ->
+                    Some { folder; ns; last }
+                | _ -> None)
+          | _ -> None)
+      (R.all_versions ?folder ())
+
   let deleted () =
     let found =
       List.filter_map
-        (fun (group, versions) ->
-          match (E.group_folder group, versions) with
-            | Some id, (ns, e) :: _ -> (
-                match manifest e with
-                  | Some m when R.head_slot id m.name = None -> (
-                      match E.folder_path id with
-                        | Some dir
-                          when Names.is_reserved (Names.join dir m.name) ->
-                            None
-                        | folder -> Some (E.entry ?folder ~ns m))
-                  | _ -> None)
-            | _ -> None)
-        (R.all_versions ())
+        (fun { folder; ns; last } ->
+          match E.folder_path folder with
+            | Some dir when Names.is_reserved (Names.join dir last.name) -> None
+            | folder -> Some (E.entry ?folder ~ns last))
+        (gone ())
     in
     say "%s with saved versions"
       (Narrate.count (List.length found) "deleted file");
@@ -714,6 +721,144 @@ let versions_cmd =
       "List a file's saved versions, or every deleted file; --revert puts one \
        back."
     Term.(const versions $ path $ revert $ version $ domain_arg $ verbose)
+
+(* 07 §5.3 [ls]: an advisory answer from the files an owner replaces atomically
+   (07 §2.2), so it asks no owner and writes nothing. *)
+module Listing = struct
+  open Tsync_checkout
+
+  type row = { name : string; is_dir : bool; text : string }
+
+  let folder name =
+    { name; is_dir = true; text = Printf.sprintf "dir    %s/" name }
+
+  let file name ~size availability =
+    let state =
+      match availability with
+        | `Online_only -> "online-only"
+        | `Cached -> "cached"
+        | `Pinned until when until = Float.infinity -> "pinned forever"
+        | `Pinned until -> "pinned until " ^ Narrate.date until
+    in
+    {
+      name;
+      is_dir = false;
+      text = Printf.sprintf "%s  %s  %d bytes" state name size;
+    }
+
+  (* Only what [Cache.availability] reads: the bodies' place and their size. *)
+  let cache ~cache_root (dom : Tsync_config.Config.domain) =
+    let no_store _ = Fail.invalid "ls reads no content" in
+    Cache.create ~cache_root ~domain:dom.name
+      ~cc:
+        (Option.value ~default:Cache.default_cache_chunk_size
+           dom.cache_chunk_size)
+      ~fast:(fun () -> false)
+      ~get_whole:no_store
+      ~get_range:(fun ck _ _ -> no_store ck)
+      ~cap:None
+
+  (* The staged edits are read first: an edit published in between is then in
+     the mirror. [Unknown] keeps the mirror from recording a detected kind. *)
+  let rows ~cache_root (dom : Tsync_config.Config.domain) mirror path =
+    let edits =
+      List.map
+        (fun (p, e) -> (Names.leaf_of p, e))
+        (Staged.edits_in (Staged.create ~cache_root dom.name) path)
+    in
+    let cache = cache ~cache_root dom in
+    let published =
+      List.filter_map
+        (fun (c : Mirror.child) ->
+          match c.kind with
+            | `Dir _ -> Some (folder c.name)
+            | `File _ when List.mem_assoc c.name edits -> None
+            | `File m ->
+                Some (file c.name ~size:m.size (Cache.availability cache m)))
+        (Mirror.list mirror path)
+    in
+    List.map
+      (fun (name, (e : Staged.edit)) -> file name ~size:e.size `Cached)
+      edits
+    @ published
+
+  let visible path name = not (Names.is_reserved (Names.join path name))
+
+  let by_name a b =
+    compare (String.lowercase_ascii a, a) (String.lowercase_ascii b, b)
+end
+
+let ls path deleted name verbose =
+  set_verbose verbose;
+  early @@ fun () ->
+  let name, paths = paths_in_domain ?name (Option.to_list path) in
+  let path = Option.value ~default:"" (List.nth_opt paths 0) in
+  run (fun () ->
+      let open Tsync_checkout in
+      if not (Names.valid_path path) then
+        fail "%S is not a path in a domain" path;
+      Names.check_unreserved ~op:"ls" path;
+      let config = config () in
+      let dom = domain ?name config in
+      let cache_root = Tsync_config.Paths.cache_root () in
+      let mirror = Mirror.create ~kind:Name_kind.Unknown ~cache_root dom.name in
+      let is_staged () =
+        Staged.holds (Staged.create ~cache_root dom.name) path
+      in
+      (match Mirror.kind mirror path with
+        | `Dir -> ()
+        | `Absent when not (is_staged ()) -> fail "%s: no such folder" path
+        | `File | `Absent -> fail "%s is a file; ls lists a folder" path);
+      let rows =
+        Listing.rows ~cache_root dom mirror path
+        |> List.filter (fun (r : Listing.row) -> Listing.visible path r.name)
+        |> List.sort (fun (a : Listing.row) (b : Listing.row) ->
+            Listing.by_name a.name b.name)
+      in
+      List.iter (fun (r : Listing.row) -> say "%s" r.text) rows;
+      (* A file made again here and not yet published has no manifest in the
+         store either. *)
+      let is_here name =
+        List.exists
+          (fun (r : Listing.row) -> r.name = name && not r.is_dir)
+          rows
+      in
+      (match Mirror.folder_id mirror path with
+        | Some folder when deleted ->
+            let dom = Tsync_domain.Domain.build ~owner:false config dom in
+            let module V = Versions ((val Tsync_domain.Domain.context dom)) in
+            V.gone ~folder ()
+            |> List.map (fun (g : V.gone) -> g.last.name)
+            |> List.filter (fun name ->
+                Listing.visible path name && not (is_here name))
+            |> List.sort Listing.by_name
+            |> List.iter (say "deleted  %s")
+        | None when deleted ->
+            fail
+              "%s: this client has not resolved its folder; run 'tsync sync \
+               --full'"
+              path
+        | _ -> ());
+      0)
+
+let ls_cmd =
+  let path =
+    Arg.(
+      value
+      & pos 0 (some string) None
+      & info [] ~docv:"PATH"
+          ~doc:"The folder to list; the top of the domain when none.")
+  and deleted =
+    Arg.(
+      value & flag
+      & info ["deleted"]
+          ~doc:"Also list the folder's deleted files that have saved versions.")
+  in
+  cmd "ls"
+    ~doc:
+      "List a folder of the domain as this machine knows it, and whether each \
+       file's content is here."
+    Term.(const ls $ path $ deleted $ domain_arg $ verbose)
 
 (* 07 §5.3: each path is one bulk request to the owner; a failed path does not
    stop the others. *)
@@ -803,6 +948,7 @@ let cache_cmd =
 
 let cmds =
   [
+    ls_cmd;
     cache_cmd;
     versions_cmd;
     gc_cmd;
