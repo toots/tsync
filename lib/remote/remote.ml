@@ -169,20 +169,18 @@ module Make (C : Context.S) = struct
   let memo = Chunk_set.create ()
   let remembered ck = Mutex.protect memo_m (fun () -> Chunk_set.mem memo ck)
   let remember ck = Mutex.protect memo_m (fun () -> Chunk_set.add memo ck)
-
-  (* Refused as missing: the index, which never changes, may still name them. *)
-  let refused : (Chunk_key.t, unit) Hashtbl.t = Hashtbl.create 16
-
-  let drop_memo cks =
-    Mutex.protect memo_m (fun () ->
-        List.iter
-          (fun ck ->
-            Chunk_set.remove memo ck;
-            Hashtbl.replace refused ck ())
-          cks)
-
   let manifest_walk = Atomic.make None
   let manifest_index = Atomic.make None
+
+  (* A chunk collected since the index was built seldom is the only one, so a
+     refusal ends the index, one still being built included. *)
+  let drop_memo cks =
+    Mutex.protect memo_m (fun () ->
+        List.iter (Chunk_set.remove memo) cks;
+        Atomic.set manifest_walk None;
+        Atomic.set manifest_index None)
+
+  let gated () = (store.capabilities (Key.domain_prefix d)).gated
   let indexing = Atomic.make false
   let presence_cost = ref 0.
 
@@ -192,15 +190,15 @@ module Make (C : Context.S) = struct
   let indexed ck =
     match Atomic.get manifest_index with
       | None -> false
-      | Some index ->
-          Known_chunks.mem index ck
-          && not (Mutex.protect memo_m (fun () -> Hashtbl.mem refused ck))
+      | Some index -> Known_chunks.mem index ck
 
   let build_index { dir; walk; _ } =
-    if (store.capabilities (Key.domain_prefix d)).gated then (
+    if gated () then (
       let start = Rt.now () in
       let index = Known_chunks.build ~dir walk in
-      Atomic.set manifest_index (Some index);
+      Mutex.protect memo_m (fun () ->
+          if Atomic.get manifest_walk <> None then
+            Atomic.set manifest_index (Some index));
       Log.info
         "%s: presence checks are slow; indexed the %d chunks of the local \
          manifests in %.1f s"
@@ -234,14 +232,15 @@ module Make (C : Context.S) = struct
     let start = Rt.now () in
     let held = store.head_opt (Key.chunk d ck) <> None in
     if held then (
-      remember ck;
+      if gated () then remember ck;
       spend_on_presence (Rt.now () -. start));
     held
 
   (* 02 §4.1: a marked chunk is never deduplicated against; the memo and the
      index only spare a presence check. *)
-  let known ck =
-    (not (is_marked ck)) && (remembered ck || indexed ck || present ck)
+  let known ~resendable ck =
+    (not (is_marked ck))
+    && (remembered ck || (resendable && indexed ck) || present ck)
 
   let put_chunk ck body =
     store.put (Key.chunk d ck) body;
@@ -281,7 +280,8 @@ module Make (C : Context.S) = struct
   (* Chunks only: every chunk the manifest names is on the store when this
      returns. *)
   let upload_chunks ?(cancel = Atomic.make false) ?(progress = fun _ -> ())
-      ?(sent = fun _ -> ()) ~name ~size ~chunk_size ~times source =
+      ?(sent = fun _ -> ()) ?(resendable = false) ~name ~size ~chunk_size ~times
+      source =
     let count = Chunking.manifest_count ~size ~cs:chunk_size in
     (* The chunks go up in parallel, possibly on several domains, and a caller
        counting into a ref would lose updates. *)
@@ -305,7 +305,7 @@ module Make (C : Context.S) = struct
                 Fun.protect
                   ~finally:(fun () -> Fs.drop_mapped_pages b)
                   (fun () ->
-                    if not (known ck) then (
+                    if not (known ~resendable ck) then (
                       put_chunk ck b;
                       sent (Bigstring.length b));
                     progress (Bigstring.length b);

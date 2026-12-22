@@ -49,6 +49,7 @@ module Make (C : Engine_ctx.S) = struct
       if rel = "" then base else Filename.concat base rel
     in
     let domain_path base rel = Names.join base rel in
+    let read_as : (string, Unix.stats) Hashtbl.t = Hashtbl.create 64 in
     (* The source's entries, a folder before its content. *)
     let entries =
       match src.side with
@@ -72,7 +73,9 @@ module Make (C : Engine_ctx.S) = struct
                     List.fold_left
                       (fun acc (_, n) -> walk (Names.join rel n) acc)
                       ((rel, `Local_dir) :: acc) names
-                | _ -> (rel, `Local_file) :: acc
+                | st ->
+                    Hashtbl.replace read_as rel st;
+                    (rel, `Local_file) :: acc
                 | exception Unix.Unix_error _ -> (rel, `Missing) :: acc
             in
             match List.rev (walk "" []) with [] -> [("", `Missing)] | l -> l)
@@ -213,6 +216,27 @@ module Make (C : Engine_ctx.S) = struct
               false)
     in
     let with_decision pred = List.filter (fun (_, d) -> pred d) planned in
+    (* A move drops each source whose action ran. *)
+    let drops () =
+      List.filter
+        (fun (rel, d) -> Rsync_plan.disposes ~move d && Hashtbl.mem done_ rel)
+        planned
+    in
+    (* The domain keeps no copy of what it was given, so until the commit the
+       source may be the only one. *)
+    let drop_local_source (rel, _) =
+      if Bulk.committed (domain_path dst.path rel) then
+        ignore
+          (attempt rel (fun () ->
+               let path = local_path src.path rel in
+               if
+                 not
+                   (Bulk.unchanged (Hashtbl.find read_as rel) (Unix.lstat path))
+               then
+                 Fail.raise_ Fail.Local
+                   "it changed since it was read, so it is kept";
+               Fs.unix_unlink path))
+    in
     if not dry_run then (
       List.iter
         (fun (rel, (d : Rsync_plan.decision)) ->
@@ -339,30 +363,18 @@ module Make (C : Engine_ctx.S) = struct
                        succeed rel 0
                    | _ -> ())))
         (with_decision (function Rename_in_domain _ -> true | _ -> false));
-      (* A move drops each source whose action ran. *)
-      let drops =
-        List.filter
-          (fun (rel, d) -> Rsync_plan.disposes ~move d && Hashtbl.mem done_ rel)
-          planned
-      in
-      match src.side with
-        | Local ->
-            List.iter
-              (fun (rel, _) ->
-                ignore
-                  (attempt rel (fun () ->
-                       Fs.unix_unlink (local_path src.path rel))))
-              drops
-        | Domain ->
-            List.iter
-              (fun (rel, _) ->
-                let sp = domain_path src.path rel in
-                ignore
-                  (attempt rel (fun () ->
-                       delete sp;
-                       Bulk.note_file run sp)))
-              drops);
+      if src.side = Domain then
+        List.iter
+          (fun (rel, _) ->
+            let sp = domain_path src.path rel in
+            ignore
+              (attempt rel (fun () ->
+                   delete sp;
+                   Bulk.note_file run sp)))
+          (drops ()));
     let uncommitted = if dry_run then 0 else Bulk.await ~cancelled run in
+    if (not dry_run) && src.side = Local then
+      List.iter drop_local_source (drops ());
     {
       Rsync_plan.copied = !copied;
       identical = !identical;

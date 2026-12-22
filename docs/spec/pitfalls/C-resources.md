@@ -433,7 +433,7 @@ Measured numbers from the material:
 
 ### C-10.8 A presence check answered "present" was not remembered
 - **Pitfall** — The deduplication memo recorded only the chunks a process put. A chunk found on the main was asked about again for every file naming it, one round trip each while holding a chunk buffer, so copying many duplicates over a slow link took hours and sent nothing.
-- **Check** — A "present" answer enters the memo, and slow checks build the manifest index (02 §4.1). `tests/sync/manifest_index_test` counts the presence checks.
+- **Check** — On a gated main a "present" answer enters the memo, and slow checks build the manifest index (02 §4.1). `tests/sync/manifest_index_test` counts the presence checks.
 - **Seen** — copies of duplicated files on a degraded link.
 
 ## Review checklist

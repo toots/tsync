@@ -36,7 +36,7 @@ let counted ~gated (store : Store.t) =
 
 (* What one process holds: its own memo and index over the same main. *)
 module type Process = sig
-  val upload : string -> Manifest.t
+  val upload : ?resendable:bool -> string -> Manifest.t
   val index_manifests : Mirror.t -> unit
   val drop_memo : Chunk_key.t list -> unit
 end
@@ -63,9 +63,9 @@ let process ~gated () : (module Process) =
       let max_chunk_buffers = 2
     end)
 
-    let upload content =
-      R.upload_chunks ~name:"f" ~size:(String.length content) ~chunk_size:8
-        ~times (fun i ->
+    let upload ?(resendable = true) content =
+      R.upload_chunks ~resendable ~name:"f" ~size:(String.length content)
+        ~chunk_size:8 ~times (fun i ->
           Bytes (Bigstring.of_string (String.sub content (i * 8) 8)))
 
     let index_manifests mirror =
@@ -98,8 +98,10 @@ let () =
         Mirror.create ~cache_root:(Filename.concat root "cache") domain
       in
       let (module First) = process ~gated:true () in
-      let trip_manifest = report "new content" First.upload trip in
-      ignore (report "the same again" First.upload trip);
+      let trip_manifest =
+        report "new content" (First.upload ?resendable:None) trip
+      in
+      ignore (report "the same again" (First.upload ?resendable:None) trip);
       let notes_manifest = First.upload notes in
       ignore (First.upload trigger);
       Mirror.ensure_dirs mirror "albums";
@@ -108,25 +110,58 @@ let () =
       Mirror.write_file mirror "notes: a?" notes_manifest;
 
       let (module Memo_only) = process ~gated:true () in
-      ignore (report "another process, first copy" Memo_only.upload trip);
-      ignore (report "another process, second copy" Memo_only.upload trip);
+      ignore
+        (report "another process, first copy"
+           (Memo_only.upload ?resendable:None)
+           trip);
+      ignore
+        (report "another process, second copy"
+           (Memo_only.upload ?resendable:None)
+           trip);
 
       let (module Indexed) = process ~gated:true () in
       Indexed.index_manifests mirror;
-      ignore (report "indexed, the check that starts it" Indexed.upload trigger);
+      ignore
+        (report "indexed, the check that starts it"
+           (Indexed.upload ?resendable:None)
+           trigger);
       await_index ();
-      ignore (report "indexed, content of a nested file" Indexed.upload trip);
-      ignore (report "indexed, content under a handle" Indexed.upload notes);
-      ignore (report "indexed, new content" Indexed.upload "fresh001");
+      ignore
+        (report "indexed, content of a nested file"
+           (Indexed.upload ?resendable:None)
+           trip);
+      ignore
+        (report "indexed, content under a handle"
+           (Indexed.upload ?resendable:None)
+           notes);
+      ignore
+        (report "indexed, new content"
+           (Indexed.upload ?resendable:None)
+           "fresh001");
       Indexed.drop_memo [Manifest.key trip_manifest 0];
       ignore
-        (report "indexed, one chunk refused as missing" Indexed.upload trip);
+        (report "after a refusal, no index"
+           (Indexed.upload ?resendable:None)
+           trip);
+
+      let (module Bulk) = process ~gated:true () in
+      Bulk.index_manifests mirror;
+      ignore (Bulk.upload trigger);
+      await_index ();
+      ignore
+        (report "indexed, bytes that cannot be sent again"
+           (Bulk.upload ~resendable:false)
+           trip);
 
       let (module Ungated) = process ~gated:false () in
       Ungated.index_manifests mirror;
       ignore (Ungated.upload trigger);
       await_index ();
-      ignore (report "a main without a gate is asked" Ungated.upload trip);
+      ignore
+        (report "a main without a gate is asked"
+           (Ungated.upload ?resendable:None)
+           trip);
+      ignore (report "and asked again" (Ungated.upload ?resendable:None) trip);
 
       let marked = Manifest.key trip_manifest 1 in
       (Local.create ~name:"main" (Filename.concat root "store")).put
@@ -135,7 +170,10 @@ let () =
       Marked.index_manifests mirror;
       ignore (Marked.upload trigger);
       await_index ();
-      ignore (report "indexed, one chunk marked corrupt" Marked.upload trip);
+      ignore
+        (report "indexed, one chunk marked corrupt"
+           (Marked.upload ?resendable:None)
+           trip);
       show "files left beside the mirror: %d"
         (List.length
            (List.filter Names.is_temp_name (Fs.readdir (Mirror.root mirror)))));

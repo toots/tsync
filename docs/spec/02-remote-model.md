@@ -577,7 +577,7 @@ settled in any case ([algorithms/publication.md §4.8](algorithms/publication.md
    - marked corrupt on a member read by the domain (§4.7): **not** known;
    - otherwise in the dedup memo, if the memo may be relied on
      ([algorithms/gc.md §5.6](algorithms/gc.md#56-the-generation-and-presence-memos)): known;
-   - otherwise in the manifest index (below), and not refused as missing since: known;
+   - otherwise in the manifest index (below), if the caller can send the bytes again: known;
    - otherwise a presence check: known if present (on a collectable main the driver answers from
      both collection spaces, [algorithms/gc.md §5.8](algorithms/gc.md#58-chunk-access-is-scoped-by-the-driver)).
 
@@ -597,8 +597,10 @@ after the last chunk: a change fails `SourceChanged` and returns no manifest.
 **Partial rewrite** (`upload_chunks`) passes unchanged chunks as `Stored` keys, taken on trust from the
 manifest being rewritten; the gate on the main is what verifies them, at the commit.
 
-**Dedup memo**: holds every chunk this process put or found present, so a chunk is checked at most
-once. Never pre-populated by listing (that cost would scale with the archive); it is an
+**Dedup memo**: holds every chunk this process put and, where every main states that it is `gated`
+([06 §2.3](06-backends.md#23-capabilities)), every chunk it found present, so there a chunk is
+checked at most once. Elsewhere a presence answer MUST NOT be remembered: a copy may have given it,
+and nothing would catch a chunk the main lost. Never pre-populated by listing (that cost would scale with the archive); it is an
 optimisation only, since the gate on a collectable main checks presence
 ([algorithms/gc.md §5.4](algorithms/gc.md#54-the-collection-interlock)), and it is subject to
 [algorithms/gc.md §5.6](algorithms/gc.md#56-the-generation-and-presence-memos).
@@ -612,7 +614,10 @@ hold. It is a belief like the memo, so it MUST be used only when every main stat
   build runs in the background, once per process; a failed one is tried again after another budget.
 - It SHOULD NOT cost the process memory in proportion to the domain: a sorted file of packed keys,
   read through a mapping. It is never trusted across processes, since what it names may be collected.
-- A chunk a "missing chunks" refusal named is no longer known through it.
+- It MUST be trusted only for an upload whose bytes this client keeps until the commit (a staged
+  edit). A bulk publisher (import, rsync) keeps none, so after a refusal it could not send them again.
+- A "missing chunks" refusal drops it for the life of the process: what else was collected since it
+  was built would otherwise be sent from inside the commit, one chunk at a time.
 - A lazy tree does not build one: its mirror holds only part of the domain.
 
 ### 4.2 Download

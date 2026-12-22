@@ -28,8 +28,8 @@ module Make (_ : Context.S) : sig
     unit ->
     [ `Unknown | `Unstated | `Stated of Store.domain_settings ]
 
-  (** Chunks the main lacks (a "missing chunks" refusal): no longer known, from
-      the memo or the manifest index, until put again. *)
+  (** Chunks the main lacks (a "missing chunks" refusal): no longer known until
+      put again. The manifest index is dropped for the life of the process. *)
   val drop_memo : Chunk_key.t list -> unit
 
   (** 02 §4.1, manifest index: the walk naming the chunks the local manifests
@@ -50,11 +50,14 @@ module Make (_ : Context.S) : sig
 
   (** Put every chunk the store does not know and build the manifest; nothing is
       published. A marked chunk is re-sent rather than deduplicated. [progress]
-      hears every chunk read, [sent] only those put, one call at a time. *)
+      hears every chunk read, [sent] only those put, one call at a time.
+      [resendable] (false by default): the caller keeps the bytes until the
+      commit, so the manifest index may be trusted. *)
   val upload_chunks :
     ?cancel:bool Atomic.t ->
     ?progress:(int -> unit) ->
     ?sent:(int -> unit) ->
+    ?resendable:bool ->
     name:string ->
     size:int ->
     chunk_size:int ->

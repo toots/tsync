@@ -91,6 +91,10 @@ module Make (C : Engine_ctx.S) = struct
       | `File p -> Sync_state.before_file sync_state p <> None
       | `Folder i -> Sync_state.before_folder sync_state i <> None
 
+    let committed rel =
+      let place = place_of rel in
+      (not (is_pending (`File place))) && not (is_damaged place)
+
     (* 05 §4.2: push, and return once none of the run's keys is pending; how
        many are left when the run is cancelled, the domain paused, or nothing
        more can commit (a damaged file, an entry that cannot be followed). *)

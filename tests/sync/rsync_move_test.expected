@@ -1,0 +1,7 @@
+a plain move: copied 1, uncommitted 0, source kept: false
+its chunk collected since: copied 1, uncommitted 1, source kept: true
+the same move again: copied 1, uncommitted 0, source kept: false
+the main holds the chunk: true
+the source edited before the commit: copied 1, uncommitted 0, source kept: true
+  failed: it changed since it was read, so it is kept [transient/local]
+the domain paused: copied 1, uncommitted 1, source kept: true

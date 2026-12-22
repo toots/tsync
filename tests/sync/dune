@@ -373,6 +373,28 @@
  (action
   (diff rsync_times_test.expected rsync_times_test.output)))
 
+(executable
+ (name rsync_move_test)
+ (modules rsync_move_test)
+ (libraries
+  test_support
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  rsync_move_test.output
+  (run ./rsync_move_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff rsync_move_test.expected rsync_move_test.output)))
+
 ; A Mac's case- and normalisation-insensitive APFS against a case-sensitive
 ; volume for the peer.
 
