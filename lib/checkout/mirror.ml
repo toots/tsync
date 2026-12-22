@@ -803,6 +803,27 @@ let list t rel =
                 | _ -> None))
           names
 
+let iter_chunks t f =
+  let rec walk dir =
+    List.iter
+      (fun local ->
+        if not (Names.is_internal_local local || Names.is_temp_name local) then (
+          Stop.check ();
+          let p = Filename.concat dir local in
+          match Fs.lstat_opt p with
+            | Some { st_kind = S_DIR; _ } -> walk p
+            | Some { st_kind = S_REG; _ } ->
+                Option.iter
+                  (fun m ->
+                    match Manifest.keys m with
+                      | keys -> List.iter f keys
+                      | exception Fail.E _ -> ())
+                  (Option.bind (Fs.read_file_opt p) Manifest.decode)
+            | _ -> ()))
+      (Option.value ~default:[] (Fs.readdir_opt dir))
+  in
+  walk t.manifests
+
 (* A folder's files are remembered under its stamp, since adding, removing or
    replacing one is a rename in the folder.
 

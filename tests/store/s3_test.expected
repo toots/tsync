@@ -51,7 +51,7 @@ max_keys 2: a,b
 empty prefix: 0
 
 == capabilities
-verified false, share_url none
+verified false, gated false, share_url none
 
 == s3 wire
 checksum listed: md5:900150983cd24fb0d6963f7d28e17f72; headed: md5:900150983cd24fb0d6963f7d28e17f72

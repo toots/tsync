@@ -936,7 +936,10 @@ let execute ?(partial = false) t route op body =
         json (Store.domain_settings_to_json route.domain_settings)
     | Max_concurrency _ -> json (`Assoc [("maxConcurrency", `Int t.bound)])
     | Verified p ->
-        json (`Assoc [("verified", `Bool (s.capabilities p).verified)])
+        let caps = s.capabilities p in
+        json
+          (`Assoc
+             [("verified", `Bool caps.verified); ("gated", `Bool caps.gated)])
     | Upload_limit _ -> (
         match t.uploads with
           | Some u when Uploads.takes u route.domain ->

@@ -196,7 +196,8 @@ let run ?(domain_name = "d") (s : Store.t) =
     (List.length (s.list_prefix (prefix "tsync/d/nothing/")));
   p "\n== capabilities\n";
   let c = s.capabilities (Key.domain_prefix (Domain_name.v !domain)) in
-  p "verified %b, share_url %s\n" c.verified (show c.share_url)
+  p "verified %b, gated %b, share_url %s\n" c.verified c.gated
+    (show c.share_url)
 
 (* Everything a run left under its domain. *)
 (* Pitfall B-12.4: run in a [finally], so its own failure is said and never

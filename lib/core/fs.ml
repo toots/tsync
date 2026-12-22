@@ -620,6 +620,9 @@ let map_fd fd =
 
 let map_file p = with_fd (openfile p [O_RDONLY]) map_fd
 
+let map_removable p =
+  if Sys.win32 then Bigstring.of_string (read_file p) else map_file p
+
 let map_range fd ~off ~len =
   if len = 0 then Bigstring.empty
   else

@@ -341,6 +341,7 @@ read(k, f):
 - `share_url`, `chunk_size` and `read_only` come from the main; a domain without a main is `read_only`. A replica never decides the chunk size of new files.
 - `max_concurrency` is the minimum over the main and the replicas that answered.
 - `verified` is true only if the main and every replica and backfill answered `verified = true`.
+- `gated` is true only if every main answered `gated = true`: copies take no commit.
 - If the main did not answer and the domain has one, the call fails UNREACHABLE. An empty merge would be memoised as fact.
 - Archives have no say.
 

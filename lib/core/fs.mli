@@ -261,6 +261,10 @@ val open_nofollow : string -> Unix.file_descr option
 (** A private read-only mapping of a file never modified in place. *)
 val map_file : string -> bigstring
 
+(** {!map_file}, of a file to be removed while its bytes are used: read into
+    memory on Windows, which cannot remove a mapped file. *)
+val map_removable : string -> bigstring
+
 (** The same, of an open descriptor. *)
 val map_fd : Unix.file_descr -> bigstring
 

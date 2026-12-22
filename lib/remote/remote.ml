@@ -9,6 +9,13 @@ type source =
 exception Source_changed of string
 
 let corruption_ttl = 5.
+let presence_budget = 30.
+
+type manifest_walk = {
+  after : float;
+  dir : string;
+  walk : (Chunk_key.t -> unit) -> unit;
+}
 
 module Make (C : Context.S) = struct
   let d = C.domain
@@ -163,14 +170,78 @@ module Make (C : Context.S) = struct
   let remembered ck = Mutex.protect memo_m (fun () -> Chunk_set.mem memo ck)
   let remember ck = Mutex.protect memo_m (fun () -> Chunk_set.add memo ck)
 
+  (* Refused as missing: the index, which never changes, may still name them. *)
+  let refused : (Chunk_key.t, unit) Hashtbl.t = Hashtbl.create 16
+
   let drop_memo cks =
-    Mutex.protect memo_m (fun () -> List.iter (Chunk_set.remove memo) cks)
+    Mutex.protect memo_m (fun () ->
+        List.iter
+          (fun ck ->
+            Chunk_set.remove memo ck;
+            Hashtbl.replace refused ck ())
+          cks)
 
-  let present ck = store.head_opt (Key.chunk d ck) <> None
+  let manifest_walk = Atomic.make None
+  let manifest_index = Atomic.make None
+  let indexing = Atomic.make false
+  let presence_cost = ref 0.
 
-  (* 02 §4.1: a marked chunk is never deduplicated against; the memo only
-     spares a presence check. *)
-  let known ck = (not (is_marked ck)) && (remembered ck || present ck)
+  let index_manifests ?(after = presence_budget) ~dir walk =
+    Atomic.set manifest_walk (Some { after; dir; walk })
+
+  let indexed ck =
+    match Atomic.get manifest_index with
+      | None -> false
+      | Some index ->
+          Known_chunks.mem index ck
+          && not (Mutex.protect memo_m (fun () -> Hashtbl.mem refused ck))
+
+  let build_index { dir; walk; _ } =
+    if (store.capabilities (Key.domain_prefix d)).gated then (
+      let start = Rt.now () in
+      let index = Known_chunks.build ~dir walk in
+      Atomic.set manifest_index (Some index);
+      Log.info
+        "%s: presence checks are slow; indexed the %d chunks of the local \
+         manifests in %.1f s"
+        (Domain_name.to_string d)
+        (Known_chunks.cardinal index)
+        (Rt.now () -. start))
+
+  let retry_index_later () =
+    Mutex.protect memo_m (fun () -> presence_cost := 0.);
+    Atomic.set indexing false
+
+  let spend_on_presence seconds =
+    let spent =
+      Mutex.protect memo_m (fun () ->
+          presence_cost := !presence_cost +. seconds;
+          !presence_cost)
+    in
+    match Atomic.get manifest_walk with
+      | Some w
+        when spent >= w.after && Atomic.compare_and_set indexing false true ->
+          Rt.spawn ~name:"manifest index" (fun () ->
+              try build_index w with
+                | Stop.Stopping -> ()
+                | e when not (Rt.is_cancelled e) ->
+                    Log.warn "%s: cannot index the local manifests: %s"
+                      (Domain_name.to_string d) (Printexc.to_string e);
+                    retry_index_later ())
+      | _ -> ()
+
+  let present ck =
+    let start = Rt.now () in
+    let held = store.head_opt (Key.chunk d ck) <> None in
+    if held then (
+      remember ck;
+      spend_on_presence (Rt.now () -. start));
+    held
+
+  (* 02 §4.1: a marked chunk is never deduplicated against; the memo and the
+     index only spare a presence check. *)
+  let known ck =
+    (not (is_marked ck)) && (remembered ck || indexed ck || present ck)
 
   let put_chunk ck body =
     store.put (Key.chunk d ck) body;

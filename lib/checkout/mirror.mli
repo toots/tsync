@@ -112,6 +112,11 @@ type child = {
 (** Real names; internal leaves, temporaries and undecodable entries skipped. *)
 val list : t -> string -> child list
 
+(** Every chunk named by the manifests held, as often as they name it; an
+    undecodable entry is skipped. Reads every manifest, so it runs in the
+    background, and ends with [Stopping] on a stop. *)
+val iter_chunks : t -> (Chunk_key.t -> unit) -> unit
+
 (** The real names of {!list}, decoding a manifest only behind an escape handle;
     an undecodable entry is not skipped. *)
 val names : t -> string -> string list

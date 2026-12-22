@@ -44,7 +44,7 @@ max_keys 2: a,b
 empty prefix: 0
 
 == capabilities
-verified false, share_url none
+verified false, gated false, share_url none
 
 == gcs wire (backends/gcs §6)
 listed: etag 1022 checksum md5:900150983cd24fb0d6963f7d28e17f72

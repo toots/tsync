@@ -28,9 +28,15 @@ module Make (_ : Context.S) : sig
     unit ->
     [ `Unknown | `Unstated | `Stated of Store.domain_settings ]
 
-  (** Drop chunks from the deduplication memo (after a "missing chunks"
-      refusal). *)
+  (** Chunks the main lacks (a "missing chunks" refusal): no longer known, from
+      the memo or the manifest index, until put again. *)
   val drop_memo : Chunk_key.t list -> unit
+
+  (** 02 §4.1, manifest index: the walk naming the chunks the local manifests
+      hold, run once presence checks answered "present" have taken [after]
+      seconds (30 by default) and every main is gated. Its files go in [dir]. *)
+  val index_manifests :
+    ?after:float -> dir:string -> ((Chunk_key.t -> unit) -> unit) -> unit
 
   val put_chunk : Chunk_key.t -> Bigstring.t -> unit
 

@@ -29,6 +29,7 @@ is mapped in [data-model/backend.md](data-model/backend.md); body handling in [m
 | ChunkSpace, the gate | `Chunk_spaces` (`read`, `gate`, `promote`, `run_open`, `list`, `twins`), called by the local driver (`lib/store/local.ml`) |
 | Corruption memo (§4.7) | `Remote.Make.is_marked`, cleared per chunk by `put_chunk` |
 | Dedup memo | `Remote.Make`: a `Chunk_set` behind a mutex, `drop_memo` |
+| Manifest index | `Known_chunks` (`lib/core`), built by `Remote.Make.index_manifests` from `Mirror.iter_chunks`; `Local_ops` hands it the walk |
 | Domain context | `Context.S` (`lib/remote`), built by `Tsync_domain.Domain.context` |
 
 ## Departures from the spec

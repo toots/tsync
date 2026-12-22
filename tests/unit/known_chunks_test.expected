@@ -1,0 +1,8 @@
+empty: 0 keys, holds one: false
+distinct keys: 100004
+found among the 100000 added: 100000
+found among 100000 others: 0
+edges found: true
+neighbours of the edges found: false
+a failed walk fails the build: walk
+files left: 0

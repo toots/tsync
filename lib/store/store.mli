@@ -43,6 +43,8 @@ type caps = {
   max_concurrency : int option;
   verified : bool;
       (** every chunk this store takes is checked, by someone known to run *)
+  gated : bool;
+      (** a write naming a chunk the store lacks is refused (gc.md §5.4) *)
   domain_settings : domain_settings option;
   read_only : bool;  (** every write of this domain is refused *)
 }

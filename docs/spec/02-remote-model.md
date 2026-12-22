@@ -577,6 +577,7 @@ settled in any case ([algorithms/publication.md §4.8](algorithms/publication.md
    - marked corrupt on a member read by the domain (§4.7): **not** known;
    - otherwise in the dedup memo, if the memo may be relied on
      ([algorithms/gc.md §5.6](algorithms/gc.md#56-the-generation-and-presence-memos)): known;
+   - otherwise in the manifest index (below), and not refused as missing since: known;
    - otherwise a presence check: known if present (on a collectable main the driver answers from
      both collection spaces, [algorithms/gc.md §5.8](algorithms/gc.md#58-chunk-access-is-scoped-by-the-driver)).
 
@@ -596,10 +597,23 @@ after the last chunk: a change fails `SourceChanged` and returns no manifest.
 **Partial rewrite** (`upload_chunks`) passes unchanged chunks as `Stored` keys, taken on trust from the
 manifest being rewritten; the gate on the main is what verifies them, at the commit.
 
-**Dedup memo**: never pre-populated by listing (that cost would scale with the archive); it is an
+**Dedup memo**: holds every chunk this process put or found present, so a chunk is checked at most
+once. Never pre-populated by listing (that cost would scale with the archive); it is an
 optimisation only, since the gate on a collectable main checks presence
 ([algorithms/gc.md §5.4](algorithms/gc.md#54-the-collection-interlock)), and it is subject to
 [algorithms/gc.md §5.6](algorithms/gc.md#56-the-generation-and-presence-memos).
+
+**Manifest index**: the chunks named by the local mirror's manifests, which the main is expected to
+hold. It is a belief like the memo, so it MUST be used only when every main states that it is `gated`
+([06 §2.3](06-backends.md#23-capabilities)): elsewhere nothing would catch a chunk the main lost.
+
+- An uploader SHOULD build it only once presence checks answered "present" have cost it
+  `presence_budget` (30 s) in total: reading every manifest is worth it on a slow link alone. The
+  build runs in the background, once per process; a failed one is tried again after another budget.
+- It SHOULD NOT cost the process memory in proportion to the domain: a sorted file of packed keys,
+  read through a mapping. It is never trusted across processes, since what it names may be collected.
+- A chunk a "missing chunks" refusal named is no longer known through it.
+- A lazy tree does not build one: its mirror holds only part of the domain.
 
 ### 4.2 Download
 
@@ -720,6 +734,7 @@ Main flows:
 | Binary manifest with fixed 33-byte keys | O(1) key access, mappable without heap for huge files, no escaping | JSON; per-chunk lengths |
 | Recorded name in the manifest body | version keys and shares are one-way hashes | — |
 | Dedup memo never pre-listed | listing scales with the archive | pre-listing |
+| Manifest index built on demand | reading every manifest takes tens of seconds on a large domain, and a fast link never needs it | building at start; an index kept up to date on disk |
 | Corruption checked before the memo | a marked chunk must be re-sent, or bad bytes spread to every file sharing it | presence means healthy |
 | Folder index validated by entity tag only | object stores report whole seconds; a same-size rewrite within a second is invisible to size and time | size and time validation |
 | Range reads never wait behind prefetches | a small read queued behind whole-chunk prefetches stalls on slow links | one queue for all downloads |

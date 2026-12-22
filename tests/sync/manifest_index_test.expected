@@ -1,0 +1,12 @@
+new content                                  3 checks, 3 puts
+the same again                               0 checks, 0 puts
+another process, first copy                  3 checks, 0 puts
+another process, second copy                 0 checks, 0 puts
+indexed, the check that starts it            1 checks, 0 puts
+indexed, content of a nested file            0 checks, 0 puts
+indexed, content under a handle              0 checks, 0 puts
+indexed, new content                         1 checks, 1 puts
+indexed, one chunk refused as missing        1 checks, 0 puts
+a main without a gate is asked               3 checks, 0 puts
+indexed, one chunk marked corrupt            0 checks, 1 puts
+files left beside the mirror: 0

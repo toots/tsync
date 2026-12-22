@@ -125,6 +125,11 @@ module Make (C : Engine_ctx.S) = struct
 
   let symlinks () = snd (settings ())
   let mirror = Mirror.create ~cache_root:C.cache_root d
+
+  let () =
+    if not C.lazy_tree then
+      R.index_manifests ~dir:(Mirror.root mirror) (Mirror.iter_chunks mirror)
+
   let staged = Staged.create ~cache_root:C.cache_root d
   let applied = Applied.open_ (Filename.concat (Mirror.root mirror) "applied")
   let folder_minter = Identity.minter ~data_dir:C.data_dir ~uuid:C.client_uuid

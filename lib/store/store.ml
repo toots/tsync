@@ -118,6 +118,7 @@ type caps = {
   chunk_size : int option;
   max_concurrency : int option;
   verified : bool;
+  gated : bool;
   domain_settings : domain_settings option;
   read_only : bool;
 }
@@ -169,6 +170,7 @@ let no_caps =
     chunk_size = None;
     max_concurrency = None;
     verified = false;
+    gated = false;
     domain_settings = None;
     read_only = false;
   }
