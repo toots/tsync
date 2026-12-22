@@ -1,0 +1,14 @@
+== two files
+  one: files/aaaaaaaa*and the end.txt=from one | files/bbbbbbbb*and the end (name clash).txt=from two
+  two: files/aaaaaaaa*and the end.txt=from one | files/bbbbbbbb*and the end (name clash).txt=from two
+== two folders
+  one: folders/aaaaaaaa*and the end.txt/= | folders/aaaaaaaa*and the end.txt/x=from one | folders/bbbbbbbb*and the end.txt (name clash)/= | folders/bbbbbbbb*and the end.txt (name clash)/y=from two
+  two: folders/aaaaaaaa*and the end.txt/= | folders/aaaaaaaa*and the end.txt/x=from one | folders/bbbbbbbb*and the end.txt (name clash)/= | folders/bbbbbbbb*and the end.txt (name clash)/y=from two
+== a file and a folder
+  one: both/aaaaaaaa*and the end.txt=from one | both/bbbbbbbb*and the end.txt (name clash)/= | both/bbbbbbbb*and the end.txt (name clash)/y=from two
+  two: both/aaaaaaaa*and the end.txt=from one | both/bbbbbbbb*and the end.txt (name clash)/= | both/bbbbbbbb*and the end.txt (name clash)/y=from two
+== the second name made on the machine that holds the first
+  refused: exists
+  one: local/aaaaaaaa*and the end.txt=first
+== a machine that joins later
+  holds what the first holds: true

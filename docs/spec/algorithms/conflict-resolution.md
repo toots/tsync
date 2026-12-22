@@ -145,13 +145,12 @@ For each file key $k$ where $N(k) \neq L(k)$, and for each fresh key the merge m
   same content identity at another, and the local file at the first key has no staged edit, the
   owner MUST enact both as one local move: the file id and the cached bytes follow, and the feed
   reports a rename. $N$ is the same either way.
-- **A name the local tree cannot hold.** When the main's value would land on an escape handle that
-  another name of the same folder already uses, the owner installs it at `aside(k)` instead, as a
-  change of its own: $k$ is ∅ locally with the main's value as its before-value, and the fresh key
-  holds the content. The next push publishes that rename.
-- **A name clash.** When keys of $N$ in one folder have names the local filesystem takes for one
+- **A name clash.** When keys of $N$ in one folder have names the local tree files at one place,
+  because the filesystem takes them for one or because they share an escape handle
   ([01](../01-core.md) §2.8), the key whose leaf is bytewise least keeps its name, and every other
-  key of the clash is set aside the same way, at `clash_name(k)` (§5), as a change of its own. The
+  key of the clash is set aside at `clash_name(k)` (§5), as a change of its own: $k$ is ∅ locally
+  with the main's value as its before-value, the fresh key holds the content, and the next push
+  publishes that rename. The
   choice and the name depend only on $N$ and on what the filesystem conflates, so two clients
   whose filesystems agree publish the same change, which the merge takes as one (the third row of
   Definition 7). A key already held locally is moved, its file id and staged edit following it.

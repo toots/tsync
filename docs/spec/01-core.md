@@ -307,9 +307,9 @@ is at most `NAME_MAX_LOCAL` bytes, does not have the sentinel (§2.6), and conta
     when its push completes, instead of failing every completion.
 - The escape handle is a 64-bit hash, so two distinct unstorable leaves in one folder can map
   to one handle. A writer that finds the handle already taken by a different real name MUST
-  refuse the second item locally as EXISTS rather than overwrite the first; the conflict policy
-  ([conflict-resolution](algorithms/conflict-resolution.md)) then files it under a conflicted
-  name.
+  refuse the second item locally as EXISTS rather than overwrite the first; an arrival that
+  brings both treats them as a name clash
+  ([conflict-resolution](algorithms/conflict-resolution.md) §4.1).
 
 ### 2.9 Temporary and reserved local names
 
