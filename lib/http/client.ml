@@ -194,6 +194,8 @@ let write_body ~stall ~progress ~pace t body =
       let len = min piece (stop - off) in
       Transport.write t (Bigstring.sub body ~off ~len);
       progress ();
+      (* Small bodies, such as a long poll's, would hide a stall. *)
+      if len = piece then Dqueue.sent_bytes ();
       write (off + len) stop)
   in
   let rec go off =

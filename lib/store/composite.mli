@@ -131,6 +131,7 @@ type copy_stats = {
   parked : int;
   done_ : int;
   set_aside : string list;
+  stalled : float option;
   current : job_progress option;
 }
 

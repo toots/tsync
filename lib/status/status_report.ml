@@ -184,6 +184,7 @@ type queues = {
   in_flight : string list; [@key "inFlight"]
   bytes_owed : int; [@key "bytesOwed"]
   last_error : string option; [@key "lastError"] [@default None]
+  stalled : float option; [@key "stalledSeconds"] [@default None]
 }
 [@@deriving yojson { strict = false }]
 
@@ -272,6 +273,7 @@ type copies = {
   parked : int;
   set_aside : string list; [@key "setAside"] [@default []]
   rate : float; [@key "jobsPerSec"]
+  stalled : float option; [@key "stalledSeconds"] [@default None]
   current : copy_job option; [@default None]
 }
 [@@deriving yojson { strict = false }]

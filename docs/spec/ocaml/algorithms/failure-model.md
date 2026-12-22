@@ -36,8 +36,8 @@ with the evidence sets it.
 - **The DEADLINE split always answers `internal`** (finding 126). `Fail.code Deadline` is `internal`,
   and `bounded` does not look at whether a store was silent for the whole wait, so a client never
   latches offline on a deadline.
-- **Stalled queues look like busy ones** (finding 43). Status counts retrying and parked records; a
-  worker stalled inside a job is not told apart from one that is working.
+- **Only queues are watched for a stall** (finding 43). A cycle or a maintenance sweep that stops
+  progressing inside a pass is not told apart from one that is working; a cycle that fails is shown.
 
 ## Learnings
 

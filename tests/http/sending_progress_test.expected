@@ -1,0 +1,2 @@
+a slow peer: HTTP 200, longer than the warning delay true, stalled false
+a peer that takes nothing: failed, longer than the warning delay true, stalled true

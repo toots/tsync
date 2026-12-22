@@ -395,7 +395,9 @@ let guard t role what =
             m.name
       | None -> ())
 
-let progress c f = Mutex.protect c.memo_m (fun () -> Option.iter f c.running)
+let progress c f =
+  Dqueue.progressed c.queue;
+  Mutex.protect c.memo_m (fun () -> Option.iter f c.running)
 
 (* A-7.14: a main's rotten chunk parks its copy instead of spreading. *)
 let sound_chunk ck b =
@@ -405,6 +407,7 @@ let sound_chunk ck b =
 
 (* [between] runs before each chunk, and may raise to leave the job. *)
 let rec sync ?(between = ignore) t src c key restarts =
+  Dqueue.progressed c.queue;
   match (src.Store.get_opt key, Key.chunk_of key) with
     | None, ck ->
         Option.iter (fun ck -> Copy_memo.forget c.memo [ck]) ck;
@@ -1189,6 +1192,7 @@ type copy_stats = {
   parked : int;
   done_ : int;
   set_aside : string list;
+  stalled : float option;
   current : job_progress option;
 }
 
@@ -1203,6 +1207,7 @@ let copy_stats t =
         set_aside =
           Dqueue.Records.set_aside_records c.records
           @ Discards.set_aside c.discards;
+        stalled = Dqueue.stalled c.queue;
         current =
           Mutex.protect c.memo_m (fun () ->
               Option.map

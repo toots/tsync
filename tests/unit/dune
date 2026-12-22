@@ -610,3 +610,18 @@
   (diff
    dqueue_set_aside_twice_test.expected
    dqueue_set_aside_twice_test.output)))
+
+(executable
+ (name dqueue_stall_test)
+ (modules dqueue_stall_test)
+ (libraries test_support tsync_core unix))
+
+(rule
+ (with-stdout-to
+  dqueue_stall_test.output
+  (run ./dqueue_stall_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff dqueue_stall_test.expected dqueue_stall_test.output)))

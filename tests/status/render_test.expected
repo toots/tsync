@@ -66,6 +66,7 @@ Domain Files
     HELD DOWN        for 0m 42s after 5 failures (connection refused)
     CORRUPTED        3 chunks or more
     copies           1204 objects owed (2 parked), 0.0/s
+    STALLED          copies: nothing moved for 1m 15s
     sending          Music Production/…/XDROOT/Clip/ALLWAYS0010.MXF (4.8 GiB): chunk 205 of 615, 1.6 GiB sent, done in at most 2h 0m
     UNREADABLE JOB   a copy job cannot be read; run tsync mirror, then delete /home/u/.local/share/tsync/deferred-pending/Files/gcs/00000000000000000042-00000007-311.bad
   Backend disk (local, replica)  path /srv/tsync
@@ -99,6 +100,7 @@ Domain Media
   concurrency      4 uploads, 4 chunk buffers, 8 downloads
   read-only        yes
   cache            7494 chunks, 9.9 GiB of 10.0 GiB
+  STALLED          uploads: nothing moved for 1m 15s
   PARKED           1 upload: LOCAL: Media/notes.txt: Permission denied
   Frontend fuse       pid 101  /home/u/tsync/Media
   Frontend http-proxy pid 102  port 5446  shared  share links

@@ -529,6 +529,7 @@ module Make (C : Engine_ctx.S) = struct
         (match parked @ retrying with
           | (_, n) :: _ -> Some (Fail.to_string n.last)
           | [] -> None);
+      stalled = Dqueue.stalled uploads;
       uploading = List.filter_map upload_path (Dqueue.running uploads);
       bytes_owed =
         List.fold_left

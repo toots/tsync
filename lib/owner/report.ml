@@ -204,6 +204,7 @@ let copies t s =
             R.owed = c.owed;
             parked = c.parked;
             set_aside = c.set_aside;
+            stalled = c.stalled;
             rate =
               Tsync_status.Self_report.per_second s.copied ~now:(Rt.now ())
                 (float_of_int c.done_);
@@ -327,6 +328,7 @@ let domain_body ?(args = []) t : R.domain_body =
         in_flight = a.uploading;
         bytes_owed = a.bytes_owed;
         last_error = a.last_error;
+        stalled = a.stalled;
       };
     frontends = Option.to_list (t.frontend ());
     backends = Rt.map_concurrently (backend t args) t.slots;

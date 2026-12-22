@@ -745,8 +745,9 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
   of the file each stood for, `path` its own absolute path;
   [04 §4.10](04-checkout-cache.md#410-owner-start-local-recovery)),
   `cache {chunks, bytes, pinnedBytes, maxCache, manifests?}`, `queues {pendingFiles, parked,
-  inFlight: [FIFO], bytesOwed, lastError?}` (the upload queue: pending and parked counted in files;
-  bytes owed are whole-file bytes, in-flight included),
+  inFlight: [FIFO], bytesOwed, lastError?, stalledSeconds?}` (the upload queue: pending and parked counted in files;
+  bytes owed are whole-file bytes, in-flight included; `stalledSeconds`, there and in a member's
+  `copies`, is present while that queue is stalled, [durable-queue §8](algorithms/durable-queue.md#8-conformance)),
   `frontends [{type, pid?, mount?, port?, openHandles?, bytesRead?, bytesWritten?, readOnly?,
   shares?}]`, `backends [{name, type, role, link?, config (secrets masked `***`), reach
   {reachable:true, latencyMs} | {reachable:false, error}, corrupted {checked:true, chunks,
@@ -785,7 +786,7 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
 - `corrupted.checked:false` distinguishes "nobody looked" from "clean".
 
 **Text rendering.** Header `tsync on <host> — N domains, M processes, up X, load L`; per domain its
-settings, cache, `PAUSED`, pending changes, parked uploads, an entry that cannot be followed,
+settings, cache, `PAUSED`, pending changes, parked uploads, `STALLED` uploads, an entry that cannot be followed,
 one `UNREADABLE EDIT` row per set-aside staged manifest (`<file>: its unpublished changes cannot be
 read; what remains is at <path>, and deleting that file ends this warning`), `MAIN OFFLINE`; each frontend (`NOT ANSWERING`, traffic, open handles, transfers,
 maintenance); each backend (`UNREACHABLE`/`HELD DOWN`, corruption or "not checked", disk, and one row per set-aside record of its logs: `a copy job cannot be read; run tsync mirror, then delete <path>`); then `Processes` (headed by the RAM of their own, their anonymous memory, that the processes answering every question hold in all, their swap when any, and how many did not answer; each process its own), `Jobs`,
