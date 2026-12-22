@@ -674,8 +674,8 @@ This file collects the traps that came from the implementation medium rather tha
 - **Seen** — 6b7a586c, ac32ae99; recurred ×3, rewrite.
 
 ### B-12.7 Racing an asynchronous component
-- **Pitfall** — A scenario wrote and edited a file before draining; the upload raced the cancel and disk speed decided the outcome (macOS lost; Linux failed 7-10 in 100 concurrently). Concurrent uploads made kept-log order racy. The key lock prevented a guard's two writes in one promotion on CI.
-- **Check** — Tests that depend on ordering hold the component (pause switch). Flakiness fixes are verified with concurrent repeat runs (150 agreed) and against the pre-fix binary.
+- **Pitfall** — A scenario wrote and edited a file before draining; the upload raced the cancel and disk speed decided the outcome (macOS lost; Linux failed 7-10 in 100 concurrently). Concurrent uploads made kept-log order racy. The key lock prevented a guard's two writes in one promotion on CI. A collector test met the run lock its own background settle held; one helper waited it out, two other call sites did not and printed a bare "failed", which read as a collector failure.
+- **Check** — Tests that depend on ordering hold the component (pause switch). Flakiness fixes are verified with concurrent repeat runs (150 agreed) and against the pre-fix binary. A lock that background work may hold is waited out in the one helper every call goes through, and an unexpected result is printed as it is.
 - **Seen** — 96506c49, 4c32fa96, 291e583d.
 
 ### B-12.8 Nondeterministic and environment-dependent snapshots
