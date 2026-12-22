@@ -10,7 +10,10 @@ val create :
   frontend:(unit -> Tsync_status.Status_report.frontend option) ->
   t
 
-val domain_body : t -> Tsync_status.Status_report.domain_body
+(** [args] is a [stats] request's: [totals], [exact] and [reload] ask for what
+    each store holds. *)
+val domain_body :
+  ?args:string list -> t -> Tsync_status.Status_report.domain_body
 
 (** The traffic of these domains' stores, rates since the previous call. *)
 val traffic : t list -> Tsync_status.Status_report.traffic

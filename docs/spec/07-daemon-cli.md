@@ -160,7 +160,7 @@ class**:
 |---|---|---|---|---|
 | **none** | `config`, `default-domain`, `build-info`, `logs`, `status`, `start`, `stop` | n/a | n/a | n/a |
 | **read** | `ls`, `versions` (listing), `export` | reads stores and permitted local files | same | same |
-| **owner** | `pause`, `resume`, `retry`, `cache --evict/--fetch/--prune`, `versions --revert`, `sync`, `gc`, `expire`, `mirror`, `void-entry`, `data-integrity`, `share`, `import`, `rsync` with a domain side, every `<group> <verb>` whose frontend declares it owner-class (the whole desktop `tsync android` group), every `vault` and extension verb (`<extension> <verb>`), which needs a serving owner and is refused `unreachable` without one ([extensions §6](extensions/README.md#6-commands-and-actions)) | sends the request to the owner, which runs it | takes ownership for its run and performs the request itself (§3.5) | refuses with `busy`, naming the holder |
+| **owner** | `pause`, `resume`, `retry`, `cache --evict/--fetch`, `versions --revert`, `sync`, `gc`, `expire`, `mirror`, `void-entry`, `data-integrity`, `share`, `import`, `rsync` with a domain side, every `<group> <verb>` whose frontend declares it owner-class (the whole desktop `tsync android` group), every `vault` and extension verb (`<extension> <verb>`), which needs a serving owner and is refused `unreachable` without one ([extensions §6](extensions/README.md#6-commands-and-actions)) | sends the request to the owner, which runs it | takes ownership for its run and performs the request itself (§3.5) | refuses with `busy`, naming the holder |
 
 "Serving" means the holder record names a socket and the socket answers. A refused connection does
 not by itself mean the owner is gone: some platforms refuse a connection while the socket's backlog
@@ -173,7 +173,7 @@ ownership is an owner for its duration with every duty of §2.2 except the backg
 the cycles its own work asks for, and the owner's drain before releasing the lock. Taking ownership is the fallback for a
 machine where the daemon is not running, not the design: the same operation runs either way.
 
-**Owner jobs.** A request whose work takes long (`sync`, `cache --fetch`, `cache --prune`, `gc`,
+**Owner jobs.** A request whose work takes long (`sync`, `cache --fetch`, `gc`,
 `expire`, `mirror`, `data-integrity`, `import`, `rsync`) is a **job**, bounded by
 progress rather than by a total deadline (§4.3):
 
@@ -184,7 +184,7 @@ progress rather than by a total deadline (§4.3):
 - An operator's interrupt (Ctrl-C) makes the CLI send `cancel` naming its job: the job stops at its
   next unit boundary and leaves its durable state as any interruption does. A client that goes away
   without cancelling does not stop the job; it runs to completion (§4.3).
-- Two jobs that would conflict on one domain (two collections) do not run at once: the second is refused `busy`, naming the first.
+- One job runs per domain at a time: a second one is refused `busy`, naming the first, whatever the two are. Which jobs could safely run together is not worth a rule that a mistake turns into a collection beside an import.
 - **Bounded stop.** As far as possible, a command and the work it asks for stop within a reasonable
   time of being asked. A job checks for cancellation at units small enough that the next boundary
   comes within seconds (a folder of a walk, a shard, a batch of keys), and every wait it makes is
@@ -515,7 +515,7 @@ Deadlines on both sides of every request are
 designates:
 
 - **Bulk actions**, bounded by progress rather than by a total deadline: `ensure_cached`,
-  `fetch_range`, `write` with `await`, `restore`, `evict` of a folder, `sync`, `prune`
+  `fetch_range`, `write` with `await`, `restore`, `evict` of a folder, `sync`
   ([08 §3.3](08-frontends.md) marks them **B**), and `vault_init`, `vault_unlock` and
   `vault_passphrase`, which derive keys ([vault §8](extensions/vault.md#8-commands)).
 - **The liveness probe** that [failure-model.md §8.2](algorithms/failure-model.md#82-requests-between-processes)
@@ -651,7 +651,6 @@ differently. A command MUST NOT split a token on `:` or `/` itself.
 | `pause` / `resume` | owner | §2.6 |
 | `ls [PATH] [--deleted]` | read | the children of a folder (the root by default) from the local mirror and staged edits, a staged edit standing for the entry it replaces, sorted case-insensitively: `dir    name/`, or `<availability>  name  N bytes` (`pinned until <time>`, or `pinned forever`; [04 §3.6](04-checkout-cache.md#36-stat-and-availability)); reads no store, but `--deleted` lists the folder's versions there and appends a `deleted  name` row for each file with saved versions that has no manifest in the store and is not among the files listed. A path that is absent or a file is refused with exit 1 |
 | `cache --evict\|--fetch [--keep DUR] PATH...` | owner | makes each path online only (`evict`) or available offline (`restore`) ([08 §3.4](08-frontends.md)), one bulk action per path, in order; a folder covers its subtree. One line per path on stdout, `<path>: <N> files online only`, `<path>: <N> files available offline` or, with `--keep forever`, `<path>: <N> files kept offline`, followed by `, <F> failed` when any did; a refused path prints `tsync: <path>: <sentence>` and the others still run; exit 1 if any path failed or was refused. `--keep` (with `--fetch` only) default 10 days; `forever` keeps the path offline until it is evicted, files that arrive beneath it later included (08 §3.4). Neither or both of `--evict` and `--fetch`, or `--keep` with `--evict`, is refused with exit 2 |
-| `cache --prune [--grace DUR]` | owner | runs every on-demand maintenance task (§6) in the owner (`prune`, a bulk action); prints per task files and bytes; `--grace` default 1 h |
 | `retry` | owner | re-adopt every parked record of the domain's logs now ([durable-queue.md §4.7](algorithms/durable-queue.md#47-parking-and-retry-of-parked-records)); owner action `retry`; prints the count re-adopted |
 | `versions [PATH]` | read | versions of a file, newest first, or every deleted file of the domain; each line an expiry-list line (`time  human  size  path`, [gc.md §4.1](algorithms/gc.md#41-versions)) |
 | `versions --revert PATH [--version TS]` | owner | `revert` (latest when no version) |
@@ -659,7 +658,7 @@ differently. A command MUST NOT split a token on `:` or `/` itself.
 | `expire DATE --export FILE` | owner, not on Windows | the dry run of `expire DATE`, also writing the expiry list of its versions to FILE ([gc.md §4.1](algorithms/gc.md#41-versions)); deletes nothing |
 | `expire --from FILE [--apply]` | owner, not on Windows | deletes exactly the versions FILE lists, or, without `--apply`, reports them; the log and shares are untouched; any rejected line refuses the run, naming each line |
 | `gc [...]` | owner, not on Windows | [05 §4.9](05-ops-config.md) |
-| `sync [--full] [-j N]` | owner | one cycle now, or with `--full` an arrival by state ([05 §4.7](05-ops-config.md)), in the owner (`sync`, a bulk action); refuses with exit 2 for a pulled tree; prints `N log entries merged, C changes; K entries committed, P changes pending`, the first part reading `state read: F files, D folders` for an arrival by state; exit 1 if the cycle failed |
+| `sync [--full]` | owner | one cycle now, or with `--full` an arrival by state ([05 §4.7](05-ops-config.md)), in the owner (`sync`, a bulk action); refuses with exit 2 for a pulled tree; prints `N log entries merged, C changes; K entries committed, P changes pending`, the first part reading `state read: F files, D folders` for an arrival by state; exit 1 if the cycle failed |
 | `data-integrity [--verify\|--repair] [--detail] [--source] [--dry-run]` | owner; `--repair` not on Windows | [05 §4.10](05-ops-config.md); exit 1 if unhealthy |
 | `void-entry NUMBER` | owner, not on Windows | [05 §4.12](05-ops-config.md); prints what a voided entry loses |
 | `mirror [--skip-chunks\|--path P]` | owner, not on Windows | [05 §4.6](05-ops-config.md); needs a main and at least one copy |
@@ -707,7 +706,8 @@ stopped by `tsync stop`.
 2. Ask the supervisor `stats`. Its reply is the finished machine report; the supervisor answers
    within the request deadline, marking what it could not collect in time.
 3. With no supervisor, ask every owner socket and the store-server socket and fold their answers
-   the same way.
+   the same way. The jobs are then those the owners run now, since no registry keeps finished ones, and
+   the machine's `uplinks` is empty: each process runs its links itself and reports them as its own.
 4. Print JSON (`--json`, with `"t": <now>` prepended) or text. `-w S` redraws every S seconds,
    clearing the screen (not in `--json`).
 
@@ -721,8 +721,9 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
 
 - a process self-description: `server {hostname, pid, startedAt, uptimeSeconds, loadAvg?, role,
   serves:[domains]}`, `process {cpuSeconds, cpuPercent, cpuPercentAvg, rssBytes, privateBytes,
-  swappedBytes, heapBytes, topHeapBytes, stacksBytes?, minorCollections, majorCollections}`, `backend`, `pools
-  [{name, inFlight, waiting, max}]`, `uplinks`, `traffic`, `recentErrors [{t, level, message}]`
+  swappedBytes, heapBytes, topHeapBytes, stacksBytes?, minorCollections, majorCollections}`, `pools
+  [{name, inFlight, waiting, max}]` (the process's bounded pools of slots, one row per name, summed over
+  the pools that share it; the text form shows those with a waiter), `uplinks`, `traffic`, `recentErrors [{t, level, message}]`
   (the last 50 warnings and errors). `cpuPercent` covers the interval since the previous report
   (reports under 1 s apart reuse it; the first is the lifetime average);
 - a domain body from its owner: `name`, `settings {versioning, symlinks, chunkSize, cacheChunkSize,
@@ -751,9 +752,11 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
   truncated} | {checked:false, reason}, disk?, health,
   copies? {owed, parked, jobsPerSec, current?, setAside?: [path]} (`setAside`: the absolute path of each
   set-aside record of the copy's job log or pending discards that still exists;
-  [replication §3.3](algorithms/replication.md)), traffic?}]`;
+  [replication §3.3](algorithms/replication.md)), traffic?, totals?}]`, where `totals`, present when asked for, is `{exact, refreshing, chunks?, bytes?,
+  manifests?, sampledSecondsAgo?, error?}`: the counts are absent until a first count finishes, `refreshing` says one
+  is running, and `error` is why the last one failed;
 - an owner's own `stats` answer: `{ok:true, domains:[body, …], presented:[{domain, frontend}, …],
-  self}`, where `self` is its self-description; a domain the process could not answer for is the
+  jobs:[…], self}`, where `jobs` is what it runs now and `self` is its self-description; a domain the process could not answer for is the
   stub `{name, unanswered:true}`;
 - the fold: domain bodies deduplicated by name, a stub `{name, unanswered:true}` for a domain no
   process answered for; processes one per pid with `serves` widened; jobs deduplicated by
@@ -773,7 +776,11 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
 - `totals` (store contents) are never computed while a request waits: an answer serves the last
   sample with `sampledSecondsAgo` (+ `refreshing`); a walk starts only when none exists or on
   `reload`; one walk per (store, precision). A chunk count MAY be an estimate from a sample of
-  shards, and says so; manifests are always a full listing.
+  shards, and says so (`exact` false); a store of at most `SMALL_STORE` chunks is counted whole, since a
+  sample of it can miss every one; manifests are always a full listing. `chunks` and `bytes` count the chunk area
+  (`tsync/D/chunks/`), so chunks that wait in the outgoing space of an open collection are left out;
+  `manifests` counts what the folders hold, not the versions. `--reload` with `-w` recounts once, not
+  at each redraw.
 - `corrupted.checked:false` distinguishes "nobody looked" from "clean".
 
 **Text rendering.** Header `tsync on <host> — N domains, M processes, up X, load L`; per domain its
@@ -879,7 +886,7 @@ drift between hosts. Every host that owns a domain runs the same list, the Andro
 | log rescan and re-arming of parked records | every `REARM_INTERVAL` | [durable-queue.md](algorithms/durable-queue.md#47-parking-and-retry-of-parked-records) |
 
 - Each periodic task runs to completion before its next period starts; a failing task does not stop
-  the others. `tsync cache --prune` runs the sweeps on demand (`prune`).
+  the others.
 - While paused, what changes the domain's stores or merges the main's changes is held; local tasks run.
 
 ---
@@ -1037,6 +1044,7 @@ An implementation MUST exhibit:
 | `OWNER_HELD` exit status | 75 | |
 | `JOB_REPORT_INTERVAL` / `JOB_STALE_MIN` / `JOB_KEEP` | 10 s / 45 s / 300 s | |
 | `STORE_STATE_WINDOW` / `LISTING_GRACE` | 5 s / 2 s | |
+| `SMALL_STORE` | 5000 chunks | counted whole by `--totals` |
 | status listing timeout | 30 s | corruption listings |
 | corrupted sample | 1000 (+1 to detect truncation) | |
 | `HOUSEKEEPING_INTERVAL` | 60 s | |

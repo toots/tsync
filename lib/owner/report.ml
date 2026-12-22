@@ -21,6 +21,8 @@ type slot = {
   mutable refreshing : bool;
   rates : rates;
   copied : Tsync_status.Self_report.rate;
+  estimate : Totals.t;
+  full_count : Totals.t;
 }
 
 type t = {
@@ -51,6 +53,8 @@ let create (domain : Domain.t) engine ~frontend =
                 down = Tsync_status.Self_report.rate ~now:(Rt.now ());
               };
             copied = Tsync_status.Self_report.rate ~now:(Rt.now ());
+            estimate = Totals.create ();
+            full_count = Totals.create ();
           })
         domain.members;
   }
@@ -207,7 +211,18 @@ let copies t s =
           })
     (Composite.copy_stats t.domain.composite)
 
-let backend t s : R.backend =
+(* 07 §4.4: [exact] implies totals; [reload] alone asks for none. *)
+let totals t args s =
+  let asked = Fun.flip List.mem args in
+  let exact = asked "exact" in
+  if exact || asked "totals" then
+    Some
+      (Totals.ask
+         (if exact then s.full_count else s.estimate)
+         s.member.store t.domain.name ~exact ~reload:(asked "reload"))
+  else None
+
+let backend t args s : R.backend =
   let b = s.backend and store = s.member.store in
   let specs =
     match Driver.find b.btype with Some d -> d.fields | None -> []
@@ -231,6 +246,7 @@ let backend t s : R.backend =
     disk = disk store;
     copies = copies t s;
     traffic = slot_traffic s;
+    totals = totals t args s;
   }
 
 let settings t : R.settings =
@@ -272,7 +288,7 @@ let settings t : R.settings =
     domain_wide = Config.sources d main;
   }
 
-let domain_body t : R.domain_body =
+let domain_body ?(args = []) t : R.domain_body =
   let (module E : Tsync_sync.Engine.S) = t.engine in
   let a = E.activity () in
   {
@@ -313,7 +329,7 @@ let domain_body t : R.domain_body =
         last_error = a.last_error;
       };
     frontends = Option.to_list (t.frontend ());
-    backends = Rt.map_concurrently (backend t) t.slots;
+    backends = Rt.map_concurrently (backend t args) t.slots;
   }
 
 let traffic ts : R.traffic =

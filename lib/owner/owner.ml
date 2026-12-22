@@ -178,10 +178,11 @@ let route ~draining ~router served req =
 
 (* 07 §5.5: a domain's body, and this process's description of itself with
    the traffic of every domain it serves. *)
-let stats_reply reports report : Tsync_status.Status_report.answer =
+let stats_reply reports report args : Tsync_status.Status_report.answer =
   {
-    domains = [Answered (Report.domain_body report)];
+    domains = [Answered (Report.domain_body ~args report)];
     presented = [];
+    jobs = [];
     self =
       Tsync_status.Self_report.self
         ~traffic:(Report.traffic (List.map snd reports))
@@ -374,7 +375,7 @@ let serve ?present ?(shared = false) ?roots ~socket config domains =
           Handler.create ~subscribers
             ~traffic:(fun () -> Report.traffic [report])
             ~domain ~engine ~hooks ~publish:(publish name)
-            ~stats:(fun _ -> stats_reply !reports report)
+            ~stats:(fun args -> stats_reply !reports report args)
             ~stop:Stop.request ~dest_roots:roots ~staging_roots:roots ()
         in
         handler := Some h;
@@ -475,7 +476,7 @@ let embed ?(start = true) ?pull_params ~role ~what ~roots ~publish ~frontend
               ~hooks:{ Handler.no_hooks with frontend }
               ~publish
               ~traffic:(fun () -> Report.traffic [report])
-              ~stats:(fun _ -> stats_reply [(name, report)] report)
+              ~stats:(stats_reply [(name, report)] report)
               ~stop:ignore ~dest_roots:roots ~staging_roots:roots ()
           in
           E.set_changed_hook (fun keys ->
@@ -499,8 +500,8 @@ let one_shot ~what config dom f =
         Handler.create ~domain ~engine ~hooks:Handler.no_hooks
           ~background:ignore
           ~publish:(fun _ -> 0)
-          ~stats:(fun _ ->
-            stats_reply [(Domain_name.to_string domain.name, report)] report)
+          ~stats:
+            (stats_reply [(Domain_name.to_string domain.name, report)] report)
           ~stop:ignore ~dest_roots:[home] ~staging_roots:[home] ()
       in
       f handler)

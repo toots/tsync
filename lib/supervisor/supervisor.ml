@@ -228,42 +228,6 @@ let ask_stats arg r =
           | exception e -> Error (Fail.classify e).reason ))
     (match r.child.domains with [] -> [""] | ds -> ds)
 
-(* 07 §5.5: grouped by (level, message), newest first. *)
-let warnings (selves : (int * R.self) list) =
-  let groups = Hashtbl.create 16 in
-  List.iter
-    (fun (pid, (s : R.self)) ->
-      List.iter
-        (fun (l : R.log_line) ->
-          let key = (l.level, l.message) in
-          let w : R.warning =
-            match Hashtbl.find_opt groups key with
-              | Some (w : R.warning) ->
-                  {
-                    w with
-                    count = w.count + 1;
-                    first = Float.min w.first l.t;
-                    last = Float.max w.last l.t;
-                    pids =
-                      (if List.mem pid w.pids then w.pids else pid :: w.pids);
-                  }
-              | None ->
-                  {
-                    level = l.level;
-                    message = l.message;
-                    count = 1;
-                    first = l.t;
-                    last = l.t;
-                    pids = [pid];
-                  }
-          in
-          Hashtbl.replace groups key w)
-        s.recent_errors)
-    selves;
-  List.sort
-    (fun (a : R.warning) b -> Float.compare b.last a.last)
-    (Hashtbl.fold (fun _ w acc -> w :: acc) groups [])
-
 let machine_report arg children : R.machine =
   let answers = Rt.map_concurrently (ask_stats arg) children in
   let own = Tsync_status.Self_report.self ~role:"supervisor" ~serves:[] () in
@@ -322,14 +286,7 @@ let machine_report arg children : R.machine =
     processes;
     uplinks = Tsync_store.Uplink.status ();
     jobs = List.map (fun j -> j.report) (live_jobs ());
-    warnings =
-      warnings
-        (List.filter_map
-           (fun (p : R.process) ->
-             match (p.pid, p.self) with
-               | Some pid, Some s -> Some (pid, s)
-               | _ -> None)
-           processes);
+    warnings = R.warnings_of processes;
   }
 
 (* 01 §6.5: a lease renewal's answer is time-sensitive. *)

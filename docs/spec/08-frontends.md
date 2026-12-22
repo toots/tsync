@@ -275,7 +275,6 @@ watched with the liveness probe ([07 §4.3](07-daemon-cli.md#43-deadlines-bulk-a
 | `sync` | `arg`: `""` runs one cycle now; `"full"` arrives by state ([publication.md §4.7](algorithms/publication.md#47-state-read-and-arrival-by-state)) | the result of [05 §4.7](05-ops-config.md) | B, P |
 | `job` | `job`: the owner job and its arguments; `narrate?` | streamed lines, then `{exit}`: the command's exit status ([07 §2.5](07-daemon-cli.md#25-one-shot-commands)) | B, P |
 | `cancel` | `job`: the id a `job` streamed | `{cancelled}`: whether that job was running; it stops at its next unit boundary | |
-| `prune` | `arg` = grace seconds | per task files and bytes | B |
 | `retry` | — | `{readopted}`: every parked record of the domain's logs re-adopted now | |
 | `poll` | — | `{}` at once; the owner rescans its logs for submitted records and ends the cycle's wait, so a cycle runs now ([03 §3.4](03-journal-sync.md#34-cycle-one-per-domain-in-the-owner)) | |
 | `notify_reset` | — | `{delivered: N}` after publishing a `reset` event to the domain's subscribers | |
@@ -304,8 +303,8 @@ watched with the liveness probe ([07 §4.3](07-daemon-cli.md#43-deadlines-bulk-a
   job}` first, then `{stream:"out", text}` for each line of the command's output,
   `{stream:"progress", text, fraction?}` as it moves (a few a second at most, the latest always sent
   before any other line; an empty `text` ends the job's progress) and, with `narrate`,
-  `{stream:"narrate", text}`. A job that would conflict with a running one answers
-  `busy` naming it. A client that closes its connection does not stop the job.
+  `{stream:"narrate", text}`. A job asked for while another runs on the domain
+  answers `busy` naming it. A client that closes its connection does not stop the job.
 - `exclusive` (on `create`, `write`, `mkdir`, `symlink`) and `noreplace` (on `rename`): an existing
   destination answers `exists`, carrying the occupant's `item` when it can be named, and nothing
   changes; the check and the change are one step. A rename onto the item's own current place is a

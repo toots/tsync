@@ -209,6 +209,26 @@ let frontend b (f : frontend) =
           (Printf.sprintf "read %s, written %s" (isize r) (isize w))
     | _ -> ()
 
+let totals (t : totals) =
+  let failed =
+    Option.fold ~none:""
+      ~some:(fun e -> "; the last count failed: " ^ e)
+      t.error
+  in
+  match (t.chunks, t.bytes, t.manifests, t.sampled_ago) with
+    | Some chunks, Some bytes, Some manifests, Some ago ->
+        Printf.sprintf "%s%s (%s), %s; counted %s ago%s%s"
+          (if t.exact then "" else "about ")
+          (plural chunks "chunk" "chunks")
+          (isize bytes)
+          (plural manifests "manifest" "manifests")
+          (duration ago)
+          (if t.refreshing then ", counting again" else "")
+          failed
+    | _ when t.refreshing -> "counting; ask again for the result" ^ failed
+    | _ ->
+        "not counted" ^ Option.fold ~none:"" ~some:(fun e -> ": " ^ e) t.error
+
 let backend b (be : backend) =
   Printf.bprintf b "  Backend %s (%s, %s)%s\n" be.name be.kind be.role
     (String.concat ""
@@ -275,7 +295,8 @@ let backend b (be : backend) =
                path))
         c.set_aside)
     be.copies;
-  Option.iter (traffic b "    ") be.traffic
+  Option.iter (traffic b "    ") be.traffic;
+  Option.iter (fun t -> row b "    " "contents" (totals t)) be.totals
 
 let domain b = function
   | Unanswered name -> Printf.bprintf b "\nDomain %s  NOT ANSWERING\n" name
@@ -389,7 +410,14 @@ let process b (p : process) =
         row b "    " "memory" (memory s.usage);
         Option.iter (traffic b "    ") s.traffic;
         Option.iter (listener b) s.listener;
-        List.iter (own_uplink b) s.uplinks
+        List.iter (own_uplink b) s.uplinks;
+        List.iter
+          (fun (p : pool) ->
+            if p.waiting > 0 then
+              row b "    " "waiting"
+                (Printf.sprintf "%d for %s (%d of %d in use)" p.waiting p.name
+                   p.in_flight p.max))
+          s.pools
     | None, None -> ()
 
 let state_name = function

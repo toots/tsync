@@ -585,3 +585,82 @@
  (action
   (echo
    "ls_test: not run, its CLI config holds a local store, which Windows refuses\n")))
+
+(executable
+ (name totals_test)
+ (modules totals_test)
+ (libraries tsync_core tsync_owner tsync_status tsync_store unix))
+
+(rule
+ (with-stdout-to
+  totals_test.output
+  (run ./totals_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff totals_test.expected totals_test.output)))
+
+(executable
+ (name status_unsupervised_test)
+ (modules status_unsupervised_test)
+ (libraries
+  tsync_core
+  tsync_config
+  tsync_ipc
+  tsync_protocol
+  tsync_status
+  unix
+  yojson))
+
+(rule
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (with-stdout-to
+   status_unsupervised_test.output
+   (run ./status_unsupervised_test.exe %{dep:../../bin/tsync.exe}))))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff status_unsupervised_test.expected status_unsupervised_test.output)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (= %{os_type} Win32))
+ (action
+  (echo
+   "status_unsupervised_test: not run, its CLI config holds a local store, which Windows refuses\n")))
+
+(executable
+ (name stats_job_test)
+ (modules stats_job_test)
+ (libraries
+  test_support
+  tsync_core
+  tsync_status
+  tsync_config
+  tsync_catalog
+  tsync_domain
+  tsync_gc
+  tsync_ipc
+  tsync_owner
+  tsync_protocol
+  tsync_vault_verbs
+  tsync_remote
+  tsync_store
+  unix))
+
+(rule
+ (with-stdout-to
+  stats_job_test.output
+  (run ./stats_job_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff stats_job_test.expected stats_job_test.output)))

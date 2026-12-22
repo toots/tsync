@@ -1523,12 +1523,14 @@ let control t stop req =
     {
       domains = [];
       presented = List.map (presented t) routes;
+      jobs = [];
       self = self_report t t.routes;
     }
   and full arg : R.answer =
     {
       domains = fst (collect t ~arg t.routes);
       presented = [];
+      jobs = [];
       self = self_report t t.routes;
     }
   in

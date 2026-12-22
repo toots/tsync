@@ -1,0 +1,8 @@
+$ tsync status --json: exit 0, asked frontend
+process owner serves a,b
+job import on b: copying
+warning the link is slow, 1 time
+$ tsync status --json --totals: exit 0, asked frontend,totals
+$ tsync status --json --exact --reload: exit 0, asked frontend,totals,exact,reload
+$ tsync status --reload: exit 1, asked 
+tsync: --reload recounts what --totals reports; pass --totals too

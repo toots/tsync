@@ -35,13 +35,7 @@ parentheses are the spec's. The request handler itself is in [08-frontends.md](0
 
 ## Where the code departs from the spec
 
-- **Commands.** `cache --prune` does not exist, nor does the `prune` action; `cache` has `--evict` and `--fetch` (`Store_cmds.cache`). `sync` takes no `-j`.
-- **Status totals.** `status` takes `--json` and `-w` only. The supervisor forwards the `stats`
-  argument, and an owner ignores it (`Owner` `stats_reply`): `Status_report` has no store totals.
-- **Status self-description.** `Status_report.self` has no `pools` and no `backend` block. With no
-  supervisor, `Status_cmd.fold_owners` reports no uplinks, no jobs and no warnings.
-- **Jobs.** One job runs per domain at a time (`Handler` `run_job`): a second one is refused
-  `busy` whether or not it would conflict. A job's report carries its fraction as counts out of 100.
+- **Jobs.** A job's report carries its fraction as counts out of 100.
 - **Progress on a terminal** is one line redrawn in place with the elapsed time (`Display`), not a
   block with a bar.
 - **Loop death (§3.7).** The runtime is a pool of domains with no single loop to die. A failing

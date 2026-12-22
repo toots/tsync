@@ -62,6 +62,11 @@ type listener = {
 }
 [@@deriving yojson]
 
+(** Slots of a bounded pool, summed over the pools of a process that share the
+    name. *)
+type pool = { name : string; in_flight : int; waiting : int; max : int }
+[@@deriving yojson]
+
 (** A process's description of itself. *)
 type self = {
   server : server;
@@ -69,6 +74,7 @@ type self = {
   uplinks : Uplink.link_status list;
   traffic : traffic option;
   recent_errors : log_line list;
+  pools : pool list;
   listener : listener option;  (** an http-proxy store server's own figures *)
 }
 [@@deriving yojson]
@@ -190,6 +196,19 @@ type copies = {
 }
 [@@deriving yojson]
 
+(** What a store holds of the domain, as last counted: the counts are [None]
+    until a first count finishes, and [refreshing] says one is running. *)
+type totals = {
+  exact : bool;
+  refreshing : bool;
+  chunks : int option;
+  bytes : int option;
+  manifests : int option;
+  sampled_ago : float option;
+  error : string option;
+}
+[@@deriving yojson]
+
 type backend = {
   name : string;
   kind : string;
@@ -202,6 +221,7 @@ type backend = {
   disk : disk option;
   copies : copies option;
   traffic : traffic option;
+  totals : totals option;
 }
 [@@deriving yojson]
 
@@ -274,8 +294,16 @@ type presented = { domain : string; frontend : frontend } [@@deriving yojson]
 
 (** A process's answer to [stats]: the domains it owns, and the frontends it
     presents for domains others own. *)
-type answer = { domains : domain list; presented : presented list; self : self }
+type answer = {
+  domains : domain list;
+  presented : presented list;
+  jobs : job list;  (** what the process runs now *)
+  self : self;
+}
 [@@deriving yojson]
+
+(** Their recent errors grouped by level and message, newest first. *)
+val warnings_of : process list -> warning list
 
 (** The sections owners answered with, and [Unanswered] for each domain whose
     owner did not answer. *)
