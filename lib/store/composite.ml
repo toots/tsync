@@ -818,6 +818,7 @@ let record_kind =
           last_error = Some (Fail.kind_name f.kind, f.reason);
         });
     accepts = (fun _ -> true);
+    undecodable = `Set_aside;
   }
 
 let make_store t ~source_only =
@@ -1187,6 +1188,7 @@ type copy_stats = {
   owed : int;
   parked : int;
   done_ : int;
+  set_aside : string list;
   current : job_progress option;
 }
 
@@ -1198,6 +1200,9 @@ let copy_stats t =
         owed = Dqueue.pending c.queue;
         parked = List.length (Dqueue.parked c.queue);
         done_ = Dqueue.completed c.queue;
+        set_aside =
+          Dqueue.Records.set_aside_records c.records
+          @ Discards.set_aside c.discards;
         current =
           Mutex.protect c.memo_m (fun () ->
               Option.map

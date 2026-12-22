@@ -178,11 +178,13 @@ type copy_job = {
 }
 [@@deriving yojson]
 
-(** A copy member's deferred copies: jobs owed and parked, the rate jobs
-    complete at, and the job running now. *)
+(** A copy member's deferred copies: jobs owed and parked, the paths of the
+    records set aside as undecodable, the rate jobs complete at, and the job
+    running now. *)
 type copies = {
   owed : int;
   parked : int;
+  set_aside : string list;
   rate : float;
   current : copy_job option;
 }
@@ -203,13 +205,17 @@ type backend = {
 }
 [@@deriving yojson]
 
+(** A set-aside staged manifest (04 §4.10): the file it stood for and its own
+    path. *)
+type set_aside = { file : string; path : string } [@@deriving yojson]
+
 type domain_body = {
   name : string;
   paused : bool;
   main_offline : bool;
   settings : settings;
   sync : sync;
-  set_aside : int;
+  set_aside : set_aside list;
   cache : cache;
   queues : queues;
   frontends : frontend list;

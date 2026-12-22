@@ -199,6 +199,7 @@ let copies t s =
           {
             R.owed = c.owed;
             parked = c.parked;
+            set_aside = c.set_aside;
             rate =
               Tsync_status.Self_report.per_second s.copied ~now:(Rt.now ())
                 (float_of_int c.done_);
@@ -295,7 +296,7 @@ let domain_body t : R.domain_body =
           Option.map (fun (entry, reason) -> { R.entry; reason }) a.unfollowed;
         failing = a.failing;
       };
-    set_aside = a.set_aside;
+    set_aside = List.map (fun (file, path) -> { R.file; path }) a.set_aside;
     cache =
       {
         chunks = a.cache.bodies;

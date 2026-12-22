@@ -151,8 +151,8 @@ With the staged edits of §3.5 laid over it, the mirror is the **local tree** $L
   whole file. A group body may be written in place only while it is not also a cache body; a
   whole body is never written in place.
 - **Set-aside manifest.** A staged manifest that could not be decoded. Kept under a name no
-  reader lists, never decoded, never deleted automatically, reported; it keeps every body it
-  may name alive.
+  reader lists, never decoded, never deleted automatically, reported for as long as it exists; it
+  keeps every body it may name alive. The user removes it by deleting the file.
 - Mut: manifests replaced whole; group bodies written in place, grown and resized.
 - Life: a manifest is created by the first write, truncate, create or handover; moved by
   renames and moves aside; removed by promotion after its commit, delete, create, revert, a
@@ -173,8 +173,8 @@ What the client knows of the main, and what it is in the middle of
 - **Position.** The number of the last log entry merged.
 - **In-flight record.** The number and exact bytes of an entry being created.
 - **Arrival record.** The result of a merge being enacted.
-- **Set-aside record**: an undecodable record of any of these, kept and reported like a set-aside
-  manifest.
+- An undecodable record of any of these is logged and discarded, the position with it, so the
+  client arrives by state ([03](../03-journal-sync.md) §2.7).
 - Mut: replaced whole; a before-value is created before the local tree changes at its key and
   removed when the key's value is committed or returns to it.
 - Class: **authoritative, the sole record of what this client owes the main and of what it may
@@ -367,7 +367,7 @@ local referent → referrer pairs it governs:
 | Entity | Class | Rebuilt from |
 |---|---|---|
 | staged manifests, staged bodies, set-aside manifests | **authoritative: sole copy of user data** | never |
-| before-values, position, in-flight and arrival records, set-aside records | **authoritative: sole record of what is owed and of what is known of the main** | never; a client with no position arrives by state |
+| before-values, position, in-flight and arrival records | **authoritative: sole record of what is owed and of what is known of the main** | never; a client with no position arrives by state |
 | upload records, local intents | authoritative for recovery | an unrecorded staged edit is re-derived (adoption) |
 | deferred job logs | **authoritative: sole record of owed replication** | never |
 | client uuid, leases | **authoritative identity** | never |
@@ -407,7 +407,7 @@ The two trees differ in what the mirror promises, not in their entities.
 | partial bodies | removed at owner start; counted by the cap meanwhile |
 | pins | lapsed pins removed by the cap walk |
 | staged edits | commit and promotion; unnamed bodies by the owner-start sweep |
-| set-aside manifests and records | reported; removed only by an explicit user request |
+| set-aside manifests | reported while the file exists; removed by the user, who deletes the file |
 | before-values, deferred logs | commits and discharge; they grow with pending work while offline, by design |
 | parked records | retried; reported until they succeed |
 | applied log | age, held back by the feed watermark until it lapses ([03](../03-journal-sync.md) §2.9) |

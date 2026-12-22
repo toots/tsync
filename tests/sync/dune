@@ -695,3 +695,43 @@
  (alias runtest)
  (action
   (diff applied_page_mem_test.expected applied_page_mem_test.output)))
+
+(executable
+ (name discard_state_test)
+ (modules discard_state_test)
+ (libraries tsync_core tsync_sync unix))
+
+(rule
+ (with-stdout-to
+  discard_state_test.output
+  (run ./discard_state_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff discard_state_test.expected discard_state_test.output)))
+
+(executable
+ (name set_aside_edit_test)
+ (modules set_aside_edit_test name_machines)
+ (libraries
+  test_support
+  mock_fs
+  tsync_core
+  tsync_store
+  tsync_remote
+  tsync_checkout
+  tsync_sync
+  unix))
+
+(rule
+ (with-stdout-to
+  set_aside_edit_test.output
+  (run ./set_aside_edit_test.exe)))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff set_aside_edit_test.expected set_aside_edit_test.output)))

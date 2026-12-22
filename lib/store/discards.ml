@@ -23,10 +23,16 @@ let pending t =
   List.filter_map
     (fun id ->
       match Dqueue.Records.read t.records id with
-        | `Body b -> Option.map (fun p -> (id, p)) (decode b)
+        | `Body b -> (
+            match decode b with
+              | Some p -> Some (id, p)
+              | None ->
+                  Dqueue.Records.set_aside t.records id;
+                  None)
         | `Gone -> None)
     (Dqueue.Records.list t.records)
 
+let set_aside t = Dqueue.Records.set_aside_records t.records
 let encode p = Yojson.Safe.to_string (pending_to_yojson p)
 
 (* replication §4.8: a later batch of the same run and shard supersedes the

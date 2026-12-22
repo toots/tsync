@@ -1,0 +1,5 @@
+written: position 12, pending 2, the torn record on disk true
+opened on a torn before-value: position none, pending 1, the torn record on disk false
+restarted: position none, pending 1, the torn record on disk false
+a torn in-flight record reads as none: true
+restarted: position none

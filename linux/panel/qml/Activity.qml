@@ -23,7 +23,7 @@ ColumnLayout {
     readonly property var stores: body && body.backends ? body.backends : []
     readonly property var troubled: stores.filter(Report.storeProblem)
     readonly property int parked: body && body.queues ? (body.queues.parked || 0) : 0
-    readonly property int setAside: body ? (body.setAside || 0) : 0
+    readonly property var setAside: body && body.setAside ? body.setAside : []
 
     Layout.fillWidth: true
     spacing: Kirigami.Units.largeSpacing * 2
@@ -258,12 +258,15 @@ ColumnLayout {
                 onClicked: activity.act({ action: "retry" })
             }
         }
-        InfoRow {
-            visible: activity.setAside > 0
-            icon: "archive-extract"
-            iconColor: Kirigami.Theme.neutralTextColor
-            text: Format.count(activity.setAside, "unreadable record") + " set aside"
-            detail: "Kept and never run."
+        Repeater {
+            model: activity.setAside
+            InfoRow {
+                required property var modelData
+                icon: "archive-extract"
+                iconColor: Kirigami.Theme.neutralTextColor
+                text: modelData.file + ": unpublished changes cannot be read"
+                detail: "What remains is at " + modelData.path + ". Deleting that file ends this warning."
+            }
         }
         Repeater {
             model: activity.troubled
@@ -277,7 +280,7 @@ ColumnLayout {
             }
         }
         InfoRow {
-            visible: activity.parked === 0 && activity.setAside === 0 && activity.troubled.length === 0
+            visible: activity.parked === 0 && activity.setAside.length === 0 && activity.troubled.length === 0
             icon: "checkmark"
             iconColor: Kirigami.Theme.positiveTextColor
             text: "No problems"

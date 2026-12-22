@@ -92,18 +92,14 @@ let decode_before body =
           | Some (_, Drop) | None -> None
           | some -> some)
 
-let set_aside t path =
-  let rec pick n =
-    let name =
-      if n = 1 then path ^ ".bad" else Printf.sprintf "%s.bad.%d" path n
-    in
-    if Fs.exists name then pick (n + 1) else name
-  in
-  let name = pick 1 in
-  Fs.rename path name;
-  Fs.fsync_dir (Filename.dirname path);
+let clear t name = if Fs.release (file t name) then Fs.fsync_dir t.dir
+
+(* 03 §2.7: the position goes first, durably, so that the arrival by state
+   this calls for survives a restart. *)
+let discard t path =
+  if path <> file t "position" then clear t "position";
   t.needs_state <- true;
-  Log.warn "%s does not decode; set aside as %s" path (Filename.basename name)
+  Dqueue.discard_file path
 
 let is_record name =
   String.length name > 2
@@ -134,7 +130,7 @@ let open_ ~data_dir domain =
           | Some (key, value) when record_name key = name ->
               if unknown value then t.needs_state <- true;
               t.before <- Keys.add key value t.before
-          | _ -> set_aside t path))
+          | _ -> discard t path))
     (Fs.readdir (before_dir t));
   t
 
@@ -149,7 +145,7 @@ let read_record t name decode =
         match decode body with
           | Some _ as v -> v
           | None ->
-              set_aside t path;
+              discard t path;
               None)
 
 let position t =
@@ -235,7 +231,6 @@ let set_in_flight t { n; body } =
     (Yojson.Safe.to_string
        (`Assoc [("n", `Int n); ("body", `String (Base64.encode_string body))]))
 
-let clear t name = if Fs.release (file t name) then Fs.fsync_dir t.dir
 let clear_in_flight t = clear t "in-flight"
 
 let step_to_json : step -> Yojson.Safe.t = function

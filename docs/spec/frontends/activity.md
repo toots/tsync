@@ -72,7 +72,10 @@ problems".
 
 - **Uploads waiting to be retried**: `queues.parked`, with `queues.lastError`, and **Retry now**
   (`retry`).
-- **Unreadable records set aside**: `setAside` > 0, "kept and never run".
+- **An edit that cannot be read**: one row per entry of `setAside`, naming its `file`: "its
+  unpublished changes cannot be read". On a desktop the row gives `path` and says that deleting
+  that file ends the warning. On a phone the user cannot reach the file: the row has no action and
+  stays.
 - **A store**: held down or unreachable, or holding corrupted chunks (§2.4), named.
 
 ### 2.4 Stores

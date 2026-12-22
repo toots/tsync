@@ -58,9 +58,13 @@ val write : ?durable:bool -> t -> string -> edit -> unit
 val remove : t -> string -> unit
 
 (** Every file of the tree: decodable edits with their paths, and files that do
-    not decode (to be set aside). *)
+    not decode (to be set aside), each with its own path and the path of the
+    file it stood for (04 §2.5). *)
 val fold :
-  t -> ('a -> [ `Edit of string * edit | `Bad of string ] -> 'a) -> 'a -> 'a
+  t ->
+  ('a -> [ `Edit of string * edit | `Bad of string * string ] -> 'a) ->
+  'a ->
+  'a
 
 val edits : t -> (string * edit) list
 

@@ -35,8 +35,7 @@ parentheses are the spec's. The request handler itself is in [08-frontends.md](0
 
 ## Where the code departs from the spec
 
-- **Commands.** `cache --prune` and `set-aside` do not exist, nor do the `prune` and
-  `set_aside` actions; `cache` has `--evict` and `--fetch` (`Store_cmds.cache`). `sync` takes no `-j`.
+- **Commands.** `cache --prune` does not exist, nor does the `prune` action; `cache` has `--evict` and `--fetch` (`Store_cmds.cache`). `sync` takes no `-j`.
 - **Status totals.** `status` takes `--json` and `-w` only. The supervisor forwards the `stats`
   argument, and an owner ignores it (`Owner` `stats_reply`): `Status_report` has no store totals.
 - **Status self-description.** `Status_report.self` has no `pools` and no `backend` block. With no

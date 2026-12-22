@@ -19,6 +19,7 @@ let kind =
     key = (fun b -> Some (List.hd (String.split_on_char '.' b)));
     note = (fun b _ -> b);
     accepts = (fun _ -> true);
+    undecodable = `Discard;
   }
 
 (* Under the build directory, on disk: 100k records would take 1.6 GB of a

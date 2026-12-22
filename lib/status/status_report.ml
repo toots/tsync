@@ -261,6 +261,7 @@ type copy_job = {
 type copies = {
   owed : int;
   parked : int;
+  set_aside : string list; [@key "setAside"] [@default []]
   rate : float; [@key "jobsPerSec"]
   current : copy_job option; [@default None]
 }
@@ -296,13 +297,16 @@ type backend = {
 }
 [@@deriving yojson { strict = false }]
 
+type set_aside = { file : string; path : string }
+[@@deriving yojson { strict = false }]
+
 type domain_body = {
   name : string;
   paused : bool;
   main_offline : bool; [@key "mainOffline"] [@default false]
   settings : settings;
   sync : sync;
-  set_aside : int; [@key "setAside"] [@default 0]
+  set_aside : set_aside list; [@key "setAside"] [@default []]
   cache : cache;
   queues : queues;
   frontends : frontend list; [@default []]

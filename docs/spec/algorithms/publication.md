@@ -566,8 +566,8 @@ Run at ownership start, in this order, before any request is served and before t
 5. **Upload records.** Adopt every Owed staged edit that has no upload record
    ([04](../04-checkout-cache.md) §4.10).
 
-A sync-state record that was set aside as undecodable ([03](../03-journal-sync.md) §2.7–2.8) makes
-the client arrive by state before its next push.
+A sync-state record that does not decode is discarded, and the position with it
+([03](../03-journal-sync.md) §2.7–2.8): the client arrives by state before its next push.
 
 The in-flight record is recovered by the first cycle, since it needs the store:
 

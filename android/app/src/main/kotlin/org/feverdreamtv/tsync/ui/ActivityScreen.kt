@@ -302,7 +302,7 @@ private fun DomainActivity(entry: DomainSnapshot, run: (() -> String) -> Unit) {
 private fun Problems(stats: Stats?, run: (() -> String) -> Unit, domain: Served) {
     val context = LocalContext.current
     val parked = stats?.parked ?: 0
-    val setAside = stats?.setAside ?: 0
+    val setAside = stats?.setAside.orEmpty()
     val stores = stats?.stores.orEmpty().filter { it.hasProblem }
     if (parked > 0) Row(verticalAlignment = Alignment.CenterVertically) {
         Problem(pluralStringResource(R.plurals.activity_parked, parked, parked), stats?.lastError, Modifier.weight(1f))
@@ -310,9 +310,9 @@ private fun Problems(stats: Stats?, run: (() -> String) -> Unit, domain: Served)
             Text(stringResource(R.string.retry_now))
         }
     }
-    if (setAside > 0) Problem(pluralStringResource(R.plurals.activity_set_aside, setAside, setAside), stringResource(R.string.activity_set_aside_text))
+    setAside.forEach { Problem(stringResource(R.string.activity_set_aside, it), null) }
     stores.forEach { Problem(it.name, if (it.damagedChunks > 0 && !it.down && it.reachable != false) damaged(it) else connection(it)) }
-    if (parked == 0 && setAside == 0 && stores.isEmpty()) Text(stringResource(R.string.no_problems))
+    if (parked == 0 && setAside.isEmpty() && stores.isEmpty()) Text(stringResource(R.string.no_problems))
 }
 
 /** activity §2.7: first, and only when it has a row. */

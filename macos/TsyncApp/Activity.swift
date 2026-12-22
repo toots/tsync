@@ -170,7 +170,11 @@ struct DomainBody: Decodable {
     var name: String
     var unanswered: Bool?
     var mainOffline: Bool?
-    var setAside: Int?
+    struct SetAside: Decodable {
+        var file: String
+        var path: String
+    }
+    var setAside: [SetAside]?
     var sync: Sync?
     var cache: Cache?
     var queues: Queues?
@@ -353,17 +357,26 @@ struct DomainActivity: View {
         }
     }
 
+    /// activity §2.3: only a desktop user can reach the file.
+    private static func remedy(_ edit: DomainBody.SetAside) -> String? {
+        #if os(macOS)
+        return "What remains is at \(edit.path). Deleting that file ends this warning."
+        #else
+        return nil
+        #endif
+    }
+
     @ViewBuilder private func problems(_ report: ActivityReport, _ stats: DomainBody) -> some View {
         let parked = stats.queues?.parked ?? 0
-        let setAside = stats.setAside ?? 0
+        let setAside = stats.setAside ?? []
         let stores = (stats.backends ?? []).filter(\.hasProblem)
         if parked > 0 {
             ProblemRow(icon: "arrow.clockwise.circle", text: Format.count(parked, "upload") + " waiting to be retried",
                        detail: stats.queues?.lastError)
             Button { act("retry") } label: { Label("Retry now", systemImage: "arrow.clockwise") }
         }
-        if setAside > 0 {
-            ProblemRow(icon: "archivebox", text: Format.count(setAside, "unreadable record") + " set aside", detail: "Kept and never run.")
+        ForEach(setAside, id: \.path) { edit in
+            ProblemRow(icon: "archivebox", text: "\(edit.file): unpublished changes cannot be read", detail: Self.remedy(edit))
         }
         ForEach(stores) { store in
             ProblemRow(
@@ -371,7 +384,7 @@ struct DomainActivity: View {
                 detail: store.damagedChunks > 0 && !store.isDown && !store.isUnreachable
                     ? Format.count(store.damagedChunks, "damaged chunk") : store.connection)
         }
-        if parked == 0 && setAside == 0 && stores.isEmpty {
+        if parked == 0 && setAside.isEmpty && stores.isEmpty {
             Label("No problems", systemImage: "checkmark.circle").foregroundStyle(.secondary)
         }
     }

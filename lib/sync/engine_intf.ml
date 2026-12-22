@@ -27,9 +27,9 @@ type activity = {
       *)
   stuck : int;  (** parked uploads: retried only on {!S.rearm} *)
   retrying : int;  (** uploads whose last attempt failed, retried on backoff *)
-  set_aside : int;
-      (** records and staged manifests set aside: never run, kept until a user
-          removes them (durable-queue §6) *)
+  set_aside : (string * string) list;
+      (** each staged manifest set aside whose file still exists: the file it
+          stood for and its own path (04 §4.10); deleting it ends the report *)
   last_error : string option;
   uploading : string list;  (** paths of the uploads running now *)
   bytes_owed : int;  (** whole-file bytes of every edit not uploaded yet *)

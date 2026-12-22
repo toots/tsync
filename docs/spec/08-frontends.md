@@ -277,7 +277,6 @@ watched with the liveness probe ([07 §4.3](07-daemon-cli.md#43-deadlines-bulk-a
 | `cancel` | `job`: the id a `job` streamed | `{cancelled}`: whether that job was running; it stops at its next unit boundary | |
 | `prune` | `arg` = grace seconds | per task files and bytes | B |
 | `retry` | — | `{readopted}`: every parked record of the domain's logs re-adopted now | |
-| `set_aside` | `arg`: `""` lists; else a comma set of names, or `*` | `{items:[{name, kind, size, mtime}]}` or `{removed}` | |
 | `poll` | — | `{}` at once; the owner rescans its logs for submitted records and ends the cycle's wait, so a cycle runs now ([03 §3.4](03-journal-sync.md#34-cycle-one-per-domain-in-the-owner)) | |
 | `notify_reset` | — | `{delivered: N}` after publishing a `reset` event to the domain's subscribers | |
 | `ping` | — | `{}` from memory: the liveness probe | |

@@ -2364,7 +2364,7 @@ module Make (C : Engine_ctx.S) = struct
           | `Gone -> ()
           | `Body body -> (
               match Local_ops.decode_intent body with
-                | None -> Dqueue.Records.set_aside intents id
+                | None -> Dqueue.Records.discard intents id
                 | Some op ->
                     with_meta (fun () -> redo op);
                     Dqueue.Records.complete intents id))

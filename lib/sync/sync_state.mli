@@ -9,11 +9,12 @@ open Tsync_core
 
 type t
 
-(** Loads every record; an unparseable one is set aside and makes {!needs_state}
-    true. *)
+(** Loads every record; an unparseable one is discarded with the position (03
+    §2.7) and makes {!needs_state} true. *)
 val open_ : data_dir:string -> Domain_name.t -> t
 
-(** A record was set aside: the client arrives by state before it pushes. *)
+(** A record was discarded, or a before-value is unknown: the client arrives by
+    state before it pushes. *)
 val needs_state : t -> bool
 
 val state_read : t -> unit

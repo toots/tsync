@@ -83,7 +83,6 @@ requires rewriting a valid existing file into another form.
 <data_dir>/sync/<domain>/…                                     sync state ([03](03-journal-sync.md) §2.7–2.8)
 <data_dir>/uploads-pending/<domain>/<record id>               upload record (§2.8)
 <data_dir>/intents-pending/<domain>/<record id>               local intent (§2.8)
-<data_dir>/<log>/<domain>/<id>.bad                            set-aside record (or `.bad.<n>`)
 ```
 
 - `<escaped path>` escapes each `/`-separated component with the mirror escaping of
@@ -256,7 +255,10 @@ SHOULD accept more (the extra ones are ignored) or fewer (the missing ones mean 
   `.tsync-bad-<n>-<escaped leaf>` with `n` the smallest integer ≥ 2 not taken: an internal leaf
   ([01](01-core.md) §2.9) that no user name escapes to. Any file of the staged manifest tree that
   does not decode is a set-aside manifest, whatever its name: it is kept in place, reported, never
-  listed. A file that decodes is a staged edit, whatever its name.
+  listed. A file that decodes is a staged edit, whatever its name. The file a set-aside manifest
+  stood for is read off its place in the staged tree, since its bytes say nothing: the folder's
+  real path, joined with the leaf less the set-aside prefix. That leaf is the real one unless it
+  is an escape handle ([01](01-core.md) §2.8).
 
 ### 2.6 Staged bodies
 
@@ -322,13 +324,16 @@ whose local steps are in progress (§4.5). Body, a JSON object:
 
 | Field | Rule |
 |---|---|
-| `op` | one feed op ([03](03-journal-sync.md) §2.9). An op this reader does not know makes the record unparseable (set aside), never run with the op dropped |
+| `op` | one feed op ([03](03-journal-sync.md) §2.9). An op this reader does not know makes the record unparseable (discarded), never run with the op dropped |
 
 Readers ignore unknown fields. An intent is created before the first local step and removed after
 the last; it is never published, and it says nothing about what is owed to the main.
 
-- **Set-aside name** (both logs, and the sync state): `<id>.bad`, or `<id>.bad.<n>` with the
-  smallest free `n ≥ 2`. It never matches the record-name grammar, so no queue lists it.
+- **An unparseable record of either log is discarded**
+  ([durable-queue](algorithms/durable-queue.md) R6). For an upload record, the edit it named is
+  still Owed and is adopted at the next owner start (§4.10 step 7). For a local intent, the
+  operation it announced was never acknowledged and stays as the crash left it: the steps already
+  taken are pending and are published, the others are not run.
 
 ### 2.9 Files specified elsewhere
 
@@ -796,9 +801,10 @@ brings the checkout to a consistent state:
 The in-flight record is recovered by the first cycle, which needs the store
 ([publication](algorithms/publication.md) §4.8).
 
-Set-aside manifests are never adopted, promoted or removed automatically. Status reports them;
-only an explicit user request ([07](07-daemon-cli.md)) removes one, after which its bodies become
-unnamed.
+Set-aside manifests are never adopted, promoted or removed automatically. Status reports each one
+for as long as its file exists, with the file it stood for (§2.5) and its own path
+([07](07-daemon-cli.md) §5.3). The user removes one by deleting that file; its bodies are then
+unnamed, and step 6 of the next owner start releases them.
 
 ### 4.11 Periodic maintenance
 
@@ -836,8 +842,8 @@ An implementation MUST exhibit the following.
   body path.
 - A staged manifest round-trips slots with offsets; a manifest without `v`, `o` or
   `chunkSize` decodes as specified; a version-3 manifest is set aside, never decoded.
-- An upload record or a local intent with an unknown op or a torn body is set aside and reported,
-  never completed. An upload record follows its file through a rename of the file and of any
+- An upload record or a local intent with an unknown op or a torn body is logged with its bytes
+  and released, never run. An upload record follows its file through a rename of the file and of any
   folder above it.
 
 **Staged writes**
@@ -882,7 +888,9 @@ An implementation MUST exhibit the following.
 **Crashes** (each at every step, [durable-queue](algorithms/durable-queue.md) §8)
 - A crash between a group body's creation and the manifest that names it leaves the previous
   edit intact and readable; the new body is released at the next owner start.
-- A set-aside staged manifest's bodies survive the owner-start sweep.
+- A set-aside staged manifest's bodies survive the owner-start sweep. Status names the file it
+  stood for and its path, and stops once the file is deleted; the owner start after that releases
+  its bodies.
 - A staged edit with no upload record is adopted at owner start; one with no before-value takes
   its base's identity; a local intent and an arrival record left by a kill are completed.
 
