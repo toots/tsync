@@ -49,7 +49,12 @@ module Make (C : Engine_ctx.S) = struct
       if rel = "" then base else Filename.concat base rel
     in
     let domain_path base rel = Names.join base rel in
+    (* What a move needs to drop a local source: the file as it was read, and
+       the manifest the domain was given for it. *)
+    let drops_local = move && (not dry_run) && src.side = Local in
     let read_as : (string, Unix.stats) Hashtbl.t = Hashtbl.create 64 in
+    let given : (string, Manifest.t) Hashtbl.t = Hashtbl.create 64 in
+    let give rel m = if drops_local then Hashtbl.replace given rel m in
     (* The source's entries, a folder before its content. *)
     let entries =
       match src.side with
@@ -74,7 +79,7 @@ module Make (C : Engine_ctx.S) = struct
                       (fun acc (_, n) -> walk (Names.join rel n) acc)
                       ((rel, `Local_dir) :: acc) names
                 | st ->
-                    Hashtbl.replace read_as rel st;
+                    if drops_local then Hashtbl.replace read_as rel st;
                     (rel, `Local_file) :: acc
                 | exception Unix.Unix_error _ -> (rel, `Missing) :: acc
             in
@@ -178,6 +183,9 @@ module Make (C : Engine_ctx.S) = struct
             (match (source, d) with
               | Dir, Skip _ -> skipped_dirs := rel :: !skipped_dirs
               | _ -> ());
+            (match (target, d) with
+              | Key_at m, Identical -> give rel m
+              | _ -> ());
             (rel, d)))
         entries
     in
@@ -222,20 +230,26 @@ module Make (C : Engine_ctx.S) = struct
         (fun (rel, d) -> Rsync_plan.disposes ~move d && Hashtbl.mem done_ rel)
         planned
     in
+    let drop_unchanged rel =
+      let path = local_path src.path rel in
+      if not (Bulk.unchanged (Hashtbl.find read_as rel) (Unix.lstat path)) then
+        Fail.raise_ Fail.Local "it changed since it was read, so it is kept";
+      Fs.unix_unlink path
+    in
     (* The domain keeps no copy of what it was given, so until the commit the
        source may be the only one. *)
     let drop_local_source (rel, _) =
-      if Bulk.committed (domain_path dst.path rel) then
-        ignore
-          (attempt rel (fun () ->
-               let path = local_path src.path rel in
-               if
-                 not
-                   (Bulk.unchanged (Hashtbl.find read_as rel) (Unix.lstat path))
-               then
-                 Fail.raise_ Fail.Local
-                   "it changed since it was read, so it is kept";
-               Fs.unix_unlink path))
+      ignore
+        (attempt rel (fun () ->
+             match
+               Bulk.settled (domain_path dst.path rel) (Hashtbl.find given rel)
+             with
+               | `Uncommitted -> ()
+               | `Committed -> drop_unchanged rel
+               | `Displaced ->
+                   Fail.raise_ Fail.Local
+                     "the domain does not hold it under this name, so it is \
+                      kept"))
     in
     if not dry_run then (
       List.iter
@@ -244,6 +258,11 @@ module Make (C : Engine_ctx.S) = struct
             | Skip s -> skipped := (rel, Rsync_plan.skip_name s) :: !skipped
             | Identical ->
                 incr identical;
+                (* It may be an earlier run's, still to be committed. *)
+                if drops_local then
+                  ignore
+                    (attempt rel (fun () ->
+                         Bulk.note_file run (domain_path dst.path rel)));
                 Hashtbl.replace done_ rel ()
             | _ -> ())
         planned;
@@ -265,7 +284,8 @@ module Make (C : Engine_ctx.S) = struct
         (with_decision (function Make_dir _ -> true | _ -> false));
       let upload rel tp path =
         let sent = ref 0 in
-        ignore (Bulk.upload_file ~sent:(fun n -> sent := !sent + n) run tp path);
+        give rel
+          (Bulk.upload_file ~sent:(fun n -> sent := !sent + n) run tp path);
         succeed rel !sent
       in
       List.iter
@@ -277,6 +297,7 @@ module Make (C : Engine_ctx.S) = struct
               match d with
                 | Rsync_plan.Copy_manifest m | Retime_in_domain m ->
                     Bulk.install run tp m;
+                    give rel m;
                     succeed rel 0
                 | _ -> (
                     let path = local_path src.path rel in
@@ -284,8 +305,10 @@ module Make (C : Engine_ctx.S) = struct
                       | { st_kind = S_LNK; _ }, `Skip ->
                           skipped := (rel, "symlinks are skipped") :: !skipped
                       | { st_kind = S_LNK; _ }, `Keep ->
-                          Bulk.install_link run tp ~target:(Unix.readlink path)
-                            ~times:(Fs.times path);
+                          give rel
+                            (Bulk.install_link run tp
+                               ~target:(Unix.readlink path)
+                               ~times:(Fs.times path));
                           succeed rel 0
                       | { st_kind = S_LNK; _ }, `Follow -> (
                           match Unix.stat path with
@@ -373,8 +396,7 @@ module Make (C : Engine_ctx.S) = struct
                    Bulk.note_file run sp)))
           (drops ()));
     let uncommitted = if dry_run then 0 else Bulk.await ~cancelled run in
-    if (not dry_run) && src.side = Local then
-      List.iter drop_local_source (drops ());
+    if drops_local then List.iter drop_local_source (drops ());
     {
       Rsync_plan.copied = !copied;
       identical = !identical;

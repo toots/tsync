@@ -70,8 +70,8 @@ let () =
             ~dst:{ Rsync_plan.side = Domain; path = rel }
             ()
         in
-        p "%s: copied %d, uncommitted %d, source kept: %b\n" label r.copied
-          r.uncommitted (Sys.file_exists path);
+        p "%s: copied %d, identical %d, uncommitted %d, source kept: %b\n" label
+          r.copied r.identical r.uncommitted (Sys.file_exists path);
         List.iter (fun (_, why) -> p "  failed: %s\n" why) r.failed
       in
       write "one";
@@ -92,6 +92,34 @@ let () =
       A.set_paused true;
       write "wait";
       move "the domain paused" "four.txt";
+      move "the same move again, still paused" "four.txt";
       A.set_paused false;
+      move "the same move again, resumed" "four.txt";
+      let (module B) = client "B" in
+      B.start ~background:false ();
+      ignore (B.resync ());
+      let once_installed rel f =
+        let ran = ref false in
+        fun () ->
+          if A.kind rel = `File && not !ran then (
+            ran := true;
+            f ());
+          false
+      in
+      write "mine";
+      move "a peer takes the name before the commit" "five.txt"
+        ~cancelled:
+          (once_installed "five.txt" (fun () ->
+               B.create "five.txt" ~exclusive:false;
+               B.write "five.txt" ~off:0 (Bigstring.of_string "peer");
+               B.close "five.txt";
+               B.drain ~grace:10. ();
+               ignore (main.delete (chunk "mine"))));
+      A.mkdir "box" ~exclusive:false;
+      A.drain ~grace:10. ();
+      write "six";
+      move "its folder removed before the commit" "box/six.txt"
+        ~cancelled:
+          (once_installed "box/six.txt" (fun () -> A.remove_tree "box"));
       A.drain ~grace:10. ());
   Test_support.finish root

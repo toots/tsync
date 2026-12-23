@@ -72,10 +72,12 @@ module Make (C : Engine_ctx.S) = struct
           in
           if not (unchanged st (Unix.fstat fd)) then changed ();
           install run rel m;
-          size)
+          m)
 
     let install_link run rel ~target ~times =
-      install run rel (Manifest.symlink ~name:(Names.leaf_of rel) ~times target)
+      let m = Manifest.symlink ~name:(Names.leaf_of rel) ~times target in
+      install run rel m;
+      m
 
     (* [Ok false] when the folder was already there. *)
     let folder run rel =
@@ -91,9 +93,17 @@ module Make (C : Engine_ctx.S) = struct
       | `File p -> Sync_state.before_file sync_state p <> None
       | `Folder i -> Sync_state.before_folder sync_state i <> None
 
-    let committed rel =
-      let place = place_of rel in
-      (not (is_pending (`File place))) && not (is_damaged place)
+    (* A pending value a peer's change displaced moves to another name, which
+       leaves this one settled with the peer's content. *)
+    let settled rel (m : Manifest.t) =
+      match place_opt rel with
+        | None -> `Displaced
+        | Some place when is_pending (`File place) || is_damaged place ->
+            `Uncommitted
+        | Some _ -> (
+            match local_file rel with
+              | Some v when Log_entry.alike v (Known m) -> `Committed
+              | _ -> `Displaced)
 
     (* 05 §4.2: push, and return once none of the run's keys is pending; how
        many are left when the run is cancelled, the domain paused, or nothing

@@ -16,6 +16,7 @@ let root =
 
 let checks = Atomic.make 0
 let puts = Atomic.make 0
+let silent = Atomic.make false
 
 let counted ~gated (store : Store.t) =
   let on_chunk counter key =
@@ -31,7 +32,10 @@ let counted ~gated (store : Store.t) =
       (fun ?mode key body ->
         on_chunk puts key;
         store.put ?mode key body);
-    capabilities = (fun p -> { (store.capabilities p) with gated });
+    capabilities =
+      (fun p ->
+        if Atomic.get silent then Fail.raise_ Fail.Unreachable "main is silent";
+        { (store.capabilities p) with gated });
   }
 
 (* What one process holds: its own memo and index over the same main. *)
@@ -119,6 +123,21 @@ let () =
            (Memo_only.upload ?resendable:None)
            trip);
 
+      let (module Silent) = process ~gated:true () in
+      Atomic.set silent true;
+      ignore
+        (report "a main that cannot say if it is gated"
+           (Silent.upload ?resendable:None)
+           trip);
+      ignore (report "and asked again" (Silent.upload ?resendable:None) trip);
+      Atomic.set silent false;
+
+      (* The index is built without the entries that cannot be read. *)
+      let unreadable =
+        Filename.concat (Mirror.root mirror) "manifests/locked"
+      in
+      Out_channel.with_open_bin unreadable (fun oc -> output_string oc "?");
+      Unix.chmod unreadable 0;
       let (module Indexed) = process ~gated:true () in
       Indexed.index_manifests mirror;
       ignore

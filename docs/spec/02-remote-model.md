@@ -599,7 +599,7 @@ manifest being rewritten; the gate on the main is what verifies them, at the com
 
 **Dedup memo**: holds every chunk this process put and, where every main states that it is `gated`
 ([06 §2.3](06-backends.md#23-capabilities)), every chunk it found present, so there a chunk is
-checked at most once. Elsewhere a presence answer MUST NOT be remembered: a copy may have given it,
+checked at most once. Elsewhere, and while the main cannot say, a presence answer MUST NOT be remembered: a copy may have given it,
 and nothing would catch a chunk the main lost. Never pre-populated by listing (that cost would scale with the archive); it is an
 optimisation only, since the gate on a collectable main checks presence
 ([algorithms/gc.md §5.4](algorithms/gc.md#54-the-collection-interlock)), and it is subject to

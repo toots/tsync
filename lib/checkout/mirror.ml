@@ -804,13 +804,17 @@ let list t rel =
           names
 
 let iter_chunks t f =
+  (* An entry that cannot be read only leaves its chunks unnamed. *)
+  let readable read p =
+    try read p with Unix.Unix_error _ | Fail.E _ -> None
+  in
   let rec walk dir =
     List.iter
       (fun local ->
         if not (Names.is_internal_local local || Names.is_temp_name local) then (
           Stop.check ();
           let p = Filename.concat dir local in
-          match Fs.lstat_opt p with
+          match readable Fs.lstat_opt p with
             | Some { st_kind = S_DIR; _ } -> walk p
             | Some { st_kind = S_REG; _ } ->
                 Option.iter
@@ -818,9 +822,9 @@ let iter_chunks t f =
                     match Manifest.keys m with
                       | keys -> List.iter f keys
                       | exception Fail.E _ -> ())
-                  (Option.bind (Fs.read_file_opt p) Manifest.decode)
+                  (Option.bind (readable Fs.read_file_opt p) Manifest.decode)
             | _ -> ()))
-      (Option.value ~default:[] (Fs.readdir_opt dir))
+      (Option.value ~default:[] (readable Fs.readdir_opt dir))
   in
   walk t.manifests
 

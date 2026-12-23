@@ -13,18 +13,19 @@ module Make (C : Engine_ctx.S) = struct
         | File { rel; path; times; _ } -> (
             match Unix.stat path with
               | { st_kind = S_REG; _ } ->
-                  Imported (Bulk.upload_file ?times run rel path)
+                  Imported (Bulk.upload_file ?times run rel path).size
               | _ -> Failed "not a regular file")
         | Link { rel; path; target; _ } -> (
             match Bulk.local_symlinks () with
               | `Skip -> Skipped_symlink
               | `Keep ->
-                  Bulk.install_link run rel ~target ~times:(Fs.times path);
+                  ignore
+                    (Bulk.install_link run rel ~target ~times:(Fs.times path));
                   Imported 0
               | `Follow -> (
                   match Unix.stat path with
                     | { st_kind = S_REG; _ } ->
-                        Imported (Bulk.upload_file run rel path)
+                        Imported (Bulk.upload_file run rel path).size
                     | _ | (exception Unix.Unix_error _) -> Skipped_symlink))
     in
     let rel_of = function

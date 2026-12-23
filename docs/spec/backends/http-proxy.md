@@ -452,7 +452,7 @@ There is no version negotiation. The **core** every server answers is: the objec
 
 | Capability | How a client knows it is missing | What the client does |
 |---|---|---|
-| `/max-concurrency`, `/verified`, `/share-url` answers | 404 | no opinion (§8.4); `verified` reads `false` |
+| `/max-concurrency`, `/verified`, `/share-url` answers | 404 | no opinion (§8.4); `verified` and `gated` read `false` |
 | Conditional create (`if_absent`) | `/verified` answers 404: a server that answers `/verified` honours `if_absent` | refuses `put_if_absent` locally, never sends it (§8.1) |
 | `/domains` | 404 | setup tools report that the server needs updating |
 | `/push-register` | 404 | the host's `push_register` answers `{pushes:false}` |

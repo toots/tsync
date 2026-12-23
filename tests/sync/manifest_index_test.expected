@@ -2,6 +2,8 @@ new content                                  3 checks, 3 puts
 the same again                               0 checks, 0 puts
 another process, first copy                  3 checks, 0 puts
 another process, second copy                 0 checks, 0 puts
+a main that cannot say if it is gated        3 checks, 0 puts
+and asked again                              3 checks, 0 puts
 indexed, the check that starts it            1 checks, 0 puts
 indexed, content of a nested file            0 checks, 0 puts
 indexed, content under a handle              0 checks, 0 puts

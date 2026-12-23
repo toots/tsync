@@ -651,7 +651,7 @@ This file covers mistakes that are true of any implementation in any language: s
 
 ### A-6.31 A moved source dropped before the commit
 - **Pitfall** — `rsync --move` into the domain unlinked each local source once its chunks were known and its manifest installed, before the run waited for the commit. "Known" is a belief: a chunk collected since is refused at the commit, and a bulk upload stages nothing, so the content was neither on the main nor at the source.
-- **Check** — A local source is unlinked only once its destination is committed and undamaged, and only if it is still the file that was read (05 §4.5). `tests/sync/rsync_move_test` collects a chunk the client believes in, then moves a file made of it.
+- **Check** — A local source is unlinked only once its destination is committed, undamaged and holds the content the run gave it, and only if it is still the file that was read (05 §4.5). "Nothing pending under this name" is not enough: a peer's change to the name moves the pending value to a conflicted copy. `tests/sync/rsync_move_test` collects a chunk the client believes in, and has a peer take the name during the move.
 - **Seen** — review of PR #245.
 
 ## 7. Store contract, replication, GC and content integrity

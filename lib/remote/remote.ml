@@ -181,6 +181,9 @@ module Make (C : Context.S) = struct
         Atomic.set manifest_index None)
 
   let gated () = (store.capabilities (Key.domain_prefix d)).gated
+
+  (* The main may be down while a copy answers the presence check. *)
+  let surely_gated () = try gated () with Fail.E _ -> false
   let indexing = Atomic.make false
   let presence_cost = ref 0.
 
@@ -232,7 +235,7 @@ module Make (C : Context.S) = struct
     let start = Rt.now () in
     let held = store.head_opt (Key.chunk d ck) <> None in
     if held then (
-      if gated () then remember ck;
+      if surely_gated () then remember ck;
       spend_on_presence (Rt.now () -. start));
     held
 

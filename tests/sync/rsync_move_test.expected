@@ -1,7 +1,13 @@
-a plain move: copied 1, uncommitted 0, source kept: false
-its chunk collected since: copied 1, uncommitted 1, source kept: true
-the same move again: copied 1, uncommitted 0, source kept: false
+a plain move: copied 1, identical 0, uncommitted 0, source kept: false
+its chunk collected since: copied 1, identical 0, uncommitted 1, source kept: true
+the same move again: copied 1, identical 0, uncommitted 0, source kept: false
 the main holds the chunk: true
-the source edited before the commit: copied 1, uncommitted 0, source kept: true
+the source edited before the commit: copied 1, identical 0, uncommitted 0, source kept: true
   failed: it changed since it was read, so it is kept [transient/local]
-the domain paused: copied 1, uncommitted 1, source kept: true
+the domain paused: copied 1, identical 0, uncommitted 1, source kept: true
+the same move again, still paused: copied 0, identical 1, uncommitted 1, source kept: true
+the same move again, resumed: copied 0, identical 1, uncommitted 0, source kept: false
+a peer takes the name before the commit: copied 1, identical 0, uncommitted 0, source kept: true
+  failed: the domain does not hold it under this name, so it is kept [transient/local]
+its folder removed before the commit: copied 1, identical 0, uncommitted 0, source kept: true
+  failed: the domain does not hold it under this name, so it is kept [transient/local]

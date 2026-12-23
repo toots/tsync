@@ -475,6 +475,8 @@ let rsync io (module E : Tsync_sync.Engine.S) ~src ~dst ~move ~dry_run =
   if r.uncommitted > 0 then
     say "%s made here and not committed yet; a later cycle commits them"
       (Narrate.count r.uncommitted "change");
+  if move && r.uncommitted > 0 && src.side = Local then
+    say "their local files are kept: run the move again to finish it";
   if r.failed = [] && r.uncommitted = 0 && not r.cancelled then 0 else 1
 
 let mirror io (dom : Tsync_domain.Domain.t) ~source ~skip_chunks ~path =
