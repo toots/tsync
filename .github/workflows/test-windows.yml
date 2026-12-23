@@ -47,7 +47,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force pages | Out-Null
           $shows = [ordered]@{
-            overview = @('Pixel 8 can now unlock this vault', 'holiday.mov', 'home-nas', '2 uploads waiting to be retried', 'Copy setup link')
+            overview = @('Pixel 8 can now unlock this vault', 'holiday.mov', 'home-nas', '2 uploads waiting to be retried', 'trips/notes.txt: unpublished changes cannot be read', 'Copy setup link')
             passwords = @('Example mail', 'me@example.org', 'bob')
             codes = @('Example', '123456', '654321')
             details = @('Versioning', 'Copy report')
@@ -63,7 +63,7 @@ jobs:
             foreach ($s in $shows[$page]) { if (-not $text.Contains($s)) { throw "the $page page lacks '$s'" }; $checked++ }
             foreach ($s in @($hides[$page])) { if ($s -and $text.Contains($s)) { throw "the $page page shows '$s'" } }
           }
-          if ($checked -ne 13) { throw "checked $checked rows, expected 13" }
+          if ($checked -ne 14) { throw "checked $checked rows, expected 14" }
           Write-Host "4 pages rendered, $checked rows found"
 
       - uses: actions/upload-artifact@v4
