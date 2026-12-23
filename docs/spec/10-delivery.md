@@ -23,6 +23,7 @@ it is published, which artifacts are released and how, and how a build obtains i
 
 | Workflow | Runs on | Gates | Publishes |
 |---|---|---|---|
+| `ci` | every pull request, the merge queue: calls `test` and `test-windows` | merging, by its one required check `CI pass` | nothing |
 | `test`, the gate (§3) | every push, every pull request, the merge queue | merging, every release | nothing |
 | `conformance` (§3.3) | manual dispatch | nothing automatically | nothing |
 | `release-deb`, `release-rpm`, `release-macos`, `release-windows`, `release-android`, `release-ios`, `release-browser` | every pull request and push to the development branch, without publishing; `test` passing on `main`; manual dispatch | — | the nightly release, only for a commit of `main` that passed `test` |
@@ -31,6 +32,9 @@ it is published, which artifacts are released and how, and how a build obtains i
 
 - A newer `test` run for the same ref cancels the older one. A release workflow is serialised per ref
   and never cancelled: a cancelled publish or deploy leaves the release or the site half-written.
+- `CI pass` succeeds only when every job of the workflows `ci` calls did. It is the only check the branch
+  rules require, so a job added to the gate is required with no change to them. It always runs: a skipped
+  required check counts as passed.
 - A release is triggered only by a gate run for a push to this repository. A pull request's gate
   run triggers none, whatever its head branch is named: a fork's branch called `main` is not `main`.
 - A release triggered by the gate builds that run's `head_sha`. Nothing triggered from a branch
@@ -232,8 +236,8 @@ packages, `tsync-tray` and `tsync-dolphin`, built and checked by the Linux relea
 
 ## 8. Where the workflows depart
 
-- The Windows job (§3.1 item 6) runs in its own workflow, `test-windows`, whose `x86-64` and
-  `tests` jobs are required checks for merging, as the gate is, but which triggers no release:
+- The Windows job (§3.1 item 6) runs in its own workflow, `test-windows`, which is required for
+  merging, as the gate is, but triggers no release:
   releases wait for `test` alone. `release-windows` does not exist yet.
 
 - `release-ios` has uploaded only from the `testflight` branch: the upload from `main`, after the gate, has not been seen.

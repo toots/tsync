@@ -1,5 +1,5 @@
-# Windows (10 §3.1 item 6): x86-64 is required for merging, but no release
-# waits for it (10 §8).
+# Windows (10 §3.1 item 6): required for merging, but no release waits for it
+# (10 §8).
 # One x86-64 build: OCaml's configure has no native backend for Windows on
 # ARM64, so the ARM job runs that binary under the system's x64 emulation.
 name: test-windows
@@ -7,12 +7,17 @@ name: test-windows
 on:
   push:
     branches: [main]
-  pull_request:
-  merge_group:
+  # From ci.yml, for a pull request and the merge queue.
+  workflow_call:
   workflow_dispatch:
 
+# The caller allows more, for the publish job.
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Named here: called from ci.yml, github.workflow is the caller's name.
+  group: test-windows-${{ github.ref }}
   # A run on main finishes, so its caches are saved for the pull requests.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

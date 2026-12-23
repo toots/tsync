@@ -5,12 +5,13 @@ name: test
 on:
   push:
     branches: [main, rewrite]
-  pull_request:
-  merge_group:
+  # From ci.yml, for a pull request and the merge queue.
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Named here: called from ci.yml, github.workflow is the caller's name.
+  group: test-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
