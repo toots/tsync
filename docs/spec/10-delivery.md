@@ -26,11 +26,17 @@ it is published, which artifacts are released and how, and how a build obtains i
 | `test`, the gate (§3) | every push, every pull request, the merge queue | merging, every release | nothing |
 | `conformance` (§3.3) | manual dispatch | nothing automatically | nothing |
 | `release-deb`, `release-rpm`, `release-macos`, `release-windows`, `release-android`, `release-ios`, `release-browser` | every pull request and push to the development branch, without publishing; `test` passing on `main`; manual dispatch | — | the nightly release, only for a commit of `main` that passed `test` |
+| `ci-pass` | `test`, `test-windows` or a release workflow ending on a pull request | merging, by the one required check, `CI pass` | nothing |
 | `test-android-device` (§3.4) | manual dispatch; a pull request labelled `android-device` | nothing automatically | nothing |
 | `release-repo` | a package release publishing; manual dispatch on `main` | — | the apt and dnf repositories |
 
 - A newer `test` run for the same ref cancels the older one. A release workflow is serialised per ref
   and never cancelled: a cancelled publish or deploy leaves the release or the site half-written.
+- `CI pass` succeeds once the latest run of `test`, `test-windows` and every release workflow passed on
+  the pull request's head commit, and fails as soon as one did not. It is the only check the branch rules
+  require, so a job added to one of them is required with no change to the rules. A workflow that has not
+  run is waited for. It runs from `main`'s copy with a token that can write, so it MUST NOT run anything of
+  the pull request.
 - A release is triggered only by a gate run for a push to this repository. A pull request's gate
   run triggers none, whatever its head branch is named: a fork's branch called `main` is not `main`.
 - A release triggered by the gate builds that run's `head_sha`. Nothing triggered from a branch
@@ -232,8 +238,8 @@ packages, `tsync-tray` and `tsync-dolphin`, built and checked by the Linux relea
 
 ## 8. Where the workflows depart
 
-- The Windows job (§3.1 item 6) runs in its own workflow, `test-windows`, whose `x86-64` and
-  `tests` jobs are required checks for merging, as the gate is, but which triggers no release:
+- The Windows job (§3.1 item 6) runs in its own workflow, `test-windows`, which is required for
+  merging, as the gate is, but triggers no release:
   releases wait for `test` alone. `release-windows` does not exist yet.
 
 - `release-ios` has uploaded only from the `testflight` branch: the upload from `main`, after the gate, has not been seen.
