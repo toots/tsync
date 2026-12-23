@@ -1,0 +1,64 @@
+# Posts `CI pass`, the one check the branch rules require, on a pull request's
+# head commit (10 §2). A job waits only for jobs of its own run, so this runs as
+# each workflow ends, and posts what they add up to.
+#
+# It holds a token that can write statuses, so it never checks out or runs
+# anything of the pull request.
+name: ci-pass
+
+on:
+  workflow_run:
+    # The same list as WORKFLOWS below.
+    workflows:
+      - test
+      - test-windows
+      - release-deb
+      - release-rpm
+      - release-macos
+      - release-ios
+      - release-android
+      - release-browser
+    types: [completed]
+
+# One at a time per commit, so an older answer never lands on a newer one.
+concurrency:
+  group: ci-pass-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  statuses: write
+
+jobs:
+  post:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      WORKFLOWS: test test-windows release-deb release-rpm release-macos release-ios release-android release-browser
+    steps:
+      - name: Post what the workflows add up to
+        run: |
+          # The latest run of each workflow: a new run replaces an older one.
+          results=$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
+            --jq '.workflow_runs[] | [.name, .run_number, .conclusion // "running"] | @tsv' \
+            | sort -k1,1 -k2,2nr | sort -u -s -k1,1)
+          echo "$results"
+          state=success waiting="" failed=""
+          for workflow in $WORKFLOWS; do
+            case $(echo "$results" | awk -v w="$workflow" '$1 == w { print $3 }') in
+              success) ;;
+              running | "") waiting="$waiting $workflow" ;;
+              *) failed="$failed $workflow" ;;
+            esac
+          done
+          description="every workflow passed"
+          if [ -n "$waiting" ]; then state=pending description="waiting for$waiting"; fi
+          if [ -n "$failed" ]; then state=failure description="failed:$failed"; fi
+          echo "$state: $description"
+          gh api "repos/$REPO/statuses/$SHA" -f state="$state" -f context="CI pass" \
+            -f description="$(echo "$description" | cut -c1-140)" -f target_url="$RUN_URL" --silent
