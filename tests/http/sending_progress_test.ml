@@ -17,9 +17,9 @@ let kind =
     undecodable = `Discard;
   }
 
-(* Takes [body] in 64 slices over 6 s once [reading], then answers; else takes
-   nothing and hangs up after 5 s. *)
-let serve listener ~reading ~body =
+(* Takes [body] in 64 slices, [pause] apart, once [reading], then answers; else
+   takes nothing and hangs up after 5 s. *)
+let serve listener ~pause ~reading ~body =
   let fd, _ = Unix.accept listener in
   let buffer = Bytes.create 65536 in
   let rec read left =
@@ -30,7 +30,7 @@ let serve listener ~reading ~body =
   if reading then (
     for _ = 1 to 64 do
       read (body / 64);
-      Thread.delay 0.1
+      Thread.delay pause
     done;
     let answer = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n" in
     ignore (Unix.write_substring fd answer 0 (String.length answer));
@@ -43,7 +43,7 @@ let () =
   let dir = Filename.temp_dir "tsync-sending" "" in
   let body = 40 * 1024 * 1024 in
   Rt.run_sync (fun () ->
-      let case ?pace ?(body = body) name ~reading =
+      let case ?pace ?(pause = 0.1) ?(body = body) name ~reading =
         let listener = Unix.socket PF_INET SOCK_STREAM 0 in
         Unix.bind listener (ADDR_INET (Unix.inet_addr_loopback, 0));
         Unix.listen listener 1;
@@ -53,7 +53,7 @@ let () =
             | ADDR_UNIX _ -> assert false
         in
         let server =
-          Thread.create (fun () -> serve listener ~reading ~body) ()
+          Thread.create (fun () -> serve listener ~pause ~reading ~body) ()
         in
         let endpoint =
           Client.endpoint (Printf.sprintf "http://127.0.0.1:%d" port)
@@ -89,9 +89,10 @@ let () =
         Unix.close listener
       in
       case "a slow peer" ~reading:true;
-      case "a slow governor" ~reading:true ~body:(1024 * 1024)
+      (* The peer reads at once: the socket would hold the end of this body, and
+         the wait for a slower peer's answer is no progress. *)
+      case "a slow governor" ~reading:true ~pause:0. ~body:(1024 * 1024)
         ~pace:(fun remaining ->
-          (* Slower than the peer, so no wait for the answer follows. *)
           Rt.sleep 0.22;
           min remaining 32768);
       case "a peer that takes nothing" ~reading:false);
