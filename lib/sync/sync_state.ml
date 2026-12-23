@@ -94,8 +94,8 @@ let decode_before body =
 
 let clear t name = if Fs.release (file t name) then Fs.fsync_dir t.dir
 
-(* 03 §2.7: the position goes first, durably, so that the arrival by state
-   this calls for survives a restart. *)
+(* 03 §2.7: the position goes first, durably, so that a restart before any
+   position is written again still arrives by state. *)
 let discard t path =
   if path <> file t "position" then clear t "position";
   t.needs_state <- true;

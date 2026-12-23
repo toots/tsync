@@ -114,7 +114,7 @@ module Records = struct
   (* Another reader may set the same record aside first. *)
   let set_aside t id =
     let name = set_aside_name t id in
-    match Fs.opt (fun () -> Fs.rename (path t id) (path t name)) with
+    match Fs.opt (fun () -> Fs.unix_rename (path t id) (path t name)) with
       | None -> ()
       | Some () ->
           Fs.fsync_dir t.dir;

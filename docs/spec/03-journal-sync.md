@@ -221,9 +221,15 @@ Under `<data_dir>/sync/<domain>/`, each written by durable replace, in the order
   the arrival did not touch are not listed and are left as they are.
 An unparseable position, in-flight record or arrival record is discarded
 ([durable-queue.md](algorithms/durable-queue.md) R6), and the client arrives by state before it
-pushes again. To make that hold across a restart, the client releases its position, durably,
-before it releases the record: a client with no position arrives by state
-([publication.md](algorithms/publication.md) §4.4).
+pushes again. The need is held in memory. The client also releases its position, durably, before
+it releases the record, since a client with no position arrives by state
+([publication.md](algorithms/publication.md) §4.4). Two limits stand:
+
+- A restart keeps the need only while no position is written again before the arrival by state
+  completes. The recovery of an arrival record or of an in-flight record writes one, as does a
+  cycle that was under way, and the need is then lost with the process.
+- A lazy tree does not act on the need: it keeps one position per folder and releases none. There
+  nothing makes up for a discarded record, and its key stays as the crash left it.
 
 ### 2.8 Before-values (local)
 
@@ -430,8 +436,9 @@ An implementation MUST exhibit:
 - **Tree head.** Absent reads as 0; it is never written lower than it was read.
 - **Local records.** The position, in-flight record, arrival record and before-values are written
   by durable replace; an absent position reads as none; an unparseable record is logged with its
-  bytes and released, the position with it, and the next cycle arrives by state, after a restart
-  too; a before-value record's name follows from its key.
+  bytes and released, the position with it, and the next cycle arrives by state; the position is
+  still absent after a restart with no arrival or in-flight record to recover; a before-value
+  record's name follows from its key.
 - **Applied log.** `since` returns oldest first, is exclusive of the anchor, sets `more` only when
   entries remain, crosses shard boundaries, and answers stale for an anchor not kept; a torn line
   does not stop the reader; the head is found past a line longer than any read-ahead window;
