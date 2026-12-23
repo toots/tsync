@@ -11,3 +11,9 @@ a peer takes the name before the commit: copied 1, identical 0, uncommitted 0, s
   failed: the domain does not hold it under this name, so it is kept [transient/local]
 its folder removed before the commit: copied 1, identical 0, uncommitted 0, source kept: true
   failed: the domain does not hold it under this name, so it is kept [transient/local]
+the edit is uploaded: true
+an uncommitted edit moved within the domain, its chunk collected: uncommitted 0, source kept: false, target there: true
+the main holds the chunk: true
+a chunk put here: copied 1, identical 0, uncommitted 0, source kept: false
+its chunk collected since, the target damaged: copied 1, identical 0, uncommitted 1, source kept: true
+the same content moved onto the damaged file: uncommitted 0, source kept: false, target there: true

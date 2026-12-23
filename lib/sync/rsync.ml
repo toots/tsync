@@ -49,12 +49,13 @@ module Make (C : Engine_ctx.S) = struct
       if rel = "" then base else Filename.concat base rel
     in
     let domain_path base rel = Names.join base rel in
-    (* What a move needs to drop a local source: the file as it was read, and
-       the manifest the domain was given for it. *)
-    let drops_local = move && (not dry_run) && src.side = Local in
+    (* What a move needs to drop a source: a local file as it was read, and the
+       manifest the domain was given for it. *)
+    let drops_sources = move && (not dry_run) && dst.side = Domain in
+    let drops_local = drops_sources && src.side = Local in
     let read_as : (string, Unix.stats) Hashtbl.t = Hashtbl.create 64 in
     let given : (string, Manifest.t) Hashtbl.t = Hashtbl.create 64 in
-    let give rel m = if drops_local then Hashtbl.replace given rel m in
+    let give rel m = if drops_sources then Hashtbl.replace given rel m in
     (* The source's entries, a folder before its content. *)
     let entries =
       match src.side with
@@ -251,6 +252,24 @@ module Make (C : Engine_ctx.S) = struct
                      "the domain does not hold it under this name, so it is \
                       kept"))
     in
+    let drop_domain_source (rel, _) =
+      let sp = domain_path src.path rel in
+      ignore
+        (attempt rel (fun () ->
+             delete sp;
+             Bulk.note_file run sp))
+    in
+    (* A pending source may hold the only bytes of a chunk the main turns out
+       to lack, and deleting it discards them: it waits for the commit. *)
+    let holds_bytes (rel, _) =
+      dst.side = Domain && Bulk.is_pending_file (domain_path src.path rel)
+    in
+    let awaited = ref [] in
+    let both_committed (rel, _) =
+      let m = Hashtbl.find given rel in
+      Bulk.settled (domain_path dst.path rel) m = `Committed
+      && Bulk.settled (domain_path src.path rel) m = `Committed
+    in
     if not dry_run then (
       List.iter
         (fun (rel, (d : Rsync_plan.decision)) ->
@@ -259,7 +278,7 @@ module Make (C : Engine_ctx.S) = struct
             | Identical ->
                 incr identical;
                 (* It may be an earlier run's, still to be committed. *)
-                if drops_local then
+                if drops_sources then
                   ignore
                     (attempt rel (fun () ->
                          Bulk.note_file run (domain_path dst.path rel)));
@@ -381,22 +400,28 @@ module Make (C : Engine_ctx.S) = struct
                  match d with
                    | Rsync_plan.Rename_in_domain _ ->
                        rename ~src:sp ~dst:tp ~exclusive:false;
+                       clear_damaged (place_of tp);
                        Bulk.note_file run sp;
                        Bulk.note_file run tp;
                        succeed rel 0
                    | _ -> ())))
         (with_decision (function Rename_in_domain _ -> true | _ -> false));
-      if src.side = Domain then
+      if src.side = Domain then (
+        let held, free = List.partition holds_bytes (drops ()) in
+        List.iter drop_domain_source free;
+        awaited := held;
         List.iter
-          (fun (rel, _) ->
-            let sp = domain_path src.path rel in
-            ignore
-              (attempt rel (fun () ->
-                   delete sp;
-                   Bulk.note_file run sp)))
-          (drops ()));
+          (fun (rel, _) -> Bulk.note_file run (domain_path src.path rel))
+          held));
     let uncommitted = if dry_run then 0 else Bulk.await ~cancelled run in
     if drops_local then List.iter drop_local_source (drops ());
+    let uncommitted =
+      match List.filter both_committed !awaited with
+        | [] -> uncommitted
+        | committed ->
+            List.iter drop_domain_source committed;
+            Bulk.await ~cancelled run
+    in
     {
       Rsync_plan.copied = !copied;
       identical = !identical;

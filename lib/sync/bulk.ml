@@ -93,6 +93,11 @@ module Make (C : Engine_ctx.S) = struct
       | `File p -> Sync_state.before_file sync_state p <> None
       | `Folder i -> Sync_state.before_folder sync_state i <> None
 
+    let is_pending_file rel =
+      match place_opt rel with
+        | Some place -> is_pending (`File place)
+        | None -> false
+
     (* A pending value a peer's change displaced moves to another name, which
        leaves this one settled with the peer's content. *)
     let settled rel (m : Manifest.t) =

@@ -5,7 +5,7 @@ open Tsync_core
 open Tsync_store
 open Tsync_sync
 
-let p fmt = Printf.printf fmt
+let p fmt = Printf.printf (fmt ^^ "%!")
 
 let root =
   Filename.concat
@@ -17,9 +17,21 @@ let d = Domain_name.v "docs"
 let knowledge =
   { Composite.is_index = (fun _ -> false); is_log = (fun _ -> false) }
 
+(* Set, no change commits, and chunks still go up. *)
+let commits_held = Atomic.make false
+
 let client name : (module Engine.S) =
   let data_dir = Filename.concat root (name ^ "/data") in
   let store = Local.create ~name:"main" (Filename.concat root "store") in
+  let store =
+    {
+      store with
+      put_if_absent =
+        (fun key body ->
+          if Atomic.get commits_held then Fail.raise_ Fail.Local "held";
+          store.put_if_absent key body);
+    }
+  in
   let composite =
     Composite.create ~domain:d ~data_dir ~owner:true ~poke:ignore ~knowledge
       [{ name = "main"; role = Main; store }]
@@ -121,5 +133,51 @@ let () =
       move "its folder removed before the commit" "box/six.txt"
         ~cancelled:
           (once_installed "box/six.txt" (fun () -> A.remove_tree "box"));
-      A.drain ~grace:10. ());
+      A.drain ~grace:10. ();
+      let put rel body =
+        A.create rel ~exclusive:false;
+        A.write rel ~off:0 (Bigstring.of_string body);
+        A.close rel
+      in
+      let within ?cancelled label =
+        let r =
+          A.rsync ?cancelled ~move:true
+            ~src:{ Rsync_plan.side = Domain; path = "s.txt" }
+            ~dst:{ Rsync_plan.side = Domain; path = "t.txt" }
+            ()
+        in
+        let holds rel = A.kind rel = `File in
+        p "%s: uncommitted %d, source kept: %b, target there: %b\n" label
+          r.uncommitted (holds "s.txt") (holds "t.txt")
+      in
+      put "t.txt" "old";
+      A.drain ~grace:10. ();
+      Atomic.set commits_held true;
+      put "s.txt" "sevn";
+      let rec uploaded tries =
+        if A.pending_uploads () > 0 && tries > 0 then (
+          Rt.sleep 0.05;
+          uploaded (tries - 1))
+      in
+      uploaded 100;
+      p "the edit is uploaded: %b\n" (A.pending_uploads () = 0);
+      ignore (main.delete (chunk "sevn"));
+      within "an uncommitted edit moved within the domain, its chunk collected"
+        ~cancelled:(fun () ->
+          if (A.stat "t.txt").size = 4 then Atomic.set commits_held false;
+          false);
+      A.drain ~grace:10. ();
+      p "the main holds the chunk: %b\n" (main.head_opt (chunk "sevn") <> None);
+      write "lost";
+      move "a chunk put here" "lost.txt";
+      A.delete "lost.txt";
+      A.drain ~grace:10. ();
+      ignore (main.delete (chunk "lost"));
+      write "lost";
+      move "its chunk collected since, the target damaged" "t.txt";
+      put "s.txt" "lost";
+      A.drain ~grace:10. ();
+      let give_up = Rt.now () +. 10. in
+      within "the same content moved onto the damaged file"
+        ~cancelled:(fun () -> Rt.now () > give_up));
   Test_support.finish root
