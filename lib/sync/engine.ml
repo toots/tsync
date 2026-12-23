@@ -165,7 +165,7 @@ module Make (C : Engine_ctx.S) = struct
     in
     go 0 []
 
-  let staged_set_aside = Atomic.make 0
+  let staged_set_aside = Atomic.make []
 
   let sweep_local_temps () =
     let root = Mirror.root mirror in
@@ -338,13 +338,18 @@ module Make (C : Engine_ctx.S) = struct
             List.iter
               (fun b -> Hashtbl.replace named b ())
               (Staged.bodies_named e)
-        | `Bad p ->
-            Atomic.incr staged_set_aside;
+        | `Bad (p, file) ->
             let body = Option.value ~default:"" (Fs.read_file_opt p) in
-            let base = Filename.basename p in
-            if not (Staged.is_set_aside_name base) then (
-              Fs.rename p (Staged.set_aside_path p);
-              Log.warn "set aside the undecodable staged manifest %s" p);
+            let kept =
+              if Staged.is_set_aside_name (Filename.basename p) then p
+              else (
+                let kept = Staged.set_aside_path p in
+                Fs.rename p kept;
+                Log.warn "set aside the undecodable staged manifest %s" p;
+                kept)
+            in
+            Atomic.set staged_set_aside
+              ((file, kept) :: Atomic.get staged_set_aside);
             List.iter (fun b -> Hashtbl.replace named b ()) (hex_runs body))
       ();
     recover_local ();
@@ -517,9 +522,9 @@ module Make (C : Engine_ctx.S) = struct
       stuck = List.length parked;
       retrying = List.length retrying;
       set_aside =
-        Atomic.get staged_set_aside
-        + List.length (Dqueue.Records.set_aside_records upload_log)
-        + List.length (Dqueue.Records.set_aside_records intents);
+        List.filter
+          (fun (_, kept) -> Fs.exists kept)
+          (Atomic.get staged_set_aside);
       last_error =
         (match parked @ retrying with
           | (_, n) :: _ -> Some (Fail.to_string n.last)

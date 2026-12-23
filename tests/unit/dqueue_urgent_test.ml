@@ -12,6 +12,7 @@ let kind =
     key = (fun _ -> None);
     note = (fun b _ -> b ^ "!");
     accepts = (fun _ -> true);
+    undecodable = `Discard;
   }
 
 let dir =

@@ -25,6 +25,10 @@ val urgent_id : [ `First | `Second ] -> unit -> string
     the run order, with no failure noted. *)
 exception Yield
 
+(** durable-queue R6, for an undecodable file that something else makes up for:
+    log its first [DISCARD_LOG_BYTES] bytes, then release it. *)
+val discard_file : string -> unit
+
 (** The files of one log. *)
 module Records : sig
   type t
@@ -57,7 +61,11 @@ module Records : sig
   (** Rename an undecodable record to [<id>.bad] or [<id>.bad.<n>]. *)
   val set_aside : t -> string -> unit
 
+  (** The paths of the set-aside records still in the log. *)
   val set_aside_records : t -> string list
+
+  (** {!discard_file} of an undecodable record. *)
+  val discard : t -> string -> unit
 
   (** Record ids in order; temporaries and set-aside records are skipped. *)
   val list : t -> string list
@@ -76,11 +84,15 @@ end
 
 (** What a queue needs to know of its jobs. *)
 type 'job kind = {
-  decode : string -> 'job option;  (** [None]: unparseable, set aside *)
+  decode : string -> 'job option;  (** [None]: unparseable *)
   encode : 'job -> string;
   key : 'job -> string option;  (** the key of a keyed queue *)
   note : 'job -> Fail.t -> 'job;  (** record a failure in the job's body *)
   accepts : 'job -> bool;  (** the subset of a shared log this queue runs *)
+  undecodable : [ `Set_aside | `Discard ];
+      (** durable-queue R6: kept and reported when the record is the only link
+          to what it owes, logged and released when something else makes up for
+          it *)
 }
 
 type failure_note = { attempts : int; last : Fail.t }

@@ -134,7 +134,8 @@ let gcs : backend =
     corrupted = Not_checked "no verification has run";
     health = Up;
     disk = None;
-    copies = Some { owed = 0; parked = 0; rate = 0.; current = None };
+    copies =
+      Some { owed = 0; parked = 0; set_aside = []; rate = 0.; current = None };
     traffic =
       Some { up_bytes = 0; up_rate = 0.; down_bytes = 92; down_rate = 4. };
   }
@@ -191,7 +192,7 @@ let healthy : machine =
                   pinned_bytes = 0;
                   max_cache = Some 10737418240;
                 };
-              set_aside = 0;
+              set_aside = [];
               queues = no_queues;
               frontends = [fuse];
               backends = [gcs];
@@ -316,7 +317,14 @@ let degraded : machine =
                   Some { entry = 1441; reason = "it is of version 2" };
                 failing = Some "s3: this store cannot claim a name [refused]";
               };
-            set_aside = 2;
+            set_aside =
+              [
+                {
+                  file = "Notes/plan.txt";
+                  path =
+                    "/home/u/.cache/tsync/Files/staged/manifests/Notes/.tsync-bad-plan.txt";
+                };
+              ];
             cache =
               {
                 chunks = 1088;
@@ -363,6 +371,10 @@ let degraded : machine =
                       {
                         owed = 1204;
                         parked = 2;
+                        set_aside =
+                          [
+                            "/home/u/.local/share/tsync/deferred-pending/Files/gcs/00000000000000000042-00000007-311.bad";
+                          ];
                         rate = 0.;
                         current =
                           Some

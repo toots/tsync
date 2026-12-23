@@ -129,7 +129,8 @@ data class Stats(
     val extensionsFromServer: Boolean = false,
     val maxCache: Long? = null,
     val mainOffline: Boolean = false,
-    val setAside: Int = 0,
+    /** activity §2.3: the file each unreadable edit stood for. */
+    val setAside: List<String> = emptyList(),
     val syncPending: Int = 0,
     val syncFailing: String? = null,
     val cannotFollow: CannotFollow? = null,
@@ -376,7 +377,7 @@ class Client(private val core: Core) {
             extensionsFromServer = settings?.optJSONObject("domainWide")?.optString("extensions") == "main",
             maxCache = cache?.takeIf { it.has("maxCache") && !it.isNull("maxCache") }?.optLong("maxCache"),
             mainOffline = body.optBoolean("mainOffline", false),
-            setAside = body.optInt("setAside", 0),
+            setAside = body.optJSONArray("setAside")?.let { edits -> (0 until edits.length()).mapNotNull { edits.optJSONObject(it)?.optString("file") } }.orEmpty(),
             syncPending = sync?.optInt("pending", 0) ?: 0,
             syncFailing = sync?.let { text(it, "failing") }?.takeIf { it.isNotEmpty() },
             cannotFollow = sync?.optJSONObject("cannotFollow")?.let { CannotFollow(it.optInt("entry"), it.optString("reason")) },

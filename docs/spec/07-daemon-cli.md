@@ -160,7 +160,7 @@ class**:
 |---|---|---|---|---|
 | **none** | `config`, `default-domain`, `build-info`, `logs`, `status`, `start`, `stop` | n/a | n/a | n/a |
 | **read** | `ls`, `versions` (listing), `export` | reads stores and permitted local files | same | same |
-| **owner** | `pause`, `resume`, `retry`, `set-aside`, `cache --evict/--fetch/--prune`, `versions --revert`, `sync`, `gc`, `expire`, `mirror`, `void-entry`, `data-integrity`, `share`, `import`, `rsync` with a domain side, every `<group> <verb>` whose frontend declares it owner-class (the whole desktop `tsync android` group), every `vault` and extension verb (`<extension> <verb>`), which needs a serving owner and is refused `unreachable` without one ([extensions §6](extensions/README.md#6-commands-and-actions)) | sends the request to the owner, which runs it | takes ownership for its run and performs the request itself (§3.5) | refuses with `busy`, naming the holder |
+| **owner** | `pause`, `resume`, `retry`, `cache --evict/--fetch/--prune`, `versions --revert`, `sync`, `gc`, `expire`, `mirror`, `void-entry`, `data-integrity`, `share`, `import`, `rsync` with a domain side, every `<group> <verb>` whose frontend declares it owner-class (the whole desktop `tsync android` group), every `vault` and extension verb (`<extension> <verb>`), which needs a serving owner and is refused `unreachable` without one ([extensions §6](extensions/README.md#6-commands-and-actions)) | sends the request to the owner, which runs it | takes ownership for its run and performs the request itself (§3.5) | refuses with `busy`, naming the holder |
 
 "Serving" means the holder record names a socket and the socket answers. A refused connection does
 not by itself mean the owner is gone: some platforms refuse a connection while the socket's backlog
@@ -653,7 +653,6 @@ differently. A command MUST NOT split a token on `:` or `/` itself.
 | `cache --evict\|--fetch [--keep DUR] PATH...` | owner | makes each path online only (`evict`) or available offline (`restore`) ([08 §3.4](08-frontends.md)), one bulk action per path, in order; a folder covers its subtree. One line per path on stdout, `<path>: <N> files online only`, `<path>: <N> files available offline` or, with `--keep forever`, `<path>: <N> files kept offline`, followed by `, <F> failed` when any did; a refused path prints `tsync: <path>: <sentence>` and the others still run; exit 1 if any path failed or was refused. `--keep` (with `--fetch` only) default 10 days; `forever` keeps the path offline until it is evicted, files that arrive beneath it later included (08 §3.4). Neither or both of `--evict` and `--fetch`, or `--keep` with `--evict`, is refused with exit 2 |
 | `cache --prune [--grace DUR]` | owner | runs every on-demand maintenance task (§6) in the owner (`prune`, a bulk action); prints per task files and bytes; `--grace` default 1 h |
 | `retry` | owner | re-adopt every parked record of the domain's logs now ([durable-queue.md §4.7](algorithms/durable-queue.md#47-parking-and-retry-of-parked-records)); owner action `retry`; prints the count re-adopted |
-| `set-aside [--remove NAME... \| --remove-all]` | owner | lists the domain's set-aside objects (staged manifests, sync-state records and queue records that could not be decoded) with their size and time, or removes the named ones after the user inspected them ([durable-queue.md §3.3](algorithms/durable-queue.md#33-ordering-rules), [04 §4.10](04-checkout-cache.md#410-owner-start-local-recovery)); owner action `set_aside` |
 | `versions [PATH]` | read | versions of a file, newest first, or every deleted file of the domain; each line an expiry-list line (`time  human  size  path`, [gc.md §4.1](algorithms/gc.md#41-versions)) |
 | `versions --revert PATH [--version TS]` | owner | `revert` (latest when no version) |
 | `expire DATE [--apply]` | owner, not on Windows | [05 §4.8](05-ops-config.md); cutoff `YYYY-MM-DD` at local midnight; prints the versions, log entries and shares removed, or, without `--apply`, those it would remove; a takeover record removed with the log is not counted |
@@ -739,8 +738,10 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
   [03 §3.4](03-journal-sync.md#34-cycle-one-per-domain-in-the-owner): the position, absent when the
   client has none; the count of pending commands; the number of the entry being created; the tree
   head as the cycle last read it; the entry this client cannot follow; the reason the last
-  background cycle failed, absent once one runs again), `setAside?` (the count of
-  set-aside objects, §5.3),
+  background cycle failed, absent once one runs again), `setAside?: [{file, path}]` (the
+  set-aside staged manifests whose file still exists, checked at each answer: `file` is the path
+  of the file each stood for, `path` its own absolute path;
+  [04 §4.10](04-checkout-cache.md#410-owner-start-local-recovery)),
   `cache {chunks, bytes, pinnedBytes, maxCache, manifests?}`, `queues {pendingFiles, parked,
   inFlight: [FIFO], bytesOwed, lastError?}` (the upload queue: pending and parked counted in files;
   bytes owed are whole-file bytes, in-flight included),
@@ -748,7 +749,9 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
   shares?}]`, `backends [{name, type, role, link?, config (secrets masked `***`), reach
   {reachable:true, latencyMs} | {reachable:false, error}, corrupted {checked:true, chunks,
   truncated} | {checked:false, reason}, disk?, health,
-  copies?, traffic?}]`;
+  copies? {owed, parked, jobsPerSec, current?, setAside?: [path]} (`setAside`: the absolute path of each
+  set-aside record of the copy's job log or pending discards that still exists;
+  [replication §3.3](algorithms/replication.md)), traffic?}]`;
 - an owner's own `stats` answer: `{ok:true, domains:[body, …], presented:[{domain, frontend}, …],
   self}`, where `self` is its self-description; a domain the process could not answer for is the
   stub `{name, unanswered:true}`;
@@ -775,8 +778,9 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
 
 **Text rendering.** Header `tsync on <host> — N domains, M processes, up X, load L`; per domain its
 settings, cache, `PAUSED`, pending changes, parked uploads, an entry that cannot be followed,
-set-aside objects, `MAIN OFFLINE`; each frontend (`NOT ANSWERING`, traffic, open handles, transfers,
-maintenance); each backend (`UNREACHABLE`/`HELD DOWN`, corruption or "not checked", disk); then `Processes` (headed by the RAM of their own, their anonymous memory, that the processes answering every question hold in all, their swap when any, and how many did not answer; each process its own), `Jobs`,
+one `UNREADABLE EDIT` row per set-aside staged manifest (`<file>: its unpublished changes cannot be
+read; what remains is at <path>, and deleting that file ends this warning`), `MAIN OFFLINE`; each frontend (`NOT ANSWERING`, traffic, open handles, transfers,
+maintenance); each backend (`UNREACHABLE`/`HELD DOWN`, corruption or "not checked", disk, and one row per set-aside record of its logs: `a copy job cannot be read; run tsync mirror, then delete <path>`); then `Processes` (headed by the RAM of their own, their anonymous memory, that the processes answering every question hold in all, their swap when any, and how many did not answer; each process its own), `Jobs`,
 `Warnings (newest first)` (10 shown). A row appearing is the signal: clean states print nothing.
 
 ### 5.6 Pause and resume

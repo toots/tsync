@@ -17,8 +17,12 @@ type t
 (** [dir] is the copy's job log directory; the log is [<dir>.discards/]. *)
 val open_ : dir:string -> t
 
-(** Each pending request with its record id. *)
+(** Each pending request with its record id; a record that does not decode is
+    set aside (durable-queue R6), since the restore it owes is lost with it. *)
 val pending : t -> (string * pending) list
+
+(** The paths of the records set aside. *)
+val set_aside : t -> string list
 
 (** Merges [p] into a pending request of the same run and shard, has [write] put
     that request on the copy, then records it durably: a pending request whose

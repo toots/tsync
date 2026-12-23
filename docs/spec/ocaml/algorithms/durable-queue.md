@@ -9,7 +9,7 @@ Finding numbers refer to [the 2026-10-01 review](../../review/2026-10-01-rewrite
 |---|---|
 | Primitives (§3.2) | `Fs.durable_replace`, `Fs.replace`, `Fs.create_if_absent`, `Fs.create_if_absent_locked`, `Fs.mkdir_p`, `Fs.append_durable`, `Fs.release`, `Fs.fsync_dir` (`lib/core/fs.ml`) |
 | Log, record, id grammar (§4.1) | `Dqueue.Records` (`open_`, `create`, `read`, `update`, `replace`, `complete`, `list`), `Dqueue.valid_id`, `Dqueue.submission_id` (`lib/core/dqueue.ml`) |
-| Set aside, R6 | `Records.set_aside`, `Records.set_aside_records`; a record that cannot be read stays in place and is retried (`decode_record`, `` `Unreadable ``) |
+| Set aside or discarded, R6 | `'job Dqueue.kind.undecodable` says which; `Records.set_aside`, `Records.set_aside_records`, `Records.discard`, `Dqueue.discard_file` (also what `Sync_state` discards with); a record that cannot be read stays in place and is retried (`decode_record`, `` `Unreadable ``) |
 | Submission, hold, release order (§4.2) | `Records.create`, `Records.create_held`, `Records.hold`, `Records.is_held`; `Dqueue.rescan` skips a held record and every later one of the same pid |
 | `post`, `adopt`, `update`, `complete` (§4.3) | `Dqueue.post`, `adopt`, `Records.update`, `Records.complete` |
 | Ordered and keyed queues (§4.5) | `Dqueue.create ~ordered`; `ordered_worker`, `keyed_worker`, coalescing in `take` |

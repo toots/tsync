@@ -35,7 +35,8 @@ Related rules owned elsewhere, referenced and not restated:
 - **G5. Bounded stop.** A stop completes within a fixed grace. Whatever it leaves is owed on
   disk.
 - **G6. Visible failure.** Work that cannot complete is reported (parked, set aside, degraded),
-  never dropped.
+  never dropped. A record that cannot be decoded and that something else makes up for is
+  discarded with a log line (R6).
 
 **Non-goals.** Exactly-once execution. Durability of an action nobody acknowledged: it may be
 absent after a crash, but never half applied. Surviving loss of the local disk (the store is
@@ -129,11 +130,20 @@ Every write of an authoritative local object (the classes in
   - **unreadable**: an I/O error (EMFILE, EIO): the object is left in place and the step fails
     with TRANSIENT/LOCAL ([failure-model](failure-model.md) §3.1);
   - **unparseable**: the bytes do not decode, or decode to something this reader does not
-    fully understand (a newer version, an unknown op). The object is **set aside**: renamed to
-    its set-aside name (spelled in [04](../04-checkout-cache.md) §2), which no reader decodes, never decoded into
-    something it does not mean, never deleted automatically, and reported by status as a
-    degraded condition. A set-aside object still counts as a referrer under R3, so everything
-    it names is kept. Only an explicit user request removes set-aside objects.
+    fully understand (a newer version, an unknown op). The object is never decoded into
+    something it does not mean. What becomes of it depends on what it holds:
+    - It is **set aside** when it can be the only link to something nothing else restores: a
+      staged manifest (the user's unpublished content), and a copy's job record or pending
+      discard (a write or a restore that copy lacks). The object is renamed to its set-aside name
+      ([04](../04-checkout-cache.md) §2.5, [replication](replication.md) §3.3), which no
+      reader decodes. It is never deleted automatically. It still counts as a referrer under
+      R3, so everything it names is kept. Status reports it, with its path, for as long as
+      the file exists: the user ends the report by deleting the file
+      ([security-model](security-model.md) §3.1). Nothing reads a set-aside object back.
+    - It is **discarded** in every other case: an upload record, a local intent, a sync-state
+      record. The reader logs a warning that holds the object's name and
+      its first `DISCARD_LOG_BYTES` bytes, then releases it. Status reports nothing
+      afterwards. The file that specifies each kind says what makes up for the loss.
 
 ---
 
@@ -142,7 +152,7 @@ Every write of an authoritative local object (the classes in
 ### 4.1 Structure
 
 - A **log** is one directory. It holds one file per **record** and nothing else except temps
-  and set-aside records.
+  and, in a copy's logs, set-aside records.
 - A record's file name is its **id**: a string over `[0-9A-Za-z-]` that begins with a digit.
   Ids sort lexicographically in run order: creation order, urgent ids aside. Readers list only names that match this
   grammar exactly, so temps (which begin with `.`) and set-aside records (which contain a `.`)
@@ -221,7 +231,8 @@ update(id, f):                 # read-modify-write of one record
     durable_replace(log/id, encode(f(decode(body))))
 
 complete(id):  release(log/id)
-set_aside(id): rename log/id → set-aside name; report
+set_aside(id): rename log/id → set-aside name; report        # a copy's logs
+discard(id):   log id and its first bytes; release(log/id)   # every other log
 ```
 
 `take` puts the record in memory: into the run order (ordered queue), or into the key's slot
@@ -336,8 +347,8 @@ repeated and when run after later jobs of its log. The owner of the mechanism is
 
 - **S1. A record leaves the disk only when its work is done elsewhere** (Done, with the effect
   durable per R5), superseded by a newer durable record of the same key, or no longer wanted
-  (CANCELLED). Stop, retryable failures, parking, unreadable records and unparseable records
-  (set aside) all leave evidence. With §3, this holds under power loss.
+  (CANCELLED), or unparseable and discarded (R6). Stop, retryable failures, parking, unreadable
+  records and set-aside records all leave evidence. With §3, this holds under power loss.
 - **S2. A record is run by at most one process**: only the owner runs a log (§4.2).
 - **S3. Ordered queues preserve id order among records that succeed**, except that a parked
   record's later retry runs after records posted after it (§4.7).
@@ -392,7 +403,7 @@ owner finds it at start.
 |---|---|---|---|---|
 | E1 | Staged body (group layout or whole file) | in-place data; fsynced at sync, close, handover | named by E2; the start-of-ownership orphan sweep releases bodies nothing names | Written, no manifest names it: the write was not acknowledged; released at start. Named by a manifest: kept. |
 | E2 | Staged manifest, *Owed* or *Uploaded* | replace per write; durable at sync, close and state changes | owner start: Uploaded ones whose key has no before-value are promoted; Owed ones with no upload record are adopted | Replaced mid-write: old or new, whole. Uploaded, not committed: stays staged until its commit. |
-| E3 | Set-aside staged manifest | rename (R6) | reported at start | Kept forever with every body it may name ([04](../04-checkout-cache.md) §4.10); never adopted automatically. |
+| E3 | Set-aside staged manifest | rename (R6) | reported by status while the file exists | Kept with every body it may name ([04](../04-checkout-cache.md) §4.10) until the user deletes the file; never adopted automatically. |
 | E4 | Before-value | replace, before the local tree changes at its key; durable at once for a namespace operation, at sync or close for a write | read at owner start; the pending set is derived from them | Recorded, change not made: equal to the local value, dropped at start. Change made: pending until committed. |
 | E5 | Local intent | durable create, before the first local step | owner start completes it | Mid local half: local redo (idempotent). |
 | E6 | In-flight record | durable replace, before the entry's create is issued | the first cycle | Recovered by reading the entry at that number ([publication.md](publication.md) §4.8). |
@@ -494,7 +505,8 @@ empty, one peer arrived at the head):
    all its chunks.
 5. **Idempotence.** The final state equals that of the same actions run without a crash; in
    particular no kill produces a conflicted copy that an uninterrupted run would not.
-6. **Visibility.** Every set-aside object and every parked record shows in status.
+6. **Visibility.** Every set-aside object and every parked record shows in status; every
+   discarded record shows in the log.
 7. **Single runner.** No record is run by two processes, and an ordered log's records that
    succeed take effect in id order, except for re-adopted parked records. A log is run only by
    the domain owner; after the owner dies, the next owner runs it, in order, once per record.
@@ -502,8 +514,9 @@ empty, one peer arrived at the head):
 At the level of one queue:
 
 - Records persist across a restart; adopting a record already held is a no-op.
-- An unparseable record is set aside and makes the queue report degraded; an unreadable one is
-  left in place and retried; one that vanished (completed meanwhile) is skipped silently.
+- An unparseable record is set aside in a copy's logs, and status reports it; in any other log it
+  is logged with its bytes and released. An unreadable one is left in place and retried; one that
+  vanished (completed meanwhile) is skipped silently.
 - A submitted record whose submitter still holds its lock is not run; once the lock is free it
   is run.
 - A queue with queued jobs and no outcome for `STALL_WARNING` warns that it is stalled.
@@ -526,6 +539,7 @@ At the level of one queue:
 | `REARM_INTERVAL` | 60 s | MUST be finite: parked records are always retried |
 | `SETTLE_TIMEOUT` | 60 s (the remaining grace while stopping) | how long a command waits for its own jobs |
 | `STALL_WARNING` | 60 s | warn when jobs are queued and no outcome happened |
+| `DISCARD_LOG_BYTES` | 4096 | how much of a discarded record the log line holds (R6) |
 | `GRACE` | 10 s | the stop budget; MUST fit the host supervisor's kill deadline with margin |
 | Ordered workers | 1 | MUST be 1 |
 

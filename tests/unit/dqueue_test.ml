@@ -14,6 +14,7 @@ let kind =
     key = (fun (k, _) -> Some (List.hd (String.split_on_char '.' k)));
     note = (fun (k, n) _ -> (k, n + 1));
     accepts = (fun _ -> true);
+    undecodable = `Set_aside;
   }
 
 let log = ref []
@@ -127,7 +128,8 @@ let () =
       settle q;
       p "ran: %s; set aside: %s\n"
         (String.concat " " (List.rev !log))
-        (String.concat "," (Dqueue.Records.set_aside_records r));
+        (String.concat ","
+           (List.map Filename.basename (Dqueue.Records.set_aside_records r)));
       Fs.close fd;
       Dqueue.rescan q;
       settle q;

@@ -88,6 +88,7 @@ let upload_kind =
           last_error = Some (Fail.kind_name f.kind, f.reason);
         });
     accepts = (fun _ -> true);
+    undecodable = `Discard;
   }
 
 (* 04 §2.8: one feed op. *)

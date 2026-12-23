@@ -174,7 +174,8 @@ A healthy report is short. These lines appear only when there is something to sa
 | `CANNOT FOLLOW` | The store holds a change this machine cannot read, with the reason. Nothing is picked up or published until it is dealt with. | Upgrade tsync here; if the entry is damaged, `tsync void-entry N` on any machine |
 | `CORRUPTED` | A store found damaged chunks | `tsync data-integrity --repair` |
 | `corrupted  not checked` | Nothing verifies this store | See [data integrity](copies.md#data-integrity) |
-| `SET ASIDE` | Local records that could not be read were kept and skipped | Report it |
+| `UNREADABLE EDIT` | The unpublished changes to that file cannot be read. What remains of them is kept at the path shown. | Recover what you can from that file, then delete it: the warning ends, and the space is freed at the next start |
+| `UNREADABLE JOB` | A copy job for this replica or backfill cannot be read, so the copy may lack something | `tsync mirror`, then delete the file shown |
 | `NOT ANSWERING` | A tsync process is not responding | `tsync logs`; restart the service |
 
 ## Logs

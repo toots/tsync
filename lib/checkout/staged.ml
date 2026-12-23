@@ -265,6 +265,14 @@ let set_aside_path p =
   in
   pick 1
 
+(* ponytail: the count of a second set-aside of one name stays in the leaf
+   shown; parse it out if two ever coexist. *)
+let stood_for rel local =
+  let skip =
+    if is_set_aside_name local then String.length set_aside_prefix else 0
+  in
+  Names.join rel (String.sub local skip (String.length local - skip))
+
 (* A folder's real name is its name marker's, else the mirror's at the same
    local path. *)
 let folder_name t p local =
@@ -305,7 +313,7 @@ let fold_from ~deep t ~dir ~rel f acc =
   and visit_file p rel acc =
     match Option.bind (Fs.read_file_opt p) decode with
       | Some e -> f acc (`Edit (Names.join rel e.name, e))
-      | None -> f acc (`Bad p)
+      | None -> f acc (`Bad (p, stood_for rel (Filename.basename p)))
   in
   walk dir rel acc
 

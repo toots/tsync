@@ -24,6 +24,7 @@ let kind =
     key = (fun (k, _) -> Some (List.hd (String.split_on_char '.' k)));
     note = (fun (k, n) _ -> (k, n + 1));
     accepts = (fun _ -> true);
+    undecodable = `Discard;
   }
 
 let log = ref []

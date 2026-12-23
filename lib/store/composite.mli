@@ -122,13 +122,15 @@ type job_progress = {
   sent : int;
 }
 
-(** A copy log: jobs owed, the parked among them, and jobs completed since the
-    process started. *)
+(** A copy log: jobs owed, the parked among them, jobs completed since the
+    process started, and the paths of the records set aside as undecodable, in
+    the job log and in the pending discards. *)
 type copy_stats = {
   copy : string;
   owed : int;
   parked : int;
   done_ : int;
+  set_aside : string list;
   current : job_progress option;
 }
 

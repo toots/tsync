@@ -16,7 +16,7 @@ This file covers mistakes that are true of any implementation in any language: s
 
 ### A-1.3 Resume minted a fresh identity for work it was finishing
 - **Pitfall** — Recovery re-submitted unfinished work through the path that mints a new name, so each replay published under a new name while the record kept the old one. The next start replayed it again: 295 byte-identical records piled up, and `stats` showed "144 to apply" forever through two code paths. On a numbered log the same mistake is a recovery that encodes the batch again: bytes that differ from the entry already created answer `Held`, and the client takes its own entry for a peer's.
-- **Check** — The in-flight record holds the entry number and the exact bytes; recovery issues the same create with the same bytes, and `Won` on identical bytes is its own commit (publication §4.8, change-algebra Proposition 7). An in-flight record that cannot be parsed is set aside and the client arrives by state before it pushes (03 §2.7); nothing is replayed forever.
+- **Check** — The in-flight record holds the entry number and the exact bytes; recovery issues the same create with the same bytes, and `Won` on identical bytes is its own commit (publication §4.8, change-algebra Proposition 7). An in-flight record that cannot be parsed is discarded with the position, so the client arrives by state before it pushes (03 §2.7); nothing is replayed forever.
 - **Seen** — PR #35, 8616490a. recurred ×2.
 
 ### A-1.4 Old representation removed before the new one is published
@@ -444,7 +444,7 @@ This file covers mistakes that are true of any implementation in any language: s
 
 ### A-5.2 Unreadable record dropped silently
 - **Pitfall** — An unparseable record was discarded: a write the target owed and would never receive. The first fix returned a count to the caller of `list`, but two readers shared the records, so whichever came first swallowed it. Any failed read was treated as corrupt and deleted, conflating "completed elsewhere mid-sweep" with "unreadable under descriptor exhaustion". An unparseable record decoded as an empty one was deleted by recovery.
-- **Check** — Three outcomes: gone, read, unreadable (keep). Delete only on positive corruption, and set it aside. The loss signal lives on the shared log and marks the target degraded ("run mirror"). An unparseable sync record is set aside and leads to an arrival by state before the next push (03 §2.7, §2.8).
+- **Check** — Three outcomes: gone, read, unreadable (keep). Only a record that positively does not decode leaves its log. One that is the only link to owed work (a copy's job or pending discard, a staged manifest) is set aside: the loss signal lives on the shared log and marks the target degraded ("run mirror"). One that something else makes up for is logged with its bytes and discarded: an upload record, whose edit is adopted at the next owner start, and a sync record, whose position goes with it so that the client arrives by state before the next push, after a restart too (03 §2.7, §2.8).
 - **Seen** — d425aa2d, PR #66, PR #67, notes (durable-queue). recurred ×3.
 
 ### A-5.3 Work dropped instead of parked

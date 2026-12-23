@@ -35,12 +35,26 @@ let submitter_pid id =
     | [_; _; pid] -> int_of_string_opt pid
     | _ -> None
 
+let discard_log_bytes = 4096
+
+(* durable-queue R6, for a record that something else makes up for. *)
+let discard_file path =
+  let body = Option.value ~default:"" (Fs.read_file_opt path) in
+  Log.warn "%s does not decode; discarded, it held %S" path
+    (String.sub body 0 (min discard_log_bytes (String.length body)));
+  ignore (Fs.release path)
+
 module Records = struct
-  type t = { dir : string; locks : (string, Mutex.t) Hashtbl.t; m : Mutex.t }
+  type t = {
+    dir : string;
+    locks : (string, Mutex.t) Hashtbl.t;
+    m : Mutex.t;
+    mutable set_aside : string list option;
+  }
 
   let open_ dir =
     Fs.mkdir_p dir;
-    { dir; locks = Hashtbl.create 16; m = Mutex.create () }
+    { dir; locks = Hashtbl.create 16; m = Mutex.create (); set_aside = None }
 
   let dir t = t.dir
   let path t id = Filename.concat t.dir id
@@ -97,13 +111,23 @@ module Records = struct
     in
     pick 1
 
+  (* Another reader may set the same record aside first. *)
   let set_aside t id =
     let name = set_aside_name t id in
-    Fs.rename (path t id) (path t name);
-    Fs.fsync_dir t.dir;
-    Log.warn "%s: record %s does not decode; set aside as %s" t.dir id name
+    match Fs.opt (fun () -> Fs.unix_rename (path t id) (path t name)) with
+      | None -> ()
+      | Some () ->
+          Fs.fsync_dir t.dir;
+          Mutex.protect t.m (fun () ->
+              t.set_aside <- Option.map (List.cons name) t.set_aside);
+          Log.warn "%s: record %s does not decode; set aside as %s" t.dir id
+            name
 
-  let set_aside_records t =
+  let discard t id =
+    Mutex.protect (record_lock t id) (fun () -> discard_file (path t id));
+    Mutex.protect t.m (fun () -> Hashtbl.remove t.locks id)
+
+  let scan_set_aside t =
     List.filter
       (fun n ->
         String.contains n '.'
@@ -114,6 +138,19 @@ module Records = struct
         match String.index_opt n '.' with
           | Some i -> valid_id (String.sub n 0 i)
           | None -> false)
+
+  (* The log is listed once: status asks at every poll, and a backlog makes
+     the directory large. *)
+  let set_aside_records t =
+    Mutex.protect t.m (fun () ->
+        match t.set_aside with
+          | Some names -> names
+          | None ->
+              let names = scan_set_aside t in
+              t.set_aside <- Some names;
+              names)
+    |> List.map (path t)
+    |> List.filter Fs.exists
 
   let list t = List.filter valid_id (Fs.readdir t.dir)
 
@@ -153,6 +190,7 @@ type 'job kind = {
   key : 'job -> string option;
   note : 'job -> Fail.t -> 'job;
   accepts : 'job -> bool;
+  undecodable : [ `Set_aside | `Discard ];
 }
 
 type failure_note = { attempts : int; last : Fail.t }
@@ -293,7 +331,9 @@ let decode_record t id =
         match t.kind.decode b with
           | Some j -> `Job j
           | None ->
-              Records.set_aside t.log id;
+              (match t.kind.undecodable with
+                | `Set_aside -> Records.set_aside t.log id
+                | `Discard -> Records.discard t.log id);
               `Gone)
     | exception ((Stop.Stopping | Rt.Cancelled) as e) -> raise e
     | exception e -> `Unreadable (Fail.classify e)

@@ -84,15 +84,15 @@ Every copy skips per-store caches (folder index objects, which describe the stor
 ```
 
 - The last shape is a **collection delete**, appended by a collecting owner ([gc §5.5](gc.md#55-the-collector-phase-by-phase)); `generation` is the odd collection generation of that run ([02 §2.12](../02-remote-model.md#212-collection-run-record-and-generation-json)). `run`, `shard` and `generation` are present together or not at all.
-- Readers MUST accept exactly these shapes. A record that does not decode, or names an invalid key, is set aside ([durable-queue §3.3](durable-queue.md#33-ordering-rules), R6).
+- Readers MUST accept exactly these shapes. A record that does not decode, or names an invalid key, is set aside ([durable-queue §3.3](durable-queue.md#33-ordering-rules), R6): renamed in its log to `<id>.bad`, or `<id>.bad.<n>` with the smallest free `n ≥ 2`, which never matches the record grammar.
 
 Records are named with the id grammar of [durable-queue §4.1](durable-queue.md#41-structure) and run in id order; files in a log directory that do not match the record grammar are ignored. The decoder reads fields by name and ignores any it does not know. A record without `run`, `shard` and `generation` is an ordinary job, and a record without a failure note has never failed.
 
 **Per-log lock files.** Readers SHOULD accept a file `<log dir>.owner` beside a log directory (meaning a per-log advisory lock, which is not part of the log): while one exists, the owner SHOULD hold its lock while it runs that log, and MAY delete it when no process holds it. Writers MUST NOT create one; the domain ownership lock is the claim.
 
-**Pending discards.** For a copy with a bucket function, the discard requests this owner wrote and has not yet seen consumed, each with its run, shard and keys: a durable log beside the job log, `<log dir>.discards/`, one record `{"run": "<run name>", "shard": "<sss>", "generation": <n>, "keys": [...]}` per request (§4.8).
+**Pending discards.** For a copy with a bucket function, the discard requests this owner wrote and has not yet seen consumed, each with its run, shard and keys: a durable log beside the job log, `<log dir>.discards/`, one record `{"run": "<run name>", "shard": "<sss>", "generation": <n>, "keys": [...]}` per request (§4.8). A record that does not decode is set aside as a job record is: the restore it owed is one `tsync mirror` makes up for.
 
-**Degraded.** A copy is **degraded** while any record of its log is parked ([durable-queue §4.7](durable-queue.md#47-parking-and-retry-of-parked-records)). The parked records are the durable evidence: a restart reports the same state. Status names each parked record with its last failure.
+**Degraded.** A copy is **degraded** while any record of its log is parked ([durable-queue §4.7](durable-queue.md#47-parking-and-retry-of-parked-records)), or while a set-aside record of its job log or of its pending discards exists. Those records are the durable evidence: a restart reports the same state. Status names each parked record with its last failure, and each set-aside record by its path.
 
 ### 3.4 Volatile state (the owner, per copy)
 
@@ -473,7 +473,7 @@ for each corruption marker (store S, chunk c), sequentially:
 
 **S7 (one runner).** Only the owner runs a log (P1), and ownership is exclusive on a machine.
 
-**S8 (visible degradation).** A copy is reported degraded exactly while a record of its log is parked, and parked records survive restarts.
+**S8 (visible degradation).** A copy is reported degraded exactly while a record of its log is parked or set aside, and both survive restarts.
 
 **S9 (a copy decides nothing).** Every read that can set what a client knows of the main, check a guard or order a commit is answered by the main (§4.6), and every conditional write is evaluated by it (§4.2).
 
@@ -499,7 +499,7 @@ for each corruption marker (store S, chunk c), sequentially:
 | Chunk forward lost or refused admission | Nothing owed | The manifest's job fetches the chunk |
 | Copy down for hours | Records accumulate on disk; the head retries with backoff | Automatic when the link returns |
 | Copy refuses a job | Record parked; copy degraded | Automatic retry once the cause clears; operator repair otherwise |
-| A record does not decode | Record set aside ([durable-queue §3.3](durable-queue.md#33-ordering-rules), R6); copy degraded | Operator |
+| A record does not decode | Record set aside ([durable-queue §3.3](durable-queue.md#33-ordering-rules), R6); copy degraded, status gives the record's path | Operator: `tsync mirror` copies what the job or the restore would have, then deleting the file ends the report. Mirror never deletes, so a lost delete leaves its objects on the copy |
 | Source names a chunk no main holds | Job parked as CORRUPT, naming the key | Integrity repair on the main; the parked retry then completes |
 | Main down | Chunk reads fail over; every other read and every composite write fails; guarded writes and job runs wait | Automatic on return |
 | Collection delete re-check finds a key live | Key dropped from the delete | None needed |

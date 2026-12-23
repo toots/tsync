@@ -149,10 +149,14 @@ let sync b (d : domain_body) =
     (fun reason ->
       row b "  " "SYNC FAILING" (reason ^ "; retried until it runs"))
     s.failing;
-  if d.set_aside > 0 then
-    row b "  " "SET ASIDE"
-      (plural d.set_aside "record" "records"
-      ^ " that cannot be read, kept and never run")
+  List.iter
+    (fun (e : set_aside) ->
+      row b "  " "UNREADABLE EDIT"
+        (Printf.sprintf
+           "%s: its unpublished changes cannot be read; what remains is at %s, \
+            and deleting that file ends this warning"
+           e.file e.path))
+    d.set_aside
 
 let queues b (q : queues) =
   if q.pending_files > 0 then
@@ -262,7 +266,14 @@ let backend b (be : backend) =
                  (Option.fold ~none:""
                     ~some:(fun e -> ", done in at most " ^ duration e)
                     j.eta)))
-          c.current))
+          c.current);
+      List.iter
+        (fun path ->
+          row b "    " "UNREADABLE JOB"
+            (Printf.sprintf
+               "a copy job cannot be read; run tsync mirror, then delete %s"
+               path))
+        c.set_aside)
     be.copies;
   Option.iter (traffic b "    ") be.traffic
 

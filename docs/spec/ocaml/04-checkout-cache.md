@@ -71,7 +71,7 @@ Companion to [../04-checkout-cache.md](../04-checkout-cache.md). Not normative. 
   Manifest.t`: an Uploaded edit always carries the manifest its upload built, and every mutation
   in `Local_ops` writes `state = Owed`.
 - **Any file of the staged tree that decodes is an edit, whatever its name**; `Staged.fold`
-  yields the rest as `` `Bad ``. The set-aside prefix is an internal leaf, so no user name escapes
+  yields the rest as `` `Bad ``, each with the file it stood for (`stood_for`). The set-aside prefix is an internal leaf, so no user name escapes
   to it (A-1.9). `Engine.recover` reads a bad manifest's bytes before renaming it: its bodies are
   named from those bytes.
 - **`with_meta` is reentrant by holder identity** (`Rt.self`, `Rt.same`), so a request handler

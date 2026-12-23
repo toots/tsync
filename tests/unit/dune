@@ -578,3 +578,35 @@
  (alias runtest)
  (action
   (diff dqueue_urgent_test.expected dqueue_urgent_test.output)))
+
+(executable
+ (name dqueue_discard_test)
+ (modules dqueue_discard_test)
+ (libraries test_support tsync_core unix))
+
+(rule
+ (with-stdout-to
+  dqueue_discard_test.output
+  (run ./dqueue_discard_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff dqueue_discard_test.expected dqueue_discard_test.output)))
+
+(executable
+ (name dqueue_set_aside_twice_test)
+ (modules dqueue_set_aside_twice_test)
+ (libraries tsync_core unix))
+
+(rule
+ (with-stdout-to
+  dqueue_set_aside_twice_test.output
+  (run ./dqueue_set_aside_twice_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff
+   dqueue_set_aside_twice_test.expected
+   dqueue_set_aside_twice_test.output)))

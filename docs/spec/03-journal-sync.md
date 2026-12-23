@@ -219,9 +219,17 @@ Under `<data_dir>/sync/<domain>/`, each written by durable replace, in the order
 - `before`: the before-value, after the arrival, of each key the arrival fetched or created, in
   the encoding of §2.8 (`"drop":true` in place of `before` for a key that ends with none). Keys
   the arrival did not touch are not listed and are left as they are.
-An unparseable in-flight or arrival record is set aside
-([durable-queue.md](algorithms/durable-queue.md) R6); the client then arrives by state before it
-pushes again.
+An unparseable position, in-flight record or arrival record is discarded
+([durable-queue.md](algorithms/durable-queue.md) R6), and the client arrives by state before it
+pushes again. The need is held in memory. The client also releases its position, durably, before
+it releases the record, since a client with no position arrives by state
+([publication.md](algorithms/publication.md) §4.4). Two limits stand:
+
+- A restart keeps the need only while no position is written again before the arrival by state
+  completes. The recovery of an arrival record or of an in-flight record writes one, as does a
+  cycle that was under way, and the need is then lost with the process.
+- A lazy tree does not act on the need: it keeps one position per folder and releases none. There
+  nothing makes up for a discarded record, and its key stays as the crash left it.
 
 ### 2.8 Before-values (local)
 
@@ -237,7 +245,14 @@ made durable as [publication.md](algorithms/publication.md) §4.1 says, and remo
   alone differs from it. The presence of a record is what makes a key pending. `before` is the main's value at the key as
   this client last knew it ([publication.md](algorithms/publication.md) §3.2).
 - Local only: a before-value reaches the store only as the `before` of a command.
-- An unparseable record is set aside, and the client arrives by state before it pushes again. A
+- An unparseable record, or one whose name does not follow from its key, is discarded as §2.7
+  says: the position is released first, and the client arrives by state before it pushes again.
+  Its key is no longer pending, so the arrival returns it to what the main holds. An edit of
+  content is not lost, since a staged edit with no before-value is given one at owner start
+  ([04](04-checkout-cache.md) §4.10 step 5). A delete that was not yet published is undone. A
+  rename that was not yet published is pending at two keys: without the source's record it ends as
+  a copy, and without the destination's it ends as a delete, whose content stays among the file's
+  versions on the store until they expire. A
   record whose `before` alone does not parse keeps its key pending with an **unknown** before-value,
   which differs from every value. A client writes one, as `"before":"unknown"`, for a file key
   whose value it cannot read from its own tree (a mirror entry that does not decode). A key with an
@@ -420,9 +435,10 @@ An implementation MUST exhibit:
   fetch.
 - **Tree head.** Absent reads as 0; it is never written lower than it was read.
 - **Local records.** The position, in-flight record, arrival record and before-values are written
-  by durable replace; an absent position reads as none; an unparseable record is set aside and
-  leads to an arrival by state before the next push; a before-value record's name follows from its
-  key.
+  by durable replace; an absent position reads as none; an unparseable record is logged with its
+  bytes and released, the position with it, and the next cycle arrives by state; the position is
+  still absent after a restart with no arrival or in-flight record to recover; a before-value
+  record's name follows from its key.
 - **Applied log.** `since` returns oldest first, is exclusive of the anchor, sets `more` only when
   entries remain, crosses shard boundaries, and answers stale for an anchor not kept; a torn line
   does not stop the reader; the head is found past a line longer than any read-ahead window;

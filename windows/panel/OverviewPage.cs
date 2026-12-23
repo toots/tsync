@@ -295,7 +295,6 @@ namespace Tsync.Panel
         {
             var queues = Json.Obj(body, "queues");
             var parked = Json.Num(queues, "parked");
-            var setAside = Json.Num(body, "setAside");
             var troubled = Json.List(body, "backends").Where(Stores.Problem).ToList();
             var rows = new List<UIElement>();
             var warning = Theme.Brush("WarningBrush");
@@ -303,8 +302,9 @@ namespace Tsync.Panel
                 rows.Add(Ui.InfoRow(Glyphs.Retry, Format.Count(parked, "upload") + " waiting to be retried",
                     Json.Str(queues, "lastError"), warning,
                     trailing: Ui.Button("Retry now", null, () => Act(Json.Make(("action", "retry"))))));
-            if (setAside > 0)
-                rows.Add(Ui.InfoRow(Glyphs.Archive, Format.Count(setAside, "unreadable record") + " set aside", "Kept and never run.", warning));
+            foreach (var edit in Json.List(body, "setAside"))
+                rows.Add(Ui.InfoRow(Glyphs.Archive, Json.Str(edit, "file") + ": unpublished changes cannot be read",
+                    "What remains is at " + Json.Str(edit, "path") + ". Deleting that file ends this warning.", warning));
             foreach (var store in troubled)
                 rows.Add(Ui.InfoRow(Glyphs.Disconnect, Json.Str(store, "name"),
                     Stores.Damaged(store) > 0 && !Stores.Down(store) && !Stores.Unreachable(store)

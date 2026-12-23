@@ -311,17 +311,13 @@ let () =
   p "an unparseable arrival reads as none: %b\n"
     (Sync_state.arrival damaged = None);
   p
-    "after two unparseable records: pending %d, needs a state read %b, set \
-     aside %s\n"
+    "after two unparseable records: pending %d, needs a state read %b, the \
+     torn before-value left on disk %b, the arrival %b\n"
     (Sync_state.pending_count damaged)
     (Sync_state.needs_state damaged)
-    (String.concat " "
-       (List.filter
-          (fun n -> String.ends_with ~suffix:".bad" n)
-          (List.sort compare
-             (Fs.readdir before_dir
-             @ Fs.readdir
-                 (List.fold_left Filename.concat data_dir ["sync"; "photos"])))));
+    (Fs.exists (Filename.concat before_dir ("d-" ^ Folder_id.to_string sub)))
+    (Fs.exists
+       (List.fold_left Filename.concat data_dir ["sync"; "photos"; "arrival"]));
   Sync_state.state_read damaged;
   Sync_state.set_file damaged (at "one.jpg") (Some Unknown);
   List.iter
@@ -355,7 +351,7 @@ let () =
   p "a folder key: %s\n"
     (match Local_ops.upload_kind.decode {|{"folder":"3f9a0c1b2d4e-40a"}|} with
       | Some _ -> "accepted"
-      | None -> "set aside");
+      | None -> "discarded");
   let intent =
     Local_ops.encode_intent
       (Op.Rename
@@ -375,7 +371,7 @@ let () =
   p "an op this reader does not know: %s\n"
     (match Local_ops.decode_intent {|{"op":{"op":"chmod","key":"a"}}|} with
       | Some _ -> "run"
-      | None -> "set aside");
+      | None -> "discarded");
   p "\n== staged manifests (04 §2.5)\n";
   let ex =
     {|{"v":3,"name":"report.txt","size":34,"mtimeNs":1727600000250000000,"createdNs":1727500000000000000,"chunkSize":8,"slots":[{}, {"u":"9f3c1a2b4d5e6f70"}, {"u":"9f3c1a2b4d5e6f70","o":8}, {"z":true}]}|}

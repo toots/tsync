@@ -247,8 +247,9 @@ For local files the system relies on (position, before-values, in-flight and arr
 applied log, folder-id index, durable-queue records):
 
 - ENOENT → ABSENT, and the owner's rule for "none recorded" applies.
-- Undecodable → CORRUPT: set aside, surfaced, never deleted; the owning file states how to
-  proceed.
+- Undecodable → CORRUPT: set aside and surfaced, or logged and discarded, as
+  [durable-queue](durable-queue.md) R6 says for each kind; the owning file states what makes up
+  for a discarded one.
 - Any other failure → classified by §4.1. The consumer MUST NOT proceed as if the file were
   absent. (A transient read error of a before-value taken as "none" would make a pending change look
   like the main's and let the next arrival overwrite it.)
