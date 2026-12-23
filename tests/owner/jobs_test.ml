@@ -64,7 +64,12 @@ let () =
           composite =
             Composite.create
               ~timing:
-                { discard_poll = 0.2; probe_poll = 0.05; probe_wait = 0.5 }
+                {
+                  Composite.default_timing with
+                  discard_poll = 0.2;
+                  probe_poll = 0.05;
+                  probe_wait = 0.5;
+                }
               ~domain:d
               ~data_dir:(Filename.concat root "bucket-data")
               ~owner:true ~poke:ignore

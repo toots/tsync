@@ -570,3 +570,18 @@
  (alias runtest)
  (action
   (diff pending_page_test.expected pending_page_test.output)))
+
+(executable
+ (name copy_stall_test)
+ (modules copy_stall_test)
+ (libraries tsync_core tsync_store unix))
+
+(rule
+ (with-stdout-to
+  copy_stall_test.output
+  (run ./copy_stall_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff copy_stall_test.expected copy_stall_test.output)))

@@ -56,10 +56,16 @@ val escape_name : string -> string
 type t
 
 (** How often the owner checks its pending discard requests, and how the
-    bucket-function probe polls and how long it waits. *)
-type timing = { discard_poll : float; probe_poll : float; probe_wait : float }
+    bucket-function probe polls and how long it waits. [stall_warning] is the
+    copy queues' ({!Dqueue.stalled}). *)
+type timing = {
+  discard_poll : float;
+  probe_poll : float;
+  probe_wait : float;
+  stall_warning : float;
+}
 
-(** 60 s, 5 s and 180 s. *)
+(** 60 s, 5 s, 180 s and {!Dqueue.stall_warning}. *)
 val default_timing : timing
 
 (** [data_dir] holds the copies' job logs under

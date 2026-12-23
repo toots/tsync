@@ -43,7 +43,7 @@ let () =
   let dir = Filename.temp_dir "tsync-sending" "" in
   let body = 40 * 1024 * 1024 in
   Rt.run_sync (fun () ->
-      let case name ~reading =
+      let case ?pace ?(body = body) name ~reading =
         let listener = Unix.socket PF_INET SOCK_STREAM 0 in
         Unix.bind listener (ADDR_INET (Unix.inet_addr_loopback, 0));
         Unix.listen listener 1;
@@ -67,7 +67,7 @@ let () =
             Atomic.set ended
               (Some
                  (match
-                    Client.request endpoint ~meth:"PUT"
+                    Client.request endpoint ?pace ~meth:"PUT"
                       ~body:(Bigstring.create body) "/chunk"
                   with
                    | r -> Printf.sprintf "HTTP %d" r.status
@@ -89,5 +89,10 @@ let () =
         Unix.close listener
       in
       case "a slow peer" ~reading:true;
+      case "a slow governor" ~reading:true ~body:(1024 * 1024)
+        ~pace:(fun remaining ->
+          (* Slower than the peer, so no wait for the answer follows. *)
+          Rt.sleep 0.15;
+          min remaining 32768);
       case "a peer that takes nothing" ~reading:false);
   Fs.rm_rf dir

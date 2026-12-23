@@ -521,7 +521,10 @@ At the level of one queue:
   is run.
 - A queue with a job running or due and no progress for `STALL_WARNING` warns once that it is stalled,
   and status says so until it moves. Progress is a job starting or ending, a chunk of a job done, or a
-  request body still being taken by the network, so one long upload is no stall. A job waiting for
+  request body still being taken by the network, so one long upload is no stall, however small the
+  slices the governor grants. A job that asks about many keys progresses with each answer. Time the
+  process did not run, such as the machine's sleep, does not count. The head of an ordered queue is
+  due once recorded, so one whose record cannot be read in time is a stall too. A job waiting for
   its backoff is not due, and a paused queue is not stalled.
 - A paused queue runs nothing; its records stay on disk and are loaded.
 - A stop wakes every backoff sleep and link wait at once; they end with STOPPING, which is never

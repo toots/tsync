@@ -161,7 +161,8 @@ val retrying : 'job t -> (string * failure_note) list
 val progressed : 'job t -> unit
 
 (** The seconds since the last progress, once a job is due and they reach
-    [stall_warning]; [None] while paused or stopping. The queue also logs a
+    [stall_warning]; [None] while paused or stopping. Time the process did not
+    run, such as the machine's sleep, does not count. The queue also logs a
     warning once per stall. *)
 val stalled : 'job t -> float option
 

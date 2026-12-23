@@ -8,4 +8,7 @@ a job that advances: stalled false, warnings 0
 a job whose bytes are being sent: stalled false, warnings 0
   once it ended: stalled false
 a job that fails and waits: stalled false, warnings 0
+an ordered queue stuck reading its next job: stalled true, warnings 1
+  once it ended: stalled false
+an ordered job that fails and waits: stalled false, warnings 0
 a paused queue: stalled false, warnings 0

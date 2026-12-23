@@ -67,7 +67,13 @@ let () =
   Rt.run_sync (fun () ->
       let c =
         Composite.create
-          ~timing:{ discard_poll = 0.2; probe_poll = 0.05; probe_wait = 0.5 }
+          ~timing:
+            {
+              Composite.default_timing with
+              discard_poll = 0.2;
+              probe_poll = 0.05;
+              probe_wait = 0.5;
+            }
           ~domain:d
           ~data_dir:(Filename.concat root "data")
           ~owner:true ~poke:ignore
@@ -169,7 +175,13 @@ let () =
       let on = Atomic.make true in
       let c =
         Composite.create
-          ~timing:{ discard_poll = 0.2; probe_poll = 0.05; probe_wait = 0.5 }
+          ~timing:
+            {
+              Composite.default_timing with
+              discard_poll = 0.2;
+              probe_poll = 0.05;
+              probe_wait = 0.5;
+            }
           ~domain:d
           ~data_dir:(Filename.concat root "data-main")
           ~owner:true ~poke:ignore

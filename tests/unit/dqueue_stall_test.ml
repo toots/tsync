@@ -48,7 +48,8 @@ let () =
   Atomic.set Log.sink (fun level _ ->
       if level = Log.Warn then Atomic.incr warnings);
   Rt.run_sync (fun () ->
-      let case ?(ordered = false) ?(paused = false) ?meanwhile name run =
+      let case ?(ordered = false) ?(paused = false) ?(kind = kind) ?meanwhile
+          name run =
         Atomic.set warnings 0;
         let release = Rt.Promise.create () in
         let q =
@@ -88,6 +89,22 @@ let () =
               Rt.Promise.await));
       ignore
         (case "a job that fails and waits" (fun _ ->
+             raise
+               (Fail.E
+                  (Fail.make Fail.Load ~retry_after:60. "asked to come back"))));
+      let unread = Rt.Promise.create () in
+      let decode b =
+        Rt.Promise.await unread;
+        Some b
+      in
+      let stuck =
+        case ~ordered:true ~kind:{ kind with decode }
+          "an ordered queue stuck reading its next job" Rt.Promise.await
+      in
+      Rt.Promise.resolve unread ();
+      ignore (ends stuck);
+      ignore
+        (case ~ordered:true "an ordered job that fails and waits" (fun _ ->
              raise
                (Fail.E
                   (Fail.make Fail.Load ~retry_after:60. "asked to come back"))));
