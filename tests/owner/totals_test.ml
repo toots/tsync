@@ -94,6 +94,7 @@ let () =
           checksum = None;
         }
       in
+      let whole_listings = Atomic.make 0 in
       let large =
         {
           store with
@@ -103,7 +104,9 @@ let () =
                 ( max_keys,
                   String.split_on_char '/' (Key.prefix_to_string prefix) )
               with
-                | Some n, _ -> List.init n (entry "000")
+                | Some n, _ ->
+                    Atomic.incr whole_listings;
+                    List.init n (entry "000")
                 | None, [_; _; "chunks"; shard; _] ->
                     [entry shard 1; entry shard 2]
                 | None, _ -> []);
@@ -119,5 +122,6 @@ let () =
           wait (tries - 1))
         else r
       in
-      p "a large store  %s" (shown (wait 500)));
+      p "a large store  %s" (shown (wait 500));
+      p "its whole chunk area was listed %d times" (Atomic.get whole_listings));
   Fs.rm_rf root

@@ -723,7 +723,8 @@ asked for its own figures asks nobody. A failed answer becomes a process entry
   serves:[domains]}`, `process {cpuSeconds, cpuPercent, cpuPercentAvg, rssBytes, privateBytes,
   swappedBytes, heapBytes, topHeapBytes, stacksBytes?, minorCollections, majorCollections}`, `pools
   [{name, inFlight, waiting, max}]` (the process's bounded pools of slots, one row per name, summed over
-  the pools that share it; the text form shows those with a waiter), `uplinks`, `traffic`, `recentErrors [{t, level, message}]`
+  the pools that share it; the text form shows those with a waiter; a name says what the slots are for
+  and never a host, since a listener shows this to the holder of one domain's secret), `uplinks`, `traffic`, `recentErrors [{t, level, message}]`
   (the last 50 warnings and errors). `cpuPercent` covers the interval since the previous report
   (reports under 1 s apart reuse it; the first is the lifetime average);
 - a domain body from its owner: `name`, `settings {versioning, symlinks, chunkSize, cacheChunkSize,

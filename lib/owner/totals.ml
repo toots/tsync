@@ -23,7 +23,8 @@ let create () =
 let shards = 4096
 let sampled_every = 64
 
-(* A sample of a store this small says little: its one listing counts it. *)
+(* A sample of a store this small says little: one listing counts it, made only
+   once the sample says so, since a local store reads a whole area to list it. *)
 let small_store = 5000
 
 (* ponytail: the manifest listing is held whole, a few hundred bytes an object;
@@ -40,20 +41,19 @@ let count (store : Store.t) d ~exact =
       in
       area (shard + every) (chunks + List.length listed, bytes + bytes_of listed))
   in
+  let ((chunks, _) as sampled) = area 0 (0, 0) in
   let small =
-    if exact then None
+    if exact || chunks > small_store then None
     else (
+      Stop.check ();
       let listed =
         store.list_prefix ~max_keys:(small_store + 1) (Key.chunks d)
       in
-      if List.length listed > small_store then None else Some listed)
+      if List.length listed > small_store then None
+      else Some (List.length listed, bytes_of listed))
   in
   let whole = exact || small <> None in
-  let chunks, bytes =
-    match small with
-      | Some listed -> (List.length listed, bytes_of listed)
-      | None -> area 0 (0, 0)
-  in
+  let chunks, bytes = Option.value ~default:sampled small in
   Stop.check ();
   let manifests =
     List.fold_left
@@ -68,10 +68,10 @@ let walk t store d ~exact () =
   let result =
     match count store d ~exact with
       | c -> Ok c
-      | exception e ->
+      | exception e when Rt.is_cancelled e || e = Stop.Stopping ->
           Mutex.protect t.m (fun () -> t.walking <- false);
-          if Rt.is_cancelled e || e = Stop.Stopping then raise e;
-          Error (Fail.classify e).reason
+          raise e
+      | exception e -> Error (Fail.classify e).reason
   in
   Mutex.protect t.m (fun () ->
       t.walking <- false;
