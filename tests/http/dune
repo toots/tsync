@@ -97,3 +97,8 @@
  (alias runtest)
  (action
   (diff sending_progress_test.expected sending_progress_test.output)))
+
+(rule
+ (alias runtest-serial)
+ (action
+  (diff sending_progress_test.expected sending_progress_test.output)))

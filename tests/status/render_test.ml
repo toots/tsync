@@ -143,7 +143,15 @@ let gcs : backend =
     health = Up;
     disk = None;
     copies =
-      Some { owed = 0; parked = 0; set_aside = []; stalled = None; rate = 0.; current = None };
+      Some
+        {
+          owed = 0;
+          parked = 0;
+          set_aside = [];
+          stalled = None;
+          rate = 0.;
+          current = None;
+        };
     traffic =
       Some { up_bytes = 0; up_rate = 0.; down_bytes = 92; down_rate = 4. };
     totals = None;

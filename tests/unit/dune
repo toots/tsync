@@ -626,6 +626,11 @@
  (action
   (diff dqueue_stall_test.expected dqueue_stall_test.output)))
 
+(rule
+ (alias runtest-serial)
+ (action
+  (diff dqueue_stall_test.expected dqueue_stall_test.output)))
+
 ; Windows has no signal that stops a process.
 
 (executable
@@ -645,6 +650,13 @@
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff dqueue_sleep_test.expected dqueue_sleep_test.output)))
+
+(rule
+ (alias runtest-serial)
  (enabled_if
   (<> %{os_type} Win32))
  (action
