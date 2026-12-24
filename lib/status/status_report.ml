@@ -85,12 +85,21 @@ type listener = {
 type log_line = { t : float; level : level; message : string }
 [@@deriving yojson { strict = false }]
 
+type pool = {
+  name : string;
+  in_flight : int; [@key "inFlight"]
+  waiting : int;
+  max : int;
+}
+[@@deriving yojson { strict = false }]
+
 type self = {
   server : server;
   usage : usage; [@key "process"]
   uplinks : Uplink.link_status list; [@default []]
   traffic : traffic option; [@default None]
   recent_errors : log_line list; [@key "recentErrors"] [@default []]
+  pools : pool list; [@default []]
   listener : listener option; [@default None]
 }
 [@@deriving yojson { strict = false }]
@@ -282,6 +291,17 @@ let config_to_yojson, config_of_yojson =
                l)
       | _ -> None)
 
+type totals = {
+  exact : bool;
+  refreshing : bool;
+  chunks : int option; [@default None]
+  bytes : int option; [@default None]
+  manifests : int option; [@default None]
+  sampled_ago : float option; [@key "sampledSecondsAgo"] [@default None]
+  error : string option; [@default None]
+}
+[@@deriving yojson { strict = false }]
+
 type backend = {
   name : string;
   kind : string; [@key "type"]
@@ -294,6 +314,7 @@ type backend = {
   disk : disk option; [@default None]
   copies : copies option; [@default None]
   traffic : traffic option; [@default None]
+  totals : totals option; [@default None]
 }
 [@@deriving yojson { strict = false }]
 
@@ -376,12 +397,57 @@ type warning = {
 }
 [@@deriving yojson { strict = false }]
 
+(* 07 §5.5: grouped by (level, message), newest first. *)
+let warnings_of (processes : process list) =
+  let selves =
+    List.filter_map
+      (fun (p : process) ->
+        match (p.pid, p.self) with
+          | Some pid, Some s -> Some (pid, s)
+          | _ -> None)
+      processes
+  in
+  let groups = Hashtbl.create 16 in
+  List.iter
+    (fun (pid, (s : self)) ->
+      List.iter
+        (fun (l : log_line) ->
+          let key = (l.level, l.message) in
+          let w : warning =
+            match Hashtbl.find_opt groups key with
+              | Some (w : warning) ->
+                  {
+                    w with
+                    count = w.count + 1;
+                    first = Float.min w.first l.t;
+                    last = Float.max w.last l.t;
+                    pids =
+                      (if List.mem pid w.pids then w.pids else pid :: w.pids);
+                  }
+              | None ->
+                  {
+                    level = l.level;
+                    message = l.message;
+                    count = 1;
+                    first = l.t;
+                    last = l.t;
+                    pids = [pid];
+                  }
+          in
+          Hashtbl.replace groups key w)
+        s.recent_errors)
+    selves;
+  List.sort
+    (fun (a : warning) b -> Float.compare b.last a.last)
+    (Hashtbl.fold (fun _ w acc -> w :: acc) groups [])
+
 type presented = { domain : string; frontend : frontend }
 [@@deriving yojson { strict = false }]
 
 type answer = {
   domains : domain list; [@default []]
   presented : presented list; [@default []]
+  jobs : job list; [@default []]
   self : self;
 }
 [@@deriving yojson { strict = false }]

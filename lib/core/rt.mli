@@ -169,6 +169,9 @@ module Semaphore : sig
 
   (** Name, slots held, waiters, width. *)
   val stats : t -> string * int * int * int
+
+  (** Every living semaphore of the process that was given a name. *)
+  val named : unit -> t list
 end
 
 (**/**)

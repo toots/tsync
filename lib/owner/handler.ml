@@ -11,7 +11,12 @@ type hooks = {
 let no_hooks =
   { changed = ignore; reannounce = ignore; frontend = (fun () -> None) }
 
-type running = { id : int; kind : string; cancelled : bool Atomic.t }
+type running = {
+  id : int;
+  kind : string;
+  cancelled : bool Atomic.t;
+  row : unit -> Tsync_status.Status_report.job;
+}
 
 type t = {
   domain : Tsync_domain.Domain.t;
@@ -847,33 +852,36 @@ let job_progress ~started = function
 
 (* 07 §4.6: a missing supervisor is the ordinary case, and reporting never
    decides whether a job runs. *)
-let send_report t ~kind ~state ~error ~progress ~step =
-  match
-    Tsync_status.Status_report.job_to_yojson
-      {
-        pid = Pid.self ();
-        kind;
-        domain = Some (domain_name t);
-        state;
-        error;
-        progress;
-        step;
-      }
-  with
+let send_report job =
+  match Tsync_status.Status_report.job_to_yojson job with
     | `Assoc fields ->
         Ipc.advisory
           (Tsync_config.Paths.supervisor_socket ())
           (`Assoc (("action", `String "report") :: fields))
     | _ -> ()
 
-(* 07 §2.5. ponytail: one job per domain at a time, so jobs that would not
-   conflict wait too; a conflict table if that ever matters. *)
+(* 07 §2.5: one job per domain at a time. *)
 let run_job t ~send ~narrate job =
+  let kind = Jobs.kind job in
+  let latest = Atomic.make ("", None) and started = Rt.now () in
+  let row state error : Tsync_status.Status_report.job =
+    let text, fraction = Atomic.get latest in
+    {
+      pid = Pid.self ();
+      kind;
+      domain = Some (domain_name t);
+      state;
+      error;
+      progress = job_progress ~started fraction;
+      step = (if text = "" || state <> `Running then None else Some text);
+    }
+  in
   let me =
     {
       id = Atomic.fetch_and_add job_ids 1 + 1;
-      kind = Jobs.kind job;
+      kind;
       cancelled = Atomic.make false;
+      row = (fun () -> row `Running None);
     }
   in
   if not (Atomic.compare_and_set t.running None (Some me)) then
@@ -882,13 +890,7 @@ let run_job t ~send ~narrate job =
         | Some j -> Printf.sprintf "tsync %s (job %d)" j.kind j.id
         | None -> "another job")
       (domain_name t);
-  let latest = Atomic.make ("", None) and started = Rt.now () in
-  let report state ?error () =
-    let text, fraction = Atomic.get latest in
-    send_report t ~kind:me.kind ~state ~error
-      ~progress:(job_progress ~started fraction)
-      ~step:(if text = "" || state <> `Running then None else Some text)
-  in
+  let report state ?error () = send_report (row state error) in
   let finished = Atomic.make false in
   (* Pitfall C-7.10: everything after the claim runs under the finally that
      frees the slot, which it does before anything that can raise. *)
@@ -1149,7 +1151,13 @@ let act : type a. t -> send:(Protocol.line -> unit) -> a Protocol.request -> a =
           new_machines = Vault.announced t.vault;
           vault_backup_overdue = Vault.backup_overdue t.domain;
         }
-    | Stats args -> t.stats args
+    | Stats args ->
+        {
+          (t.stats args) with
+          jobs =
+            Option.to_list
+              (Option.map (fun j -> j.row ()) (Atomic.get t.running));
+        }
     | Stop -> t.stop ()
     | Poll -> Rt.spawn ~name:"poll" E.poll
     | Wake -> E.nudge ()

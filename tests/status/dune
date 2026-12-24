@@ -2,6 +2,7 @@
 
 (executable
  (name render_test)
+ (modules render_test)
  (libraries tsync_status tsync_store yojson))
 
 (rule
@@ -14,3 +15,18 @@
  (alias runtest)
  (action
   (diff render_test.expected render_test.output)))
+
+(executable
+ (name pool_names_test)
+ (modules pool_names_test)
+ (libraries tsync_core tsync_http tsync_status))
+
+(rule
+ (with-stdout-to
+  pool_names_test.output
+  (run ./pool_names_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff pool_names_test.expected pool_names_test.output)))

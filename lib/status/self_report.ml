@@ -40,6 +40,24 @@ let load_avg () =
             | one :: _ -> float_of_string_opt one
             | [] -> None))
 
+(* Pools that share a name (one per domain or host) are one row. *)
+let pools () =
+  let add rows s =
+    let name, held, waiting, width = Rt.Semaphore.stats s in
+    let same (p : Status_report.pool) = p.name = name in
+    match List.partition same rows with
+      | [p], rest ->
+          {
+            p with
+            in_flight = p.in_flight + held;
+            waiting = p.waiting + waiting;
+            max = p.max + width;
+          }
+          :: rest
+      | _ -> { name; in_flight = held; waiting; max = width } :: rows
+  in
+  List.sort compare (List.fold_left add [] (Rt.Semaphore.named ()))
+
 let self ?traffic ?listener ~role ~serves () : Status_report.self =
   let now = Unix.gettimeofday () in
   let u = Usage.sample () in
@@ -78,4 +96,5 @@ let self ?traffic ?listener ~role ~serves () : Status_report.self =
         (fun (t, level, message) -> { Status_report.t; level; message })
         (Log.recent ());
     listener;
+    pools = pools ();
   }

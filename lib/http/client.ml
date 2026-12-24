@@ -113,7 +113,7 @@ let endpoint ?ca_file ?(max_connections = 32) ?spill url =
     base;
     url;
     idle = Atomic.make [];
-    slots = Rt.Semaphore.create ~name:("http " ^ host) max_connections;
+    slots = Rt.Semaphore.create ~name:"requests" max_connections;
     spill = spill_of spill;
   }
 

@@ -38,8 +38,8 @@ Code: `lib/frontends/http_proxy/` (`store_server.ml`, `share_server.ml`, `watch_
   awaiting a slot, together), the two byte totals and the tallies. It has `shares_in_flight` and
   `shares_max`, and no `dataWaiting` nor `requestsPerSec`.
 - **Status collection** asks the owner socket of each verified route for
-  `Stats ("frontend" :: arg)`, not a list of peer sockets. The `totals` arguments are forwarded and
-  the owners ignore them ([07](../07-daemon-cli.md)).
+  `Stats ("frontend" :: arg)`, not a list of peer sockets. The `totals` arguments are forwarded, and
+  the owners count (`Totals`).
 - **Memory.** A bulk answer is encoded whole (`Proxy_wire.encode_bodies`, `encode_folders`) after
   reading eight bodies at a time inside one slot; for a client sending `Proxy_wire.partial_header`
   a get-multi answer stops once it holds `bulk_answer_budget`. A share response holds a share slot

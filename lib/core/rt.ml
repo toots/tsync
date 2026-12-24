@@ -522,9 +522,36 @@ module Semaphore = struct
     name : string;
   }
 
+  (* Weak, so that a pool still dies with its owner. *)
+  let registry_m = Mutex.create ()
+  let registry : t Weak.t list ref = ref []
+
+  let living () =
+    List.filter_map
+      (fun w -> Option.map (fun t -> (w, t)) (Weak.get w 0))
+      !registry
+
+  let register t =
+    let w = Weak.create 1 in
+    Weak.set w 0 (Some t);
+    Mutex.protect registry_m (fun () ->
+        registry := w :: List.map fst (living ()))
+
+  let named () = Mutex.protect registry_m (fun () -> List.map snd (living ()))
+
   let create ?(name = "") n =
     let n = max 1 n in
-    { m = Mutex.create (); avail = n; max = n; waiters = Queue.create (); name }
+    let t =
+      {
+        m = Mutex.create ();
+        avail = n;
+        max = n;
+        waiters = Queue.create ();
+        name;
+      }
+    in
+    if name <> "" then register t;
+    t
 
   let try_acquire t =
     Mutex.protect t.m (fun () ->

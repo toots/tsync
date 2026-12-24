@@ -1,0 +1,9 @@
+first asked    estimate: refreshing true, chunks -, bytes -, manifests -, sampled false, error -
+a small store  exact: refreshing false, chunks 3, bytes 15, manifests 2, sampled true, error -
+every shard    exact: refreshing false, chunks 3, bytes 15, manifests 2, sampled true, error -
+asked again, listings made: 0
+reload         exact: refreshing true, chunks 3, bytes 15, manifests 2, sampled true, error -
+recounted      exact: refreshing false, chunks 3, bytes 15, manifests 3, sampled true, error -
+a failed count exact: refreshing false, chunks 3, bytes 15, manifests 3, sampled true, error listing is denied
+a large store  estimate: refreshing false, chunks 8192, bytes 40960, manifests 0, sampled true, error -
+its whole chunk area was listed 0 times

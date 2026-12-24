@@ -41,6 +41,13 @@ let self ?traffic ?listener ?(recent = []) ?(uplinks = []) ?stacks ?swapped
     traffic;
     recent_errors = recent;
     listener;
+    pools =
+      (if role <> "owner" then []
+       else
+         [
+           { name = "downloads"; in_flight = 8; waiting = 3; max = 8 };
+           { name = "forwards"; in_flight = 1; waiting = 0; max = 4 };
+         ]);
   }
 
 let settings : settings =
@@ -138,6 +145,7 @@ let gcs : backend =
       Some { owed = 0; parked = 0; set_aside = []; rate = 0.; current = None };
     traffic =
       Some { up_bytes = 0; up_rate = 0.; down_bytes = 92; down_rate = 4. };
+    totals = None;
   }
 
 let wan : Uplink.link_status =
@@ -505,6 +513,48 @@ let retrying : machine =
         healthy.domains;
   }
 
+(* 07 §5.5: each state of a store's totals, one store per state. *)
+let counted : machine =
+  let none =
+    {
+      exact = false;
+      refreshing = false;
+      chunks = None;
+      bytes = None;
+      manifests = None;
+      sampled_ago = None;
+      error = None;
+    }
+  in
+  let sample =
+    {
+      none with
+      chunks = Some 12800;
+      bytes = Some 53687091200;
+      manifests = Some 1;
+      sampled_ago = Some 90.;
+    }
+  in
+  let backends =
+    List.map
+      (fun (name, totals) -> { gcs with name; totals = Some totals })
+      [
+        ("counting", { none with refreshing = true });
+        ("estimate", sample);
+        ("exact", { sample with exact = true });
+        ("refreshing", { sample with refreshing = true });
+        ("failed", { none with error = Some "access denied" });
+        ("stale", { sample with error = Some "access denied" });
+      ]
+  in
+  {
+    healthy with
+    domains =
+      List.map
+        (function Answered d -> Answered { d with backends } | other -> other)
+        healthy.domains;
+  }
+
 let () =
   List.iter
     (fun (name, m) ->
@@ -515,4 +565,9 @@ let () =
            (Yojson.Safe.from_string
               (Yojson.Safe.to_string (machine_to_yojson m)))
         = Ok m))
-    [("healthy", healthy); ("degraded", degraded); ("retrying", retrying)]
+    [
+      ("healthy", healthy);
+      ("degraded", degraded);
+      ("retrying", retrying);
+      ("counted", counted);
+    ]

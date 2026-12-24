@@ -29,7 +29,7 @@ A command acts on one domain: paths naming two, or one that differs from `--doma
 
 | Command | Does |
 |---|---|
-| `tsync status [--json] [-w SECONDS]` | Report on everything tsync runs on this machine |
+| `tsync status [--json] [--totals [--exact] [--reload]] [-w SECONDS]` | Report on everything tsync runs on this machine. `--totals` adds how much each store holds, estimated from a sample, or counted in full with `--exact`; the count runs in the background, so ask again for its result. |
 | `tsync logs [-f] [-n N]` | Show the service log; the last 200 lines by default |
 | `tsync stop` | Stop it |
 | `tsync start [--mount PATH] [--tls system\|openssl\|native]` | Run in the foreground. `--mount` works with a single domain. |
