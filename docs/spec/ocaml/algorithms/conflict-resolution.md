@@ -22,7 +22,5 @@ Not normative.
 
 - **The file-rename refinement of §6 is not implemented**: a renamed file a peer edited is two
   files, as the theory gives.
-- **A name the local tree cannot hold (§4.1)** is not handled: an escape handle already used by
-  another name of the folder makes the arrival fail, and it is retried.
 - **The identity of a staged edit is not computed at the merge (§2)**: two clients writing the
   same bytes get a conflicted copy when the arrival comes before the upload.
