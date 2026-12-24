@@ -127,9 +127,11 @@ let () =
               cursor
         | Halted r -> "halted: " ^ r
       in
-      (* Unless [held], a busy lock is the test's own settles, which a slow
-         runner can catch holding it a moment, so it is waited out. *)
-      let run ?budget ?expiring ?verify ?keep ?cancelled ?(held = false) () =
+      (* Every session of this test starts here. Unless [held], a busy lock is
+         the test's own settles, which a slow runner can catch holding it a
+         moment, so it is waited out. *)
+      let collect ?budget ?expiring ?verify ?keep ?cancelled ?(held = false) ()
+          =
         let rec attempt tries =
           match Collector.run ?budget ?expiring ?verify ?keep ?cancelled c with
             | Error Busy when (not held) && tries > 0 ->
@@ -137,7 +139,15 @@ let () =
                 attempt (tries - 1)
             | result -> result
         in
-        match attempt 100 with
+        attempt 100
+      in
+      let refusal = function
+        | Collector.Busy -> "busy"
+        | Unsupported r -> "unsupported: " ^ r
+        | Refused r -> "refused: " ^ r
+      in
+      let run ?budget ?expiring ?verify ?keep ?cancelled ?held () =
+        match collect ?budget ?expiring ?verify ?keep ?cancelled ?held () with
           | Ok [st] ->
               p "run: %s; promoted %d, reclaimed %d (%d bytes)%s%s\n"
                 (outcome st.outcome) st.chunks_promoted st.chunks_reclaimed
@@ -151,15 +161,9 @@ let () =
                  else "");
               st.outcome
           | Ok _ -> failwith "one main expected"
-          | Error Busy ->
-              p "run: busy\n";
-              Halted "busy"
-          | Error (Unsupported r) ->
-              p "run: unsupported: %s\n" r;
-              Halted r
-          | Error (Refused r) ->
-              p "run: refused: %s\n" r;
-              Halted r
+          | Error e ->
+              p "run: %s\n" (refusal e);
+              Halted (refusal e)
       in
       let show_status () =
         List.iter
@@ -373,14 +377,14 @@ let () =
       in
       let reclaimed = ref 0 in
       let step ?expiring () =
-        match Collector.run ~budget:0. ?expiring c with
+        match collect ~budget:0. ?expiring () with
           | Ok [st] ->
               reclaimed := !reclaimed + st.chunks_reclaimed;
               st.outcome
-          | Error (Refused r) ->
-              p "  refused: %s\n" r;
-              Halted r
-          | _ -> Halted "failed"
+          | Ok _ -> failwith "one main expected"
+          | Error e ->
+              p "  %s\n" (refusal e);
+              Halted (refusal e)
       in
       ignore (step ~expiring ());
       p "after one unit: X saved %b, versions present %b %b %b\n" (x_saved ())
@@ -439,19 +443,15 @@ let () =
       let expired = ref 0 in
       let rec drain_far i =
         match
-          Collector.run ~budget:0.
-            ?expiring:(if i = 0 then Some [far] else None)
-            c
+          collect ~budget:0. ?expiring:(if i = 0 then Some [far] else None) ()
         with
           | Ok [st] -> (
               expired := !expired + st.versions_expired;
               match st.outcome with
                 | Suspended _ when i < 40 -> drain_far (i + 1)
                 | o -> o)
-          | Ok l -> Halted (Printf.sprintf "%d mains answered" (List.length l))
-          | Error Busy -> Halted "busy"
-          | Error (Unsupported r) -> Halted ("unsupported: " ^ r)
-          | Error (Refused r) -> Halted ("refused: " ^ r)
+          | Ok _ -> failwith "one main expected"
+          | Error e -> Halted (refusal e)
       in
       let o = drain_far 0 in
       p "run: %s, %d versions expired\n" (outcome o) !expired;
