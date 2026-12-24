@@ -1,6 +1,12 @@
 let backoff n = min 300. (0.5 *. (2. ** float_of_int (min 10 (max 0 (n - 1)))))
 let rearm_interval = 60.
 let settle_timeout = 60.
+let stall_warning = 60.
+
+(* ponytail: one clock for the process, so a queue stuck beside a busy one is
+   reported only once the busy one pauses; one per store if that hides a stall. *)
+let sent_at = Atomic.make neg_infinity
+let sent_bytes () = Atomic.set sent_at (Rt.now ())
 
 let valid_id s =
   s <> ""
@@ -221,6 +227,9 @@ type 'job t = {
   kind : 'job kind;
   ordered : bool;
   workers : int;
+  stall_warning : float;
+  progress_at : float Atomic.t;
+  watched_at : float Atomic.t;
   m : Mutex.t;
   wake : Rt.Signal.t;
   mutable order : Ids.t;
@@ -234,19 +243,24 @@ type 'job t = {
   mutable paused : bool;
   mutable started : bool;
   mutable active : int;
+  mutable resting : bool;
   mutable outcome_count : int;
   mutable last_failure_at : float;
   mutable run : string -> 'job -> cancel:bool Atomic.t -> unit;
   mutable completed : int;
 }
 
-let create ?(workers = 1) ~name ~ordered kind log =
+let create ?(workers = 1) ?(stall_warning = stall_warning) ~name ~ordered kind
+    log =
   {
     name;
     log;
     kind;
     ordered;
     workers = (if ordered then 1 else max 1 workers);
+    stall_warning;
+    progress_at = Atomic.make neg_infinity;
+    watched_at = Atomic.make neg_infinity;
     m = Mutex.create ();
     wake = Rt.Signal.create ();
     order = Ids.empty;
@@ -260,6 +274,7 @@ let create ?(workers = 1) ~name ~ordered kind log =
     paused = false;
     started = false;
     active = 0;
+    resting = false;
     outcome_count = 0;
     last_failure_at = neg_infinity;
     run = (fun _ _ ~cancel:_ -> ());
@@ -293,9 +308,12 @@ let enqueue_ready t ~now k =
           t.backoff <- Deadlines.add (s.not_before, k) t.backoff
       | _ -> Queue.push k t.ready)
 
+let progressed t = Atomic.set t.progress_at (Rt.now ())
+
 (* Must hold [t.m]. *)
 let take t id job =
   if not (Hashtbl.mem t.loaded id) then (
+    if Hashtbl.length t.loaded = 0 then progressed t;
     Hashtbl.replace t.loaded id ();
     if t.ordered then t.order <- Ids.add id t.order
     else (
@@ -401,6 +419,7 @@ let rearm t =
 let pause t = Mutex.protect t.m (fun () -> t.paused <- true)
 
 let resume t =
+  progressed t;
   Mutex.protect t.m (fun () -> t.paused <- false);
   Rt.Signal.broadcast t.wake
 
@@ -473,6 +492,8 @@ let failed t id e =
 
 (* One job, to one outcome (durable-queue §4.6). *)
 let run_one t id job cancel =
+  progressed t;
+  Fun.protect ~finally:(fun () -> progressed t) @@ fun () ->
   match t.run id job ~cancel with
     | () | (exception Rt.Cancelled) -> (
         match done_ t id with
@@ -502,6 +523,14 @@ let wait_work ?since t =
         raise Stop.Stopping);
     ]
 
+(* The head of an ordered queue waits for its next attempt: it is not due. *)
+let rest t seconds =
+  let set resting = Mutex.protect t.m (fun () -> t.resting <- resting) in
+  set true;
+  Stop.sleep seconds;
+  progressed t;
+  set false
+
 let ordered_worker t =
   let rec loop () =
     (* §4.8: under a stop, no new job is taken. *)
@@ -525,7 +554,7 @@ let ordered_worker t =
                 forget t id;
                 loop ()
             | `Unreadable fl ->
-                Stop.sleep (unreadable t id fl);
+                rest t (unreadable t id fl);
                 loop ()
             | `Job job -> (
                 Mutex.protect t.m (fun () -> t.active <- 1);
@@ -537,7 +566,7 @@ let ordered_worker t =
                       loop ()
                   | `Stopping -> ()
                   | `Retry d ->
-                      Stop.sleep d;
+                      rest t d;
                       loop ()))
   in
   try loop () with Stop.Stopping -> ()
@@ -647,6 +676,46 @@ let keyed_worker t =
   in
   try loop () with Stop.Stopping -> ()
 
+(* The clock runs on while the machine sleeps, so a watcher that overslept says
+   nothing moved because nothing ran. *)
+let overslept t = Rt.now () -. Atomic.get t.watched_at > 0.75 *. t.stall_warning
+
+(* A job waiting for its backoff is not due, so it is no sign of a stall. *)
+let stalled t =
+  let due =
+    Mutex.protect t.m (fun () ->
+        t.started && (not t.paused)
+        && (t.active > 0
+           || (not (Queue.is_empty t.ready))
+           || (t.ordered && (not t.resting) && not (Ids.is_empty t.order))))
+  in
+  let quiet =
+    Rt.now () -. Float.max (Atomic.get t.progress_at) (Atomic.get sent_at)
+  in
+  if
+    due && quiet >= t.stall_warning
+    && (not (overslept t))
+    && not (Stop.requested ())
+  then Some quiet
+  else None
+
+(* Warns once per stall. *)
+let watch_stalls t =
+  let rec loop ~warned =
+    Atomic.set t.watched_at (Rt.now ());
+    Stop.sleep (t.stall_warning /. 4.);
+    if overslept t then progressed t;
+    let quiet = stalled t in
+    Option.iter
+      (fun quiet ->
+        if not warned then
+          Log.warn "%s: stalled: jobs are waiting and nothing moved for %.0fs"
+            t.name quiet)
+      quiet;
+    loop ~warned:(quiet <> None)
+  in
+  try loop ~warned:false with Stop.Stopping -> ()
+
 let start ?(paused = false) ?rekey t run =
   t.run <- run;
   t.paused <- paused;
@@ -656,7 +725,8 @@ let start ?(paused = false) ?rekey t run =
     for _ = 1 to t.workers do
       Rt.spawn ~name:t.name (fun () ->
           if t.ordered then ordered_worker t else keyed_worker t)
-    done)
+    done;
+    Rt.spawn ~name:(t.name ^ " stalls") (fun () -> watch_stalls t))
 
 let pending t = Mutex.protect t.m (fun () -> Hashtbl.length t.loaded)
 

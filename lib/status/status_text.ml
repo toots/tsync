@@ -158,6 +158,11 @@ let sync b (d : domain_body) =
            e.file e.path))
     d.set_aside
 
+let stalled b indent what =
+  Option.iter (fun quiet ->
+      row b indent "STALLED"
+        (Printf.sprintf "%s: nothing moved for %s" what (duration quiet)))
+
 let queues b (q : queues) =
   if q.pending_files > 0 then
     row b "  " "uploads"
@@ -167,6 +172,7 @@ let queues b (q : queues) =
         match q.in_flight with
         | [] -> ""
         | l -> ", sending " ^ String.concat ", " l);
+  stalled b "  " "uploads" q.stalled;
   if q.parked > 0 then
     row b "  " "PARKED"
       (plural q.parked "upload" "uploads"
@@ -270,6 +276,7 @@ let backend b (be : backend) =
              (if c.parked > 0 then Printf.sprintf " (%d parked)" c.parked
               else "")
              c.rate);
+        stalled b "    " "copies" c.stalled;
         Option.iter
           (fun (j : copy_job) ->
             row b "    " "sending"

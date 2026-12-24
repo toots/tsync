@@ -138,6 +138,7 @@ type queues = {
   in_flight : string list;
   bytes_owed : int;
   last_error : string option;
+  stalled : float option;
 }
 [@@deriving yojson]
 
@@ -192,6 +193,7 @@ type copies = {
   parked : int;
   set_aside : string list;
   rate : float;
+  stalled : float option;
   current : copy_job option;
 }
 [@@deriving yojson]

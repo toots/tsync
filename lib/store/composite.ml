@@ -189,7 +189,12 @@ type core = {
   timing : timing;
 }
 
-and timing = { discard_poll : float; probe_poll : float; probe_wait : float }
+and timing = {
+  discard_poll : float;
+  probe_poll : float;
+  probe_wait : float;
+  stall_warning : float;
+}
 
 type t = { core : core; source_store : Store.t; whole : Store.t }
 
@@ -395,7 +400,9 @@ let guard t role what =
             m.name
       | None -> ())
 
-let progress c f = Mutex.protect c.memo_m (fun () -> Option.iter f c.running)
+let progress c f =
+  Dqueue.progressed c.queue;
+  Mutex.protect c.memo_m (fun () -> Option.iter f c.running)
 
 (* A-7.14: a main's rotten chunk parks its copy instead of spreading. *)
 let sound_chunk ck b =
@@ -405,6 +412,7 @@ let sound_chunk ck b =
 
 (* [between] runs before each chunk, and may raise to leave the job. *)
 let rec sync ?(between = ignore) t src c key restarts =
+  Dqueue.progressed c.queue;
   match (src.Store.get_opt key, Key.chunk_of key) with
     | None, ck ->
         Option.iter (fun ck -> Copy_memo.forget c.memo [ck]) ck;
@@ -473,6 +481,12 @@ and ensure_chunk t (src : Store.t) c v ck =
         true
 
 let main_holds (src : Store.t) key = src.head_opt key <> None
+
+(* For a job that asks about many keys: each answer is progress. *)
+let asked c ask key =
+  let answer = ask key in
+  Dqueue.progressed c.queue;
+  answer
 
 let job_key = function
   | Put k | Delete k | Copy (_, k) -> Key.to_string k
@@ -557,6 +571,7 @@ let sync_folder t (src : Store.t) c ~owed ~bring root =
     if Hashtbl.mem visited name then enter ()
     else (
       Hashtbl.replace visited name ();
+      Dqueue.progressed c.queue;
       let ns = Key.namespace t.domain id in
       let keys (s : Store.t) =
         List.map (fun (e : Store.entry) -> e.key) (s.list_prefix ns)
@@ -573,7 +588,7 @@ let sync_folder t (src : Store.t) c ~owed ~bring root =
       enter ();
       List.iter
         (fun k ->
-          match marker_at src k with
+          match asked c (marker_at src) k with
             | Some m when filed t src ~parent:id m ->
                 visit ~enter:(fun () -> settle k) m.id
             | _ -> settle k)
@@ -699,12 +714,16 @@ let run_job_body t src c id r =
     | Delete_many ks ->
         (* What the main no longer holds goes in one bulk delete; a key it
            holds again is copied instead. *)
-        let gone, back = List.partition (fun k -> not (main_holds src k)) ks in
+        let gone, back =
+          List.partition (asked c (fun k -> not (main_holds src k))) ks
+        in
         Copy_memo.forget c.memo (List.filter_map Key.chunk_of gone);
         if gone <> [] then c.member.store.delete_multi gone;
         List.iter (fun k -> sync ~between t src c k 0) back
     | Collection_delete cd ->
-        let ks = List.filter (fun k -> not (main_holds src k)) cd.keys in
+        let ks =
+          List.filter (asked c (fun k -> not (main_holds src k))) cd.keys
+        in
         Copy_memo.forget c.memo (List.filter_map Key.chunk_of ks);
         if queued t c then (
           if ks <> [] then
@@ -724,7 +743,9 @@ let run_job_body t src c id r =
           let markers = List.filter_map Key.marker_of ks in
           without_forwards c (fun () ->
               c.member.store.delete_multi (ks @ markers));
-          List.iter (fun k -> if main_holds src k then sync t src c k 0) cd.keys)
+          List.iter
+            (fun k -> if asked c (main_holds src) k then sync t src c k 0)
+            cd.keys)
 
 let collection_owed t ~generation () =
   List.fold_left
@@ -961,7 +982,13 @@ let make_store t ~source_only =
 
 (* replication §7 DISCARD_POLL; object-store-common §7 PROBE_POLL and
    FUNCTION_PROBE_WAIT. *)
-let default_timing = { discard_poll = 60.; probe_poll = 5.; probe_wait = 180. }
+let default_timing =
+  {
+    discard_poll = 60.;
+    probe_poll = 5.;
+    probe_wait = 180.;
+    stall_warning = Dqueue.stall_warning;
+  }
 
 let create ?(timing = default_timing) ~domain ~data_dir ~owner ~poke ~knowledge
     members =
@@ -1000,7 +1027,7 @@ let create ?(timing = default_timing) ~domain ~data_dir ~owner ~poke ~knowledge
           reads_reach = m.role = Replica;
           records;
           queue =
-            Dqueue.create
+            Dqueue.create ~stall_warning:timing.stall_warning
               ~name:(Printf.sprintf "copy %s" m.name)
               ~ordered:true record_kind records;
           memo_m = Mutex.create ();
@@ -1189,6 +1216,7 @@ type copy_stats = {
   parked : int;
   done_ : int;
   set_aside : string list;
+  stalled : float option;
   current : job_progress option;
 }
 
@@ -1203,6 +1231,7 @@ let copy_stats t =
         set_aside =
           Dqueue.Records.set_aside_records c.records
           @ Discards.set_aside c.discards;
+        stalled = Dqueue.stalled c.queue;
         current =
           Mutex.protect c.memo_m (fun () ->
               Option.map

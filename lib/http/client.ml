@@ -189,11 +189,15 @@ let paced ~stall ~progress pace remaining =
    uplink sending a large body never reads as a stall. *)
 let write_body ~stall ~progress ~pace t body =
   let piece = 65536 in
+  (* Small bodies, such as a long poll's, would hide a stall. The slices say
+     nothing of the size: the governor grants small ones on a slow link. *)
+  let large = Bigstring.length body >= piece in
   let rec write off stop =
     if off < stop then (
       let len = min piece (stop - off) in
       Transport.write t (Bigstring.sub body ~off ~len);
       progress ();
+      if large then Dqueue.sent_bytes ();
       write (off + len) stop)
   in
   let rec go off =

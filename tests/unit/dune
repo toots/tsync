@@ -610,3 +610,54 @@
   (diff
    dqueue_set_aside_twice_test.expected
    dqueue_set_aside_twice_test.output)))
+
+(executable
+ (name dqueue_stall_test)
+ (modules dqueue_stall_test)
+ (libraries test_support tsync_core unix))
+
+(rule
+ (with-stdout-to
+  dqueue_stall_test.output
+  (run ./dqueue_stall_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff dqueue_stall_test.expected dqueue_stall_test.output)))
+
+(rule
+ (alias runtest-serial)
+ (action
+  (diff dqueue_stall_test.expected dqueue_stall_test.output)))
+
+; Windows has no signal that stops a process.
+
+(executable
+ (name dqueue_sleep_test)
+ (modules dqueue_sleep_test)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (libraries tsync_core unix))
+
+(rule
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (with-stdout-to
+   dqueue_sleep_test.output
+   (run ./dqueue_sleep_test.exe))))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff dqueue_sleep_test.expected dqueue_sleep_test.output)))
+
+(rule
+ (alias runtest-serial)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff dqueue_sleep_test.expected dqueue_sleep_test.output)))

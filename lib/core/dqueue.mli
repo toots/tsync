@@ -11,6 +11,13 @@ val backoff : int -> float
 val rearm_interval : float
 val settle_timeout : float
 
+(** How long a queue with a job due may show no progress before {!stalled}. *)
+val stall_warning : float
+
+(** A socket took a slice of a request body: progress for every queue. The HTTP
+    client calls it, as a single chunk can take longer than {!stall_warning}. *)
+val sent_bytes : unit -> unit
+
 (** The record-name grammar: [[0-9A-Za-z-]], beginning with a digit. *)
 val valid_id : string -> bool
 
@@ -103,6 +110,7 @@ type 'job t
     cancels the running job of its key and replaces its pending one. *)
 val create :
   ?workers:int ->
+  ?stall_warning:float ->
   name:string ->
   ordered:bool ->
   'job kind ->
@@ -147,6 +155,16 @@ val parked : 'job t -> (string * failure_note) list
 
 (** Loaded records whose last attempt failed and that are due another. *)
 val retrying : 'job t -> (string * failure_note) list
+
+(** For a running job to call as it advances. Starting and ending a job are
+    progress already. *)
+val progressed : 'job t -> unit
+
+(** The seconds since the last progress, once a job is due and they reach
+    [stall_warning]; [None] while paused or stopping. Time the process did not
+    run, such as the machine's sleep, does not count. The queue also logs a
+    warning once per stall. *)
+val stalled : 'job t -> float option
 
 val running : 'job t -> string list
 val loaded : 'job t -> string list

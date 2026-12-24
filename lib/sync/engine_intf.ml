@@ -31,6 +31,7 @@ type activity = {
       (** each staged manifest set aside whose file still exists: the file it
           stood for and its own path (04 §4.10); deleting it ends the report *)
   last_error : string option;
+  stalled : float option;  (** see {!Dqueue.stalled}, of the upload queue *)
   uploading : string list;  (** paths of the uploads running now *)
   bytes_owed : int;  (** whole-file bytes of every edit not uploaded yet *)
   cache : Cache.counts;

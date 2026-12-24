@@ -90,6 +90,7 @@ let no_queues =
     in_flight = [];
     bytes_owed = 0;
     last_error = None;
+    stalled = None;
   }
 
 let fuse : frontend =
@@ -142,7 +143,15 @@ let gcs : backend =
     health = Up;
     disk = None;
     copies =
-      Some { owed = 0; parked = 0; set_aside = []; rate = 0.; current = None };
+      Some
+        {
+          owed = 0;
+          parked = 0;
+          set_aside = [];
+          stalled = None;
+          rate = 0.;
+          current = None;
+        };
     traffic =
       Some { up_bytes = 0; up_rate = 0.; down_bytes = 92; down_rate = 4. };
     totals = None;
@@ -347,6 +356,7 @@ let degraded : machine =
                 in_flight = ["Photos/a.jpg"; "Photos/b.jpg"];
                 bytes_owed = mib 50;
                 last_error = Some "DEADLINE: store did not answer";
+                stalled = None;
               };
             frontends =
               [
@@ -383,6 +393,7 @@ let degraded : machine =
                           [
                             "/home/u/.local/share/tsync/deferred-pending/Files/gcs/00000000000000000042-00000007-311.bad";
                           ];
+                        stalled = Some 75.;
                         rate = 0.;
                         current =
                           Some
@@ -503,6 +514,7 @@ let retrying : machine =
       no_queues with
       parked = 1;
       last_error = Some "LOCAL: Media/notes.txt: Permission denied";
+      stalled = Some 75.;
     }
   in
   {

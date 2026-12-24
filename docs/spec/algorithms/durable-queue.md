@@ -519,7 +519,13 @@ At the level of one queue:
   vanished (completed meanwhile) is skipped silently.
 - A submitted record whose submitter still holds its lock is not run; once the lock is free it
   is run.
-- A queue with queued jobs and no outcome for `STALL_WARNING` warns that it is stalled.
+- A queue with a job running or due and no progress for `STALL_WARNING` warns once that it is stalled,
+  and status says so until it moves. Progress is a job starting or ending, a chunk of a job done, or a
+  request body still being taken by the network, so one long upload is no stall, however small the
+  slices the governor grants. A job that asks about many keys progresses with each answer. Time the
+  process did not run, such as the machine's sleep, does not count. The head of an ordered queue is
+  due once recorded, so one whose record cannot be read in time is a stall too. A job waiting for
+  its backoff is not due, and a paused queue is not stalled.
 - A paused queue runs nothing; its records stay on disk and are loaded.
 - A stop wakes every backoff sleep and link wait at once; they end with STOPPING, which is never
   counted as a failure and leaves the record on disk. A stop that finds a stuck job gives up at
@@ -538,7 +544,7 @@ At the level of one queue:
 | `BACKOFF(n)` | min(300 s, 0.5 s · 2^min(10, n−1)) | the cap bounds how late a recovered target is noticed |
 | `REARM_INTERVAL` | 60 s | MUST be finite: parked records are always retried |
 | `SETTLE_TIMEOUT` | 60 s (the remaining grace while stopping) | how long a command waits for its own jobs |
-| `STALL_WARNING` | 60 s | warn when jobs are queued and no outcome happened |
+| `STALL_WARNING` | 60 s | warn when a job is running or due and nothing progressed |
 | `DISCARD_LOG_BYTES` | 4096 | how much of a discarded record the log line holds (R6) |
 | `GRACE` | 10 s | the stop budget; MUST fit the host supervisor's kill deadline with margin |
 | Ordered workers | 1 | MUST be 1 |

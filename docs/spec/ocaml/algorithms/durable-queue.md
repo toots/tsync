@@ -34,8 +34,9 @@ Finding numbers refer to [the 2026-10-01 review](../../review/2026-10-01-rewrite
   table of §4.6 lists it as non-retryable.
 - **`settle` polls.** It samples the queue every 50 ms instead of waiting on a condition; a
   cancellation ends it.
-- **No watchdog per queue** (finding 43). Status counts retrying and parked records; a queue whose
-  worker is stalled inside a job looks like one that is working.
+- **Bytes sent are progress for every queue of the process** (`Dqueue.sent_bytes`), so a queue stuck
+  beside one that is sending is reported once the other pauses. Bytes of a chunk being read for a
+  copy are not counted; the read is progress once it ends.
 - **A first write's body is not fsynced before its staged manifest names it** (finding 20, rule R2).
 - **A failed local half is not rolled back** (finding 108): `delete` drops the staged edit before the
   mirror removal, and an I/O error in between leaves the old content visible.
