@@ -209,7 +209,7 @@ Each takes `?prefix=P`, a prefix within the client's domain; it routes and autho
 | `GET /share-url?prefix=P` | `{"self":true}` when the listener serves the domain's share links; else `{"url":"<absolute URL>"}` when the domain's far store has a share endpoint | neither |
 | `GET /domain-settings?prefix=P` | `{"chunkSize":n,"symlinks":p,"projectLease":l,"projectQuarantine":q,"projectSettle":s,"maxEntryCommands":m,"extensions":[e…],"vaultLock":v?,"projector":u?}`: every domain-wide setting ([05 §2.1](../05-ops-config.md#21-schema-and-validation)) in force for the serving domain, configured or default, and the extensions the serving domain uses (its configured list, else `[]`); `vaultLock` the serving domain's configured auto-lock, absent when none; sizes in bytes, timings in seconds; `projector` is the client uuid of the serving owner, present when the listener projects the domain's commits | a listener older than the endpoint: the client asks `/chunk-size` |
 | `GET /max-concurrency?prefix=P` | `{"maxConcurrency":n}`, `n > 0`: how many object reads and writes the listener runs at once | no bound |
-| `GET /verified?prefix=P` | `{"verified":bool}`: the far composite store's `verified` capability | never (always answers) |
+| `GET /verified?prefix=P` | `{"verified":bool,"gated":bool}`: the far composite store's capabilities of those names | never (always answers) |
 | `GET /upload-limit?prefix=P` | `{"uploadLimit":n}`: the domain takes whole-file uploads (§5.7) of at most `n` bytes | the domain takes none |
 
 A value that is not a positive integer, or a body that does not parse, is no opinion.
@@ -431,6 +431,7 @@ Five requests (§5.3), issued concurrently on first ask with the domain's prefix
 | `chunk_size`, `symlinks`, `projection`, `max_entry_commands`, `extensions`, `vault_lock` | from `/domain-settings`, all of them when every field is well-formed (`chunkSize` and `maxEntryCommands` positive integers; `projector` 32 lowercase hex or absent; `symlinks` one of the three policies; the timings numbers with `0 < lease < quarantine < settle`; `extensions` absent, read as `[]`, or an array of names, unknown names dropped; `vaultLock` absent, read as none, or an object of the members of [05 §2.1](../05-ops-config.md#21-schema-and-validation) within their ranges, unknown members dropped) | `None` all: settings with one ill-formed field state nothing |
 | `max_concurrency` | `maxConcurrency` when a positive integer | `None` |
 | `verified` | `verified == true` | `false` (a peer that cannot say has not said) |
+| `gated` | `gated == true` of the `/verified` answer | `false` |
 | `read_only` | from `/domains`, `readOnly == true` on the entry named as the domain | `false` |
 
 Any other non-2xx fails the call per §6.3. The result is memoised per prefix for the instance's life, shared by concurrent callers, and forgotten if it failed. The answers are fixed for the life of a server process.
@@ -451,7 +452,7 @@ There is no version negotiation. The **core** every server answers is: the objec
 
 | Capability | How a client knows it is missing | What the client does |
 |---|---|---|
-| `/max-concurrency`, `/verified`, `/share-url` answers | 404 | no opinion (§8.4); `verified` reads `false` |
+| `/max-concurrency`, `/verified`, `/share-url` answers | 404 | no opinion (§8.4); `verified` and `gated` read `false` |
 | Conditional create (`if_absent`) | `/verified` answers 404: a server that answers `/verified` honours `if_absent` | refuses `put_if_absent` locally, never sends it (§8.1) |
 | `/domains` | 404 | setup tools report that the server needs updating |
 | `/push-register` | 404 | the host's `push_register` answers `{pushes:false}` |

@@ -56,7 +56,7 @@ module Make (C : Engine_ctx.S) = struct
                         Dqueue.progressed uploads;
                         progress n
                       in
-                      R.upload_chunks ~cancel ~progress
+                      R.upload_chunks ~cancel ~progress ~resendable:true
                         ~name:(Names.leaf_of path) ~size:e.size
                         ~chunk_size:e.chunk_size ~times:e.times (source path e))
                 in

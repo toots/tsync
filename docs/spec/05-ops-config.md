@@ -508,7 +508,15 @@ Key(manifest)`; `target = Absent(side) | Dir(side) | File(local, times) | Key(ma
 - Rename_in_domain: a local `rename` of the file
   ([04 §4.5](04-checkout-cache.md#45-namespace-operations)).
 - Make_dir: local `mkdir -p`, or a local `mkdir` in the domain (§4.2).
-- Drop source (move): local unlink, or a local `delete` in the domain.
+- Drop source (move): a local `delete` in the domain, at once if the source is committed; a source
+  with a pending change may hold the only bytes of a chunk the main lacks, so it is deleted only once
+  it and its destination are committed with the same content, and is kept otherwise. For a local source, an unlink **once the
+  destination's change is committed**. The domain keeps no copy of the bytes, so a refused or
+  interrupted commit would otherwise lose the file. A source is kept when its change is
+  uncommitted or damaged (it is counted, and the same move run again waits for it: an Identical
+  entry of such a move is one of the run's keys); when the destination does not hold the content
+  the run gave it, a peer's change having taken the name (reported as failed); and when it is no
+  longer as it was when the run listed it (reported as failed).
 - A domain source with a staged edit that is not Uploaded
   ([04 §2.5](04-checkout-cache.md#25-staged-manifest)) is not part of the copy: its bytes are not
   on the main. It is listed with the result as skipped. A pending change whose manifest names

@@ -129,7 +129,7 @@ Given the operation's first key or prefix `k`:
 | list | none | `B.list_prefix`; listing JSON with etags and checksums. On the share space, the listing holds the route's own share cache alone ([security §6.4](../algorithms/security-model.md#64-the-share-space-on-a-listener)) |
 | max-concurrency | none | the listener's bound (§A5), else 404 |
 | share-url | none | `shares` is `self` → `{"self":true}`; a member `M` → `M.capabilities(prefix).share_url` → `{"url":u}`; else `B.capabilities(prefix).share_url` → `{"url":u}`; else 404 |
-| verified | none | `{"verified": B.capabilities(prefix).verified}` |
+| verified | none | `{"verified": c.verified, "gated": c.gated}` of `c = B.capabilities(prefix)` |
 | push-register | none | §A4.7; 404 without the `push_*` options |
 
 **Garbage collection.** Every write into the log, the manifest area or the version area (put, conditional put, claim, copy into those areas) passes the store driver's reference gate ([gc.md §5.4](../algorithms/gc.md#54-the-collection-interlock)): during a run it promotes the named chunks, and it refuses a write naming a chunk the main lacks with 409 `missing_chunks` listing them ([wire §6.2](../backends/http-proxy.md#62-failure-kind-header)). A remote client creates a log entry with a claim, so its commit is gated here like a local one. During a run, chunk reads (get, range, head, checksum, get-multi) are answered from either space ([gc.md §5.8](../algorithms/gc.md#58-chunk-access-is-scoped-by-the-driver)).

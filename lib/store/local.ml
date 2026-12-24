@@ -422,7 +422,13 @@ let create ?(verify_writes = true) ~name root =
       list_many = None;
       push_register = None;
       bucket_functions = false;
-      capabilities = (fun _ -> { Store.no_caps with verified = verify_writes });
+      capabilities =
+        (fun _ ->
+          {
+            Store.no_caps with
+            verified = verify_writes;
+            gated = Chunk_spaces.collectable spaces;
+          });
       (* A local disk read by position is still cheap: 06 §3.9 asks a filesystem. *)
       fast_read = (fun () -> not (Fs.is_network_fs root));
       locality = Local;

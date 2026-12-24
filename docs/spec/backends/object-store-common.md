@@ -54,7 +54,7 @@ A driver supplies only the verbs of §2.1, its share URL and its breaker cell. T
 | `compute_checksum(key, algo)` | `head_opt`; the entry's checksum when it is of `algo`, else `get` and hash the body | The service's checksum costs one metadata request, never a retrieval; the body moves only when the service keeps none. |
 | `locality` | `Remote` | Every byte is behind the service. |
 | `watch(key, last_seen)` | sleep WATCH_INTERVAL, then return | Buckets offer no change notification a client can wait on. The caller re-reads. |
-| `capabilities(prefix)` | `{share_url = driver's; chunk_size = none; max_concurrency = none; verified = function_confirmed}` | `verified` only once the function is confirmed deployed (§3). |
+| `capabilities(prefix)` | `{share_url = driver's; chunk_size = none; max_concurrency = none; verified = function_confirmed; gated = false}` | `verified` only once the function is confirmed deployed (§3). |
 | `bucket_functions` | `true` | Every bucket can run the function; the domain owner confirms one is deployed (§3) before writing discard requests, and a request is durable once its `put` returns. |
 
 Request objects are written through the driver's `put`, and so are admitted and counted like any upload.

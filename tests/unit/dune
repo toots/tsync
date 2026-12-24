@@ -661,3 +661,18 @@
   (<> %{os_type} Win32))
  (action
   (diff dqueue_sleep_test.expected dqueue_sleep_test.output)))
+
+(executable
+ (name known_chunks_test)
+ (modules known_chunks_test)
+ (libraries tsync_core unix))
+
+(rule
+ (with-stdout-to
+  known_chunks_test.output
+  (run ./known_chunks_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff known_chunks_test.expected known_chunks_test.output)))

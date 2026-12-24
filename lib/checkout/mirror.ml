@@ -803,6 +803,31 @@ let list t rel =
                 | _ -> None))
           names
 
+let iter_chunks t f =
+  (* An entry that cannot be read only leaves its chunks unnamed. *)
+  let readable read p =
+    try read p with Unix.Unix_error _ | Fail.E _ -> None
+  in
+  let rec walk dir =
+    List.iter
+      (fun local ->
+        if not (Names.is_internal_local local || Names.is_temp_name local) then (
+          Stop.check ();
+          let p = Filename.concat dir local in
+          match readable Fs.lstat_opt p with
+            | Some { st_kind = S_DIR; _ } -> walk p
+            | Some { st_kind = S_REG; _ } ->
+                Option.iter
+                  (fun m ->
+                    match Manifest.keys m with
+                      | keys -> List.iter f keys
+                      | exception Fail.E _ -> ())
+                  (Option.bind (readable Fs.read_file_opt p) Manifest.decode)
+            | _ -> ()))
+      (Option.value ~default:[] (readable Fs.readdir_opt dir))
+  in
+  walk t.manifests
+
 (* A folder's files are remembered under its stamp, since adding, removing or
    replacing one is a rename in the folder.
 

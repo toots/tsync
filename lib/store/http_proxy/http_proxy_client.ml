@@ -232,6 +232,11 @@ let positive j k =
           | _ -> None)
     | _ -> None
 
+let states j k =
+  match j with
+    | Some (`Assoc l) -> List.assoc_opt k l = Some (`Bool true)
+    | _ -> false
+
 (* 05 §2.1: a peer's answers are asked again after this long, so that a
    change of its domain-wide settings reaches a running client. *)
 let caps_age = 60.
@@ -283,11 +288,8 @@ let capabilities t prefix =
                 domain_settings;
             domain_settings;
             max_concurrency = positive conc "maxConcurrency";
-            verified =
-              (match verified with
-                | Some (`Assoc l) ->
-                    List.assoc_opt "verified" l = Some (`Bool true)
-                | _ -> false);
+            verified = states verified "verified";
+            gated = states verified "gated";
             read_only = stated_read_only t domains;
           }
         in

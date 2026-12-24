@@ -958,6 +958,14 @@ let make_store t ~source_only =
               && List.for_all
                    (fun (m, c) -> c.Store.verified || confirmed t m)
                    asked;
+            gated =
+              t.mains <> []
+              && List.for_all
+                   (fun main ->
+                     List.exists
+                       (fun (m, c) -> m.name = main.name && c.Store.gated)
+                       asked)
+                   t.mains;
             read_only =
               (match from_main with
                 | Some (_, c) -> c.Store.read_only

@@ -68,3 +68,8 @@
  (name fid_index_bench)
  (modules fid_index_bench)
  (libraries tsync_core tsync_checkout unix))
+
+(executable
+ (name known_chunks_bench)
+ (modules known_chunks_bench)
+ (libraries tsync_core tsync_checkout unix))

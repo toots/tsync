@@ -4,6 +4,12 @@
 
 type t
 
+(** A key's 16 bytes, which sort as the key does. *)
+val pack : Chunk_key.t -> Bytes.t
+
+(** The length of {!pack}'s answer. *)
+val width : int
+
 (** Past [max] keys (default 8 million, about 200 MB) the set empties itself and
     calls [on_overflow], so what a memo derives from it is reset with it. *)
 val create : ?max:int -> ?on_overflow:(unit -> unit) -> unit -> t

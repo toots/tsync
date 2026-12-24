@@ -1441,46 +1441,50 @@ module Make (C : Engine_ctx.S) = struct
       | _ -> None
 
   (* publication §4.5, missing chunks: each is sent again from the bytes this
-     client holds, its staged bodies or its cache; a file with a chunk it
-     holds nowhere is left out and reported. *)
+     client holds, its staged bodies or its cache; a file with a chunk no file
+     of the batch holds is left out and reported. *)
   let chunks_refused (batch : Log_entry.command list) missing =
     R.drop_memo missing;
-    let lacks ck = List.exists (Chunk_key.equal ck) missing in
-    List.iter
-      (function
-        | `File (p, _, Some (Log_entry.Known m))
-          when List.exists lacks (Manifest.keys m) -> (
-            match path_of p with
-              | None -> ()
-              | Some path ->
+    let owed = Hashtbl.create 16 in
+    List.iter (fun ck -> Hashtbl.replace owed ck ()) missing;
+    let lacks ck = Hashtbl.mem owed ck in
+    let held_bytes path m i =
+      try held path m i with
+        | (Stop.Stopping | Rt.Cancelled) as e -> raise e
+        | _ -> None
+    in
+    let each_lacking f =
+      List.iter
+        (function
+          | `File (p, _, Some (Log_entry.Known m))
+            when List.exists lacks (Manifest.keys m) ->
+              Option.iter
+                (fun path ->
                   with_key path (fun () ->
                       (* A value the key no longer holds is no longer pushed. *)
-                      if alike_file (l_base.file p) (Some (Known m)) then (
-                        let sent i =
-                          let ck = Manifest.key m i in
-                          (not (lacks ck))
-                          ||
-                            match
-                              try held path m i with
-                                | (Stop.Stopping | Rt.Cancelled) as e -> raise e
-                                | _ -> None
-                            with
-                            | Some b ->
-                                R.put_chunk ck b;
-                                true
-                            | None -> false
-                        in
-                        if not (List.for_all sent (List.init m.count Fun.id))
-                        then (
-                          Log.warn
-                            "%s: the main lacks its content and this client \
-                             has no bytes to send again"
-                            path;
-                          Mutex.protect damaged_m (fun () ->
-                              Hashtbl.replace damaged p
-                                (path, Log_entry.identity_of m))))))
-        | _ -> ())
-      batch
+                      if alike_file (l_base.file p) (Some (Known m)) then
+                        f p path m))
+                (path_of p)
+          | _ -> ())
+        batch
+    in
+    each_lacking (fun _ path m ->
+        List.iteri
+          (fun i ck ->
+            if lacks ck then
+              Option.iter
+                (fun b ->
+                  R.put_chunk ck b;
+                  Hashtbl.remove owed ck)
+                (held_bytes path m i))
+          (Manifest.keys m));
+    each_lacking (fun p path m ->
+        Log.warn
+          "%s: the main lacks its content and this client has no bytes to send \
+           again"
+          path;
+        Mutex.protect damaged_m (fun () ->
+            Hashtbl.replace damaged p (path, Log_entry.identity_of m)))
 
   (* publication §4.6, "Who": a read-only client writes nothing to the main. *)
   let commit n body batch =

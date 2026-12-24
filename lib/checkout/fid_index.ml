@@ -25,11 +25,6 @@ let le m off n =
   in
   go (n - 1) 0
 
-(* Windows cannot remove a mapped file, so it reads the base into memory. *)
-let read_base path =
-  if Sys.win32 then Bigstring.of_string (Fs.read_file path)
-  else Fs.map_file path
-
 let record_at i = header + (i * record)
 
 (* Every path inside the file and after the records, so no lookup reads past
@@ -47,7 +42,7 @@ let valid { map; count } =
   count >= 0 && count <= (length - header) / record && paths_fit 0
 
 let map path =
-  match read_base path with
+  match Fs.map_removable path with
     | exception _ -> None
     | m when Bigstring.length m < header -> None
     | m when Bigstring.to_string ~off:0 ~len:(String.length magic) m <> magic ->

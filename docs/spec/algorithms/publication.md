@@ -399,7 +399,7 @@ enacted as a move ([conflict-resolution.md](conflict-resolution.md) §4.1).
   offline is a long delay.
 - **Missing chunks with no bytes to send.** A command whose manifest names a chunk the main lacks
   and this client cannot upload again (an inherited chunk of a partial edit, whose base left the
-  main and was collected, and which the local cache does not hold) is left out: the client clears the in-flight record, reports
+  main and was collected, and which neither the local cache nor another file of the batch holds) is left out: the client clears the in-flight record, reports
   the file as damaged ([gc.md](gc.md) §5.4), and pushes the rest of the batch. The command stays
   pending and the file stays listed in status ([failure-model.md](failure-model.md) §9) until its
   commit succeeds.

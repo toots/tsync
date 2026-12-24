@@ -44,7 +44,7 @@ max_keys 2: a,b
 empty prefix: 0
 
 == capabilities
-verified true, share_url none
+verified true, gated true, share_url none
 
 == http-proxy (backends/http-proxy §12)
 read-only put: refused/read_only
