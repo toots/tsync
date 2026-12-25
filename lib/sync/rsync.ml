@@ -3,6 +3,19 @@ open Tsync_core
 module Make (C : Engine_ctx.S) = struct
   include Import.Make (C)
 
+  (* The run puts every target before it drops a source, so a file that is both
+     would be dropped with its new content. *)
+  let refuse_shared_files ~src ~dst rels =
+    let sources = Hashtbl.create 64 in
+    List.iter (fun rel -> Hashtbl.replace sources (Names.join src rel) ()) rels;
+    List.iter
+      (fun rel ->
+        let target = Names.join dst rel in
+        if Hashtbl.mem sources target then
+          Fail.invalid ~op:"rsync"
+            "%S is both a source and a target of this move" target)
+      rels
+
   (* 05 §4.5: every domain fact read from the local tree after one arrival,
      every local one from the filesystem; each action runs on the facts its
      decision was made on. *)
@@ -14,6 +27,9 @@ module Make (C : Engine_ctx.S) = struct
         if e.side = Domain then Names.check_unreserved ~op:"rsync" e.path)
       [src; dst];
     let run = Bulk.run () in
+    (* A paused domain has no arrival: a peer may have removed what its tree
+       still shows. *)
+    let stale = Atomic.get paused in
     ignore (run_cycle ~push_now:false ());
     let in_domain rel =
       match kind rel with
@@ -79,9 +95,10 @@ module Make (C : Engine_ctx.S) = struct
                     List.fold_left
                       (fun acc (_, n) -> walk (Names.join rel n) acc)
                       ((rel, `Local_dir) :: acc) names
-                | st ->
+                | { st_kind = S_REG | S_LNK; _ } as st ->
                     if drops_local then Hashtbl.replace read_as rel st;
                     (rel, `Local_file) :: acc
+                | _ -> (rel, `Special) :: acc
                 | exception Unix.Unix_error _ -> (rel, `Missing) :: acc
             in
             match List.rev (walk "" []) with [] -> [("", `Missing)] | l -> l)
@@ -126,6 +143,11 @@ module Make (C : Engine_ctx.S) = struct
         (fun (rel, _) ->
           Names.check_unreserved ~op:"rsync" (domain_path dst.path rel))
         entries;
+    if move && src.side = Domain && dst.side = Domain then
+      refuse_shared_files ~src:src.path ~dst:dst.path
+        (List.filter_map
+           (function _, `Domain_dir -> None | rel, _ -> Some rel)
+           entries);
     let total = List.length entries in
     let under dirs rel =
       List.exists (fun dir -> Names.is_under ~dir rel) dirs
@@ -162,6 +184,7 @@ module Make (C : Engine_ctx.S) = struct
             let source : Rsync_plan.source =
               match s with
                 | `Missing -> Missing
+                | `Special -> Special
                 | `Local_dir | `Domain_dir -> Dir
                 | `Key m -> Key m
                 | `Local_file ->
@@ -231,6 +254,11 @@ module Make (C : Engine_ctx.S) = struct
         (fun (rel, d) -> Rsync_plan.disposes ~move d && Hashtbl.mem done_ rel)
         planned
     in
+    let check_fresh (d : Rsync_plan.decision) =
+      if stale && dst.side = Domain && d = Identical then
+        Fail.raise_ Fail.Paused
+          "the domain is paused and may no longer hold it, so it is kept"
+    in
     let drop_unchanged rel =
       let path = local_path src.path rel in
       if not (Bulk.unchanged (Hashtbl.find read_as rel) (Unix.lstat path)) then
@@ -239,23 +267,26 @@ module Make (C : Engine_ctx.S) = struct
     in
     (* The domain keeps no copy of what it was given, so until the commit the
        source may be the only one. *)
-    let drop_local_source (rel, _) =
+    let drop_local_source (rel, d) =
       ignore
         (attempt rel (fun () ->
              match
                Bulk.settled (domain_path dst.path rel) (Hashtbl.find given rel)
              with
                | `Uncommitted -> ()
-               | `Committed -> drop_unchanged rel
+               | `Committed ->
+                   check_fresh d;
+                   drop_unchanged rel
                | `Displaced ->
                    Fail.raise_ Fail.Local
                      "the domain does not hold it under this name, so it is \
                       kept"))
     in
-    let drop_domain_source (rel, _) =
+    let drop_domain_source (rel, d) =
       let sp = domain_path src.path rel in
       ignore
         (attempt rel (fun () ->
+             check_fresh d;
              delete sp;
              Bulk.note_file run sp))
     in

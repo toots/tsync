@@ -448,12 +448,22 @@ unlocked records older than the sweep's grace.
 `{copied, skipped, dirs, failed, bytes_moved}`. Local to local is refused; both domain endpoints are
 the same domain.
 
+**Refused moves.** With `move`, these are INVALID before anything changes, and in a dry run too:
+- a move within the domain in which one path is a file of the source and also a target (a path onto
+  itself, a folder into or onto one it shares names with). Every target is put before any source is
+  dropped, so such a file would be dropped with its new content. Overlapping folders that share no
+  name are moved;
+- a local side inside a folder the domain itself is shown at (its mount point, its sync root, its
+  File Provider folder), or holding one, links resolved. Such a path names the domain's own file,
+  so dropping it as a local source would delete what the run found or put in the domain. The
+  refusal says to name it as `DOMAIN:PATH`.
+
 **Facts.** A run starts with one arrival
 ([publication.md §4.4](algorithms/publication.md#44-arrive-fetch-then-merge)), whose failure fails
 the run. Every domain-side fact then comes from the **local tree** (its folders and the manifests of
 its mirror entries), which is where rsync's changes are made (§4.2); a local fact from the local
-filesystem. `source = Missing | Dir | File(local, times) |
-Key(manifest)`; `target = Absent(side) | Dir(side) | File(local, times) | Key(manifest)`;
+filesystem. `source = Missing | Dir | Special | File(local, times) |
+Key(manifest)`; `Special` is a named pipe, a socket or a device, known by its kind and never opened; `target = Absent(side) | Dir(side) | File(local, times) | Key(manifest)`;
 `local = Link(target) | Hashed(chunk keys) | Unhashed`; `times` are a local file's `mtime` and
 `created` ([02 §2.6](02-remote-model.md#26-file-manifest-binary-tsyncm04)).
 
@@ -462,6 +472,7 @@ Key(manifest)`; `target = Absent(side) | Dir(side) | File(local, times) | Key(ma
 | source \ target | decision |
 |---|---|
 | Missing, _ | Skip `Source_missing` |
+| Special, _ | Skip `Source_not_a_file` |
 | Dir, Absent s / Dir s | Make_dir s |
 | Dir, File / Key | Skip `Target_not_a_dir` |
 | File / Key, Dir | Skip `Target_is_dir` |
@@ -517,6 +528,8 @@ Key(manifest)`; `target = Absent(side) | Dir(side) | File(local, times) | Key(ma
   entry of such a move is one of the run's keys); when the destination does not hold the content
   the run gave it, a peer's change having taken the name (reported as failed); and when it is no
   longer as it was when the run listed it (reported as failed).
+- In a paused domain no arrival ran, so an Identical target may be one a peer has deleted since: its
+  source is kept, reported as failed. The move run again once resumed decides from current facts.
 - A domain source with a staged edit that is not Uploaded
   ([04 §2.5](04-checkout-cache.md#25-staged-manifest)) is not part of the copy: its bytes are not
   on the main. It is listed with the result as skipped. A pending change whose manifest names

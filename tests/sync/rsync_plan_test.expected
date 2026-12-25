@@ -1,4 +1,6 @@
 missing source                                 skip: the source is missing
+a named pipe                                   skip: neither a file, a folder nor a link
+a named pipe onto a domain file, moved         skip: neither a file, a folder nor a link
 folder to nothing in the domain                make a domain folder
 folder to a local folder                       make a local folder
 folder onto a local file                       skip: a file holds the folder's name at the target

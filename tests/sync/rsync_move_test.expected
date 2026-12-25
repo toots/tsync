@@ -7,6 +7,11 @@ the source edited before the commit: copied 1, identical 0, uncommitted 0, sourc
 the domain paused: copied 1, identical 0, uncommitted 1, source kept: true
 the same move again, still paused: copied 0, identical 1, uncommitted 1, source kept: true
 the same move again, resumed: copied 0, identical 1, uncommitted 0, source kept: false
+a file the peer will delete: copied 1, identical 0, uncommitted 0, source kept: false
+it deleted there, the domain paused here: copied 0, identical 1, uncommitted 0, source kept: true
+  failed: the domain is paused and may no longer hold it, so it is kept [unprepared/paused]
+the same move again, resumed: copied 1, identical 0, uncommitted 0, source kept: false
+the domain holds it: true
 a peer takes the name before the commit: copied 1, identical 0, uncommitted 0, source kept: true
   failed: the domain does not hold it under this name, so it is kept [transient/local]
 its folder removed before the commit: copied 1, identical 0, uncommitted 0, source kept: true
@@ -17,3 +22,5 @@ the main holds the chunk: true
 a chunk put here: copied 1, identical 0, uncommitted 0, source kept: false
 its chunk collected since, the target damaged: copied 1, identical 0, uncommitted 1, source kept: true
 the same content moved onto the damaged file: uncommitted 0, source kept: false, target there: true
+its twin deleted by the peer, the domain paused here: uncommitted 0, source kept: true, target there: true
+the same move again, resumed: uncommitted 0, source kept: false, target there: true

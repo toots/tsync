@@ -2,7 +2,13 @@ open Tsync_core
 
 type side = Local | Domain
 type local = Link of string | Hashed of Chunk_key.t list | Unhashed
-type source = Missing | Dir | File of local * Fs.times | Key of Manifest.t
+
+type source =
+  | Missing
+  | Dir
+  | Special
+  | File of local * Fs.times
+  | Key of Manifest.t
 
 type target =
   | Absent of side
@@ -12,6 +18,7 @@ type target =
 
 type skip =
   | Source_missing
+  | Source_not_a_file
   | Target_not_a_dir
   | Target_is_dir
   | Not_in_domain
@@ -70,6 +77,7 @@ let onto_local local (m : Manifest.t) =
 let decide ~move source target =
   match (source, target) with
     | Missing, _ -> Skip Source_missing
+    | Special, _ -> Skip Source_not_a_file
     | Dir, (Absent s | Dir_at s) -> Make_dir s
     | Dir, (File_at _ | Key_at _) -> Skip Target_not_a_dir
     | (File _ | Key _), Dir_at _ -> Skip Target_is_dir
@@ -95,6 +103,7 @@ let disposes ~move = function
 
 let skip_name = function
   | Source_missing -> "the source is missing"
+  | Source_not_a_file -> "neither a file, a folder nor a link"
   | Target_not_a_dir -> "a file holds the folder's name at the target"
   | Target_is_dir -> "a folder holds the file's name at the target"
   | Not_in_domain -> "neither side is in the domain"

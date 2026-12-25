@@ -12,7 +12,12 @@ type local =
       (** chunk keys, cut at the manifest's chunk size it is compared with *)
   | Unhashed
 
-type source = Missing | Dir | File of local * Fs.times | Key of Manifest.t
+type source =
+  | Missing
+  | Dir
+  | Special
+  | File of local * Fs.times
+  | Key of Manifest.t
 
 type target =
   | Absent of side
@@ -22,6 +27,7 @@ type target =
 
 type skip =
   | Source_missing
+  | Source_not_a_file
   | Target_not_a_dir
   | Target_is_dir
   | Not_in_domain

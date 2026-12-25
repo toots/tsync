@@ -1,0 +1,16 @@
+a file onto itself: refused, "f" is both a source and a target of this move
+  a/b/x=inner a/x=outer f=file
+the same, dry: refused, "f" is both a source and a target of this move
+  a/b/x=inner a/x=outer f=file
+the same, copied: copied 0, identical 1, failed 0
+  a/b/x=inner a/x=outer f=file
+a folder onto itself: refused, "a/b/x" is both a source and a target of this move
+  a/b/x=inner a/x=outer f=file
+a folder into one it holds, a name in both: refused, "a/b/x" is both a source and a target of this move
+  a/b/x=inner a/x=outer f=file
+a folder onto the one holding it, a name in both: refused, "a/b/x" is both a source and a target of this move
+  a/b/b/x=third a/b/x=inner a/x=outer f=file
+a folder onto the one holding it, no name in both: copied 1, identical 0, failed 0
+  a/b/b/x=third a/b/x=inner a/x=outer c/y=deep f=file
+a folder into a new one of its own: copied 1, identical 0, failed 0
+  a/b/b/x=third a/b/x=inner a/x=outer c/e/y=deep f=file

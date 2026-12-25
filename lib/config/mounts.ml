@@ -40,6 +40,32 @@ let holding (config : Config.t) path =
   | (_, held) :: _ -> Some held
   | [] -> None
 
+(* The File Provider names its folder after the app and the domain. *)
+let file_provider_folder (d : Config.domain) =
+  Option.map
+    (fun home ->
+      Filename.concat home
+        ("Library/CloudStorage/TsyncApp-" ^ Domain_name.to_string d.name))
+    (Sys.getenv_opt "HOME")
+
+let rec resolved path =
+  try Unix.realpath path
+  with Unix.Unix_error _ ->
+    let parent = Filename.dirname path in
+    if parent = path then path
+    else Filename.concat (resolved parent) (Filename.basename path)
+
+let shows d path =
+  let path = resolved path in
+  let within dir p =
+    p = dir || String.starts_with ~prefix:(Filename.concat dir "") p
+  in
+  List.exists
+    (fun folder ->
+      let folder = resolved folder in
+      within folder path || within path folder)
+    (List.filter_map (fun find -> find d) [configured; file_provider_folder])
+
 let decode s =
   let n = String.length s in
   let b = Buffer.create n in

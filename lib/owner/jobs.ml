@@ -550,6 +550,17 @@ let run io (dom : Tsync_domain.Domain.t) engine = function
       then
         Fail.raise_ Fail.Read_only "%s is read-only"
           (Domain_name.to_string dom.name);
+      List.iter
+        (fun (in_domain, path) ->
+          if
+            move && (not in_domain) && Tsync_config.Mounts.shows dom.domain path
+          then
+            Fail.invalid ~op:"rsync"
+              "%s is where %s is shown, or holds it: name its files as \
+               DOMAIN:PATH to move them"
+              path
+              (Domain_name.to_string dom.name))
+        [(src_in_domain, src); (dst_in_domain, dst)];
       rsync io engine ~move ~dry_run
         ~src:{ side = side src_in_domain; path = src }
         ~dst:{ side = side dst_in_domain; path = dst }

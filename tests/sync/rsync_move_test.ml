@@ -118,6 +118,21 @@ let () =
             f ());
           false
       in
+      let write_gone () =
+        write "gone";
+        Fs.set_times path { mtime = 1_000_000_000; created = 1_000_000_000 }
+      in
+      write_gone ();
+      move "a file the peer will delete" "stale.txt";
+      A.set_paused true;
+      ignore (B.resync ());
+      B.delete "stale.txt";
+      B.drain ~grace:10. ();
+      write_gone ();
+      move "it deleted there, the domain paused here" "stale.txt";
+      A.set_paused false;
+      move "the same move again, resumed" "stale.txt";
+      p "the domain holds it: %b\n" (A.kind "stale.txt" = `File);
       write "mine";
       move "a peer takes the name before the commit" "five.txt"
         ~cancelled:
@@ -179,5 +194,19 @@ let () =
       A.drain ~grace:10. ();
       let give_up = Rt.now () +. 10. in
       within "the same content moved onto the damaged file"
-        ~cancelled:(fun () -> Rt.now () > give_up));
+        ~cancelled:(fun () -> Rt.now () > give_up);
+      put "s.txt" "twin";
+      A.drain ~grace:10. ();
+      ignore
+        (A.rsync
+           ~src:{ side = Domain; path = "s.txt" }
+           ~dst:{ side = Domain; path = "t.txt" }
+           ());
+      ignore (B.resync ());
+      A.set_paused true;
+      B.delete "t.txt";
+      B.drain ~grace:10. ();
+      within "its twin deleted by the peer, the domain paused here";
+      A.set_paused false;
+      within "the same move again, resumed");
   Test_support.finish root

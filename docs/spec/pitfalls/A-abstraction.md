@@ -654,6 +654,11 @@ This file covers mistakes that are true of any implementation in any language: s
 - **Check** — A local source is unlinked only once its destination is committed, undamaged and holds the content the run gave it, and only if it is still the file that was read (05 §4.5). "Nothing pending under this name" is not enough: a peer's change to the name moves the pending value to a conflicted copy. `tests/sync/rsync_move_test` collects a chunk the client believes in, and has a peer take the name during the move. Within the domain, a source with a pending change is likewise kept until the commit: deleting it discards its staged bytes. A chunk one file of the refused batch sent again leaves no other file of it damaged.
 - **Seen** — review of PR #245.
 
+### A-6.32 A moved source that is also its target
+- **Pitfall** — `rsync --move` of a domain path onto itself found it identical and then dropped the source, which was the target. Overlapping folders did the same to any name they shared, and so did a local path under the domain's own mount. Paused, a move trusted a tree with no arrival behind it, and dropped a local file as identical to one a peer had deleted.
+- **Check** — A move is refused before it changes anything when a file is both a source and a target, or when a local side is in a folder the domain is shown at (05 §4.5). A source is dropped for an Identical target only if the run's arrival took place. `tests/sync/rsync_overlap_test`, `tests/sync/rsync_move_test`, `tests/owner/rsync_mount_test`.
+- **Seen** — review of PR #245.
+
 ## 7. Store contract, replication, GC and content integrity
 
 ### A-7.1 Content not verified against its key
