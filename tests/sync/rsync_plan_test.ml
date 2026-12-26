@@ -46,6 +46,8 @@ let row label ?(move = false) source target =
 
 let () =
   row "missing source" Missing (Absent Domain);
+  row "a named pipe" Special (Absent Domain);
+  row "a named pipe onto a domain file, moved" ~move:true Special (Key_at ab);
   row "folder to nothing in the domain" Dir (Absent Domain);
   row "folder to a local folder" Dir (Dir_at Local);
   row "folder onto a local file" Dir (File_at (Unhashed, t0));

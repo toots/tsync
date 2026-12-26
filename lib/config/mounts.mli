@@ -16,6 +16,13 @@ val sync_root : Config.domain -> string
     when several hold it (dolphin §2). Lexical: it asks no filesystem. *)
 val holding : Config.t -> string -> (Config.domain * string) option
 
+(** Whether [path] is in a folder this domain is shown at, or holds one: its
+    {!configured} folder and its File Provider folder when there is one. Folders
+    are compared by identity; a last component that is a link is not followed.
+    [rsync --move] asks it of a local side, which would name the domain's own
+    files. *)
+val shows : Config.domain -> string -> bool
+
 (** A mount point as the mount table writes it, decoded (§3.2). *)
 val decode : string -> string
 

@@ -797,3 +797,47 @@
  (alias runtest)
  (action
   (diff manifest_index_test.expected manifest_index_test.output)))
+
+(library
+ (name rsync_machine)
+ (modules rsync_machine)
+ (libraries tsync_core tsync_store tsync_checkout tsync_sync unix))
+
+(executable
+ (name rsync_overlap_test)
+ (modules rsync_overlap_test)
+ (libraries test_support rsync_machine tsync_core tsync_sync unix))
+
+(rule
+ (with-stdout-to
+  rsync_overlap_test.output
+  (run ./rsync_overlap_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff rsync_overlap_test.expected rsync_overlap_test.output)))
+
+; Windows has no named pipe in a folder.
+
+(executable
+ (name rsync_fifo_test)
+ (modules rsync_fifo_test)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (libraries test_support rsync_machine tsync_core tsync_sync unix))
+
+(rule
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (with-stdout-to
+   rsync_fifo_test.output
+   (run ./rsync_fifo_test.exe))))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff rsync_fifo_test.expected rsync_fifo_test.output)))

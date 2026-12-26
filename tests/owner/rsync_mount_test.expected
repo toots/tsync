@@ -1,0 +1,23 @@
+a copy out of the mount:
+  copied 1 (3 B moved), 0 identical, 0 folders, 0 skipped, 0 failed
+  exit 0
+a move out of the mount:
+  refused: ROOT/top/shown/a.txt is where docs is shown, or holds it: name its files as DOMAIN:PATH to move them
+the same, through a link:
+  refused: ROOT/link/a.txt is where docs is shown, or holds it: name its files as DOMAIN:PATH to move them
+a move of a link in the mount:
+  refused: ROOT/top/shown/inner is where docs is shown, or holds it: name its files as DOMAIN:PATH to move them
+a second path to the mount is known: true
+a move of a folder holding the mount:
+  refused: ROOT/top is where docs is shown, or holds it: name its files as DOMAIN:PATH to move them
+a move into the mount:
+  refused: ROOT/top/shown/a.txt is where docs is shown, or holds it: name its files as DOMAIN:PATH to move them
+a move out of the File Provider's folder:
+  refused: ROOT/home/Library/CloudStorage/TsyncApp-docs/a.txt is where docs is shown, or holds it: name its files as DOMAIN:PATH to move them
+the files are kept: true
+a move from a folder beside the mount:
+  copied 1 (3 B moved), 0 identical, 0 folders, 0 skipped, 0 failed
+  exit 0
+Media Library is shown at, or under, ROOT/home/Library/CloudStorage/TsyncApp-MediaLibrary/a.txt: true
+Media Library is shown at, or under, ROOT/home: true
+elsewhere is shown at, or under, ROOT/home: false

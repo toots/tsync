@@ -587,6 +587,33 @@
    "ls_test: not run, its CLI config holds a local store, which Windows refuses\n")))
 
 (executable
+ (name rsync_mount_test)
+ (modules rsync_mount_test)
+ (libraries
+  tsync_core
+  tsync_config
+  tsync_domain
+  tsync_owner
+  tsync_protocol
+  tsync_sync
+  unix))
+
+(rule
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (with-stdout-to
+   rsync_mount_test.output
+   (run ./rsync_mount_test.exe))))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (diff rsync_mount_test.expected rsync_mount_test.output)))
+
+(executable
  (name totals_test)
  (modules totals_test)
  (libraries tsync_core tsync_owner tsync_status tsync_store unix))

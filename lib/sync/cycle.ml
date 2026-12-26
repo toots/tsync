@@ -2129,7 +2129,9 @@ module Make (C : Engine_ctx.S) = struct
     one ();
     !projected
 
+  (* [arrived]: whether a cycle ran, which a paused domain's do not. *)
   type cycled = {
+    arrived : bool;
     arrival : [ `Entries of int | `State of int * int ];
     changed : int;
     committed : int;
@@ -2192,6 +2194,7 @@ module Make (C : Engine_ctx.S) = struct
         in
         let acc =
           {
+            arrived = true;
             arrival = (if first then arrival else acc.arrival);
             changed = acc.changed + changed;
             committed =
@@ -2208,7 +2211,7 @@ module Make (C : Engine_ctx.S) = struct
               else acc)
     in
     cycles ~first:true ~refusals:3 ~push_now
-      { arrival = `Entries 0; changed = 0; committed = 0 }
+      { arrived = false; arrival = `Entries 0; changed = 0; committed = 0 }
 
   let request_cycle () =
     Atomic.set asked true;
