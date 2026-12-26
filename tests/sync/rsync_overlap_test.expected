@@ -6,6 +6,8 @@ the same, copied: copied 0, identical 1, failed 0
   a/b/x=inner a/x=outer f=file
 a folder onto itself: refused, "a/b/x" is both a source and a target of this move
   a/b/x=inner a/x=outer f=file
+a/x moved onto a/./x is kept: true
+a/x moved onto a/b/../x is kept: true
 a folder into one it holds, a name in both: refused, "a/b/x" is both a source and a target of this move
   a/b/x=inner a/x=outer f=file
 a folder onto the one holding it, a name in both: refused, "a/b/x" is both a source and a target of this move

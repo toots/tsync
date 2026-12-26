@@ -208,5 +208,18 @@ let () =
       B.drain ~grace:10. ();
       within "its twin deleted by the peer, the domain paused here";
       A.set_paused false;
+      within "the same move again, resumed";
+      let times rel mtime = A.set_times rel ~mtime () in
+      put "s.txt" "pair";
+      put "t.txt" "pair";
+      times "s.txt" 1_000_000_000;
+      times "t.txt" 1_100_000_000;
+      A.drain ~grace:10. ();
+      ignore (B.resync ());
+      A.set_paused true;
+      B.delete "t.txt";
+      B.drain ~grace:10. ();
+      within "the same with other times";
+      A.set_paused false;
       within "the same move again, resumed");
   Test_support.finish root

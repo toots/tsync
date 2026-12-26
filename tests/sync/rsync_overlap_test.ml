@@ -56,6 +56,14 @@ let () =
       rsync "the same, dry" ~dry_run:true "f" "f";
       rsync "the same, copied" ~move:false "f" "f";
       rsync "a folder onto itself" "a" "a";
+      (* Where the mirror takes such a path, it names the same file. *)
+      List.iter
+        (fun dst ->
+          let side path = { Rsync_plan.side = Domain; path } in
+          (try ignore (A.rsync ~move:true ~src:(side "a/x") ~dst:(side dst) ())
+           with Fail.E _ -> ());
+          p "a/x moved onto %s is kept: %b\n" dst (A.kind "a/x" = `File))
+        ["a/./x"; "a/b/../x"];
       rsync "a folder into one it holds, a name in both" "a" "a/b";
       A.mkdir "a/b/b" ~exclusive:false;
       put "a/b/b/x" "third";

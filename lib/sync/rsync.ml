@@ -7,11 +7,17 @@ module Make (C : Engine_ctx.S) = struct
      would be dropped with its new content. *)
   let refuse_shared_files ~src ~dst rels =
     let sources = Hashtbl.create 64 in
-    List.iter (fun rel -> Hashtbl.replace sources (Names.join src rel) ()) rels;
+    let note place = Hashtbl.replace sources place () in
+    List.iter
+      (fun rel -> Option.iter note (place_opt (Names.join src rel)))
+      rels;
     List.iter
       (fun rel ->
         let target = Names.join dst rel in
-        if Hashtbl.mem sources target then
+        (* A target under a folder that is not there yet has no place. *)
+        if
+          Option.fold ~none:false ~some:(Hashtbl.mem sources) (place_opt target)
+        then
           Fail.invalid ~op:"rsync"
             "%S is both a source and a target of this move" target)
       rels
@@ -29,8 +35,7 @@ module Make (C : Engine_ctx.S) = struct
     let run = Bulk.run () in
     (* A paused domain has no arrival: a peer may have removed what its tree
        still shows. *)
-    let stale = Atomic.get paused in
-    ignore (run_cycle ~push_now:false ());
+    let stale = not (run_cycle ~push_now:false ()).arrived in
     let in_domain rel =
       match kind rel with
         | `Dir -> `Folder
@@ -254,10 +259,13 @@ module Make (C : Engine_ctx.S) = struct
         (fun (rel, d) -> Rsync_plan.disposes ~move d && Hashtbl.mem done_ rel)
         planned
     in
+    (* A change of times alone yields to a peer's deletion. *)
     let check_fresh (d : Rsync_plan.decision) =
-      if stale && dst.side = Domain && d = Identical then
-        Fail.raise_ Fail.Paused
-          "the domain is paused and may no longer hold it, so it is kept"
+      match d with
+        | (Identical | Retime_in_domain _) when stale && dst.side = Domain ->
+            Fail.raise_ Fail.Paused
+              "the domain is paused and may no longer hold it, so it is kept"
+        | _ -> ()
     in
     let drop_unchanged rel =
       let path = local_path src.path rel in

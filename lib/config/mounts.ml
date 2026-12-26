@@ -40,31 +40,62 @@ let holding (config : Config.t) path =
   | (_, held) :: _ -> Some held
   | [] -> None
 
-(* The File Provider names its folder after the app and the domain. *)
-let file_provider_folder (d : Config.domain) =
-  Option.map
-    (fun home ->
-      Filename.concat home
-        ("Library/CloudStorage/TsyncApp-" ^ Domain_name.to_string d.name))
-    (Sys.getenv_opt "HOME")
+(* macOS generates the folder's name from the app's and the domain's, without
+   its spaces: it is matched on what is left of both. *)
+let file_provider_folders (d : Config.domain) =
+  let bare s =
+    String.to_seq (String.lowercase_ascii s)
+    |> Seq.filter (fun c ->
+        (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || Char.code c > 127)
+    |> String.of_seq
+  in
+  let wanted = bare ("TsyncApp-" ^ Domain_name.to_string d.name) in
+  let dir =
+    Filename.concat
+      (Option.value ~default:"/" (Sys.getenv_opt "HOME"))
+      "Library/CloudStorage"
+  in
+  (try Array.to_list (Sys.readdir dir) with Sys_error _ -> [])
+  |> List.filter (fun name -> bare name = wanted)
+  |> List.map (Filename.concat dir)
 
-let rec resolved path =
-  try Unix.realpath path
-  with Unix.Unix_error _ ->
-    let parent = Filename.dirname path in
-    if parent = path then path
-    else Filename.concat (resolved parent) (Filename.basename path)
+let folder_id stat path =
+  match stat path with
+    | { Unix.LargeFile.st_kind = S_DIR; st_dev; st_ino; _ } ->
+        Some (st_dev, st_ino)
+    | _ | (exception Unix.Unix_error _) -> None
+
+let id_followed = folder_id Unix.LargeFile.stat
+let id_itself = folder_id Unix.LargeFile.lstat
+
+let rec nearest_folder path =
+  let parent = Filename.dirname path in
+  if parent = path || id_followed path <> None then path
+  else nearest_folder parent
+
+(* The folder and all that hold it, asked of the filesystem so that links and
+   second paths to a folder count. [Unix.realpath] would hold the runtime lock
+   while this process serves the mount it asks about. *)
+let chain folder =
+  let rec up ids dir =
+    match id_followed dir with
+      | Some id when not (List.mem id ids) ->
+          up (id :: ids) (Filename.concat dir Filename.parent_dir_name)
+      | _ -> ids
+  in
+  up [] folder
 
 let shows d path =
-  let path = resolved path in
-  let within dir p =
-    p = dir || String.starts_with ~prefix:(Filename.concat dir "") p
+  let itself = id_itself path in
+  let holders =
+    chain
+      (if itself <> None then path else nearest_folder (Filename.dirname path))
   in
+  let among ids = function Some id -> List.mem id ids | None -> false in
   List.exists
     (fun folder ->
-      let folder = resolved folder in
-      within folder path || within path folder)
-    (List.filter_map (fun find -> find d) [configured; file_provider_folder])
+      among holders (id_followed folder) || among (chain folder) itself)
+    (Option.to_list (configured d) @ file_provider_folders d)
 
 let decode s =
   let n = String.length s in

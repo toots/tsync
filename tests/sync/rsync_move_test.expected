@@ -24,3 +24,5 @@ its chunk collected since, the target damaged: copied 1, identical 0, uncommitte
 the same content moved onto the damaged file: uncommitted 0, source kept: false, target there: true
 its twin deleted by the peer, the domain paused here: uncommitted 0, source kept: true, target there: true
 the same move again, resumed: uncommitted 0, source kept: false, target there: true
+the same with other times: uncommitted 1, source kept: true, target there: true
+the same move again, resumed: uncommitted 0, source kept: false, target there: true

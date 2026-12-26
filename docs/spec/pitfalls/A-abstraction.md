@@ -656,7 +656,7 @@ This file covers mistakes that are true of any implementation in any language: s
 
 ### A-6.32 A moved source that is also its target
 - **Pitfall** — `rsync --move` of a domain path onto itself found it identical and then dropped the source, which was the target. Overlapping folders did the same to any name they shared, and so did a local path under the domain's own mount. Paused, a move trusted a tree with no arrival behind it, and dropped a local file as identical to one a peer had deleted.
-- **Check** — A move is refused before it changes anything when a file is both a source and a target, or when a local side is in a folder the domain is shown at (05 §4.5). A source is dropped for an Identical target only if the run's arrival took place. `tests/sync/rsync_overlap_test`, `tests/sync/rsync_move_test`, `tests/owner/rsync_mount_test`.
+- **Check** — A move is refused before it changes anything when a file is both a source and a target, or when a local side is in a folder the domain is shown at (05 §4.5). Both compare what the paths name (a place, a folder's identity), never their spelling: `a/./x`, a link in the mount, `/System/Volumes/Data/...`. A source is dropped for a target of the same content only if the run's arrival took place. `tests/sync/rsync_overlap_test`, `tests/sync/rsync_move_test`, `tests/owner/rsync_mount_test`.
 - **Seen** — review of PR #245.
 
 ## 7. Store contract, replication, GC and content integrity

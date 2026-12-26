@@ -39,6 +39,8 @@ let () =
   write (Filename.concat provided "a.txt") "one";
   write (file "top/shown-not/b.txt") "two";
   Unix.symlink shown (file "link");
+  let inner = Filename.concat shown "inner" in
+  Unix.symlink "/etc/hosts" inner;
   Rt.run_sync (fun () ->
       let dom =
         Tsync_domain.Domain.build ~owner:true config
@@ -74,6 +76,12 @@ let () =
       rsync "the same, through a link"
         (here (file "link/a.txt"))
         (there "a.txt");
+      rsync "a move of a link in the mount" (here inner) (there "inner");
+      (* macOS shows its data volume at a second path. *)
+      let second = "/System/Volumes/Data" ^ Unix.realpath a in
+      let second = if Sys.file_exists second then second else a in
+      p "a second path to the mount is known: %b"
+        (Tsync_config.Mounts.shows dom.domain second);
       rsync "a move of a folder holding the mount"
         (here (file "top"))
         (there "");
@@ -82,9 +90,20 @@ let () =
         (here (Filename.concat provided "a.txt"))
         (there "a.txt");
       p "the files are kept: %b"
-        (List.for_all Sys.file_exists [a; Filename.concat provided "a.txt"]
+        (List.for_all Sys.file_exists
+           [a; inner; Filename.concat provided "a.txt"]
         && E.kind "a.txt" = `File);
       rsync "a move from a folder beside the mount"
-        (here (file "top/shown-not/b.txt"))
-        (there "b.txt"));
+        (here (Filename.concat shown "../shown-not/b.txt"))
+        (there "b.txt");
+      let shows name path =
+        let d = { dom.domain with name = Domain_name.v name; frontends = [] } in
+        p "%s is shown at, or under, %s: %b" name (masked path)
+          (Tsync_config.Mounts.shows d path)
+      in
+      let library = file "home/Library/CloudStorage/TsyncApp-MediaLibrary" in
+      Fs.mkdir_p library;
+      shows "Media Library" (Filename.concat library "a.txt");
+      shows "Media Library" (file "home");
+      shows "elsewhere" (file "home"));
   Fs.rm_rf root
