@@ -85,8 +85,9 @@ Every body-carrying upload attempt asks its store's admission first and reports 
 ```
 t := acquire(class, bytes + REQUEST_OVERHEAD)   -- class ∈ {first, chunk}; suspends until admitted, or fails STOPPING
 ... send the attempt; for a chunk, before writing each slice of s bytes:
-    pace(t, s)                                   -- suspends until the slice may be written, or fails STOPPING
-on answer:  completed(t, elapsed)                -- elapsed measured from admission
+    pace(t, s)                                   -- suspends until the slice may be written, or fails STOPPING;
+                                                 -- counts the slice before it as throughput
+on answer:  completed(t)                         -- counts what no slice has
 on failure: abandoned(t)
 
 t := try_acquire(class, bytes + REQUEST_OVERHEAD) -- best effort: admitted now, or refused; never waits
@@ -96,6 +97,7 @@ t := try_acquire(class, bytes + REQUEST_OVERHEAD) -- best effort: admitted now, 
 - **Billing by class.** A body that is not a chunk is billed whole at admission and written without pacing: it is small, and G7 wants it out first. A chunk is billed REQUEST_OVERHEAD at admission and each slice as it is paced, so its bytes reach the transport at the granted rate rather than at line speed.
 - **Slice size.** A slice is at most `max(MIN_SLICE, share_rate · SLICE_TIME)` bytes, taken at the time of the call. A slice sent at line speed `L` then adds at most `slice / L` of queue: below SLICE_TIME whenever the share exceeds `MIN_SLICE / SLICE_TIME`, and one MIN_SLICE of queue below it.
 - The writer MUST call `pace` for every slice of a chunk, retries included, and MUST NOT write a slice before its `pace` returns. A `pace` that fails STOPPING ends the attempt, which reports `abandoned`.
+- **Throughput counts by slice.** A slice counts when the next one is asked for, which says the transport took it, over the time since the ticket last counted; the answer counts the rest. A chunk counted only at its answer would leave `achieved` at 0 for as long as it takes to cross: at `min_rate` that is minutes, far beyond RATE_WINDOW, and a rate that needs `achieved > 0` to grow could not leave the floor. An abandoned attempt keeps what its slices counted.
 - `try_acquire` checks and takes in one atomic step. A refusal sets `held_back` and counts one drop. A chunk is admitted by it only while the bucket holds its whole body, or a full bucket, as a body that is not a chunk would be: best effort uses spare rate, never a share of it. Once admitted, it pays by slices like any chunk.
 - The caller MUST report every ticket exactly once. A leaked ticket keeps its bytes in flight and can close the window for good.
 - REQUEST_OVERHEAD bills request headers, framing and the round trip, so a flood of tiny writes is paced too.
@@ -145,6 +147,7 @@ acquire(c, b):
   enqueue (b, waker) on the line of c; arm(); suspend
 
 pace(ticket, s):
+  count(ticket, the slice before this one)
   if due(new waiter) ∧ budget.spends(s):
       budget.spend(s); return
   held_back = true
@@ -156,8 +159,11 @@ arm():   if not armed:
              w = least budget.wait_for of the heads that are not window_bound, for what each is billed
              if some: armed = true; after max(w, 1 ms): armed = false; pump(); arm()
              -- none: every head is window-bound, and only a completion can help
-left(ticket, answered, elapsed):
-  budget.release(ticket.bytes); if answered: completed_since += ticket.bytes; law.completed(ticket.bytes, elapsed)
+count(ticket, b):
+  completed_since += b; law.completed(b, now − ticket.counted_at)
+  ticket.uncounted −= b; ticket.counted_at = now
+left(ticket, answered):
+  budget.release(ticket.bytes); if answered: count(ticket, ticket.uncounted)
   pump(); arm()
 fail_waiting(kind):  wake every queued waiter of every line with kind, having taken nothing
 ```
@@ -199,6 +205,7 @@ samples = []
 
 - **Per-path baselines.** A store twice as far away as another would otherwise read its extra distance as a queue. A one-way sample also carries the offset between the two clocks, which its baseline cancels: only `above` has meaning on a one-way path.
 - **Minimum across paths.** Queueing at the shared bottleneck in the upload direction shows on every path. Extra delay on one path only lies beyond the bottleneck, and backing off would not help it.
+- **Radio naps.** A Wi-Fi radio in power saving sleeps between two ticks and takes the first answer only at a later beacon, about 100 ms, which alone exceeds `T`. The second of two probes in a row finds it awake, while a queue delays both, so the faster one is the sample.
 - **Download queues.** A queue in the download direction delays the answers, so it shows on round-trip paths only. A stamping store's one-way path then reads no queue, and the minimum ignores it: uploading less cannot shorten that queue, and a sender that cut for it would fall to `min_rate` while it stood. On a link whose stores give no stamp, every path is a round trip, and a download queue is read as an upload queue. A stamping store's round-trip path bounds its one-way reading from above.
 - **Epochs.** A new stamp epoch is a new path with no baseline, so a far end's restart, which moves its clock origin, does not read as a queue. It replaces the store's one-way path of the earlier epoch, which is dropped.
 - **Clock steps.** `R(s)` is the longest round trip sampled for store `s` in this tick, or PROBE_TIMEOUT without one. A forward queue is part of the round trip that carried it, so a one-way reading above its baseline by more than `R(s)` is a step of the clock offset, as when the sender's machine slept, and the path starts again with no baseline.
@@ -319,7 +326,8 @@ lessees = live rows
 busy    = own in_flight + Σ lessee in_flight > 0
 if busy:                                             -- never probe an idle link (billed)
     concurrently for each attached store not held down:
-        d = time(probe) under PROBE_TIMEOUT; a timeout reads as d = PROBE_TIMEOUT; other failures drop the sample
+        probe twice in a row, both under one PROBE_TIMEOUT, and keep the faster answer, with its stamp
+        d = its round trip; a timeout reads as d = PROBE_TIMEOUT; other failures drop the sample
         if the probe answered a stamp (epoch, at): o = at − sent, sent read when the request was written
     law.observe_delay(round trip of store, d) for each
     law.observe_delay(one way of store in epoch, o) for each o

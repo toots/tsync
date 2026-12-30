@@ -115,7 +115,20 @@ type gate = {
 }
 
 type t = Open | Governed of gate
-type ticket = { taken : int; at : float; chunk : bool }
+
+(* [uncounted] of the [taken] bytes are not yet in the law's throughput, which
+   is up to date as of [counted_at]; [slice] is the one being written. *)
+type ticket = {
+  taken : int;
+  chunk : bool;
+  mutable uncounted : int;
+  mutable counted_at : float;
+  mutable slice : int;
+}
+
+let ticket ~chunk taken =
+  { taken; chunk; uncounted = taken; counted_at = Rt.now (); slice = 0 }
+
 type mode = Owner | Leased | Local
 
 (* Process-wide governor state (§3), guarded by [proc_m]. *)
@@ -341,6 +354,18 @@ let timeouts_since g =
   g.last_timeouts <- total;
   max 0 fresh
 
+(* A Wi-Fi radio naps between probes and holds the first answer for up to a
+   beacon interval. The second finds it awake; a queue delays both. *)
+let probe_awake run =
+  let once () =
+    let t0 = Rt.now () in
+    let stamp = run () in
+    (Rt.now () -. t0, stamp)
+  in
+  let first = once () in
+  let second = once () in
+  if fst second < fst first then second else first
+
 (* Round trips and one-way delays, as a report carries them.
 
    An unanswered probe reads as PROBE_TIMEOUT; other failures drop the sample. *)
@@ -353,9 +378,10 @@ let probe_round g =
     List.filter_map Fun.id
       (Rt.map_concurrently
          (fun p ->
-           let t0 = Rt.now () in
-           match Rt.with_timeout Law.probe_timeout p.run with
-             | stamp -> Some (p.store, Rt.now () -. t0, stamp)
+           match
+             Rt.with_timeout Law.probe_timeout (fun () -> probe_awake p.run)
+           with
+             | delay, stamp -> Some (p.store, delay, stamp)
              | exception Rt.Timeout -> Some (p.store, Law.probe_timeout, None)
              | exception e when not (Rt.is_cancelled e) -> None)
          probes)
@@ -688,7 +714,7 @@ let await_turn g line w =
 let acquire t ~chunk bytes =
   let b = bytes + request_overhead in
   match t with
-    | Open -> { taken = 0; at = 0.; chunk }
+    | Open -> ticket ~chunk 0
     | Governed g ->
         let line = line_of ~chunk in
         let first, waiter =
@@ -698,12 +724,12 @@ let acquire t ~chunk bytes =
         in
         if first then ensure_ticking ();
         Option.iter (await_turn g line) waiter;
-        { taken = b; at = Rt.now (); chunk }
+        ticket ~chunk b
 
 let try_acquire t ~chunk bytes =
   let b = bytes + request_overhead in
   match t with
-    | Open -> Some { taken = 0; at = 0.; chunk }
+    | Open -> Some (ticket ~chunk 0)
     | Governed g ->
         let line = line_of ~chunk in
         let first, ticket =
@@ -714,7 +740,7 @@ let try_acquire t ~chunk bytes =
                 && ((not chunk) || Budget.spends g.budget ~now:(Rt.now ()) b)
               then (
                 charge g line b;
-                (first, Some { taken = b; at = Rt.now (); chunk }))
+                (first, Some (ticket ~chunk b)))
               else (
                 g.held_back <- true;
                 g.drops <- g.drops + 1;
@@ -723,12 +749,31 @@ let try_acquire t ~chunk bytes =
         if first then ensure_ticking ();
         ticket
 
+(* Called under [g.m]. *)
+let count g ticket bytes =
+  let now = Rt.now () in
+  let sent = float_of_int bytes in
+  g.completed_since <- g.completed_since +. sent;
+  Law.completed g.law ~now sent ~elapsed:(now -. ticket.counted_at);
+  ticket.uncounted <- ticket.uncounted - bytes;
+  ticket.counted_at <- now
+
+(* Asking for a slice says the transport took the one before it. It counts
+   then: a chunk can take longer than the law's throughput window to complete,
+   and the rate holds while that window is empty. *)
+let count_slice g ticket =
+  let written = min ticket.slice ticket.uncounted in
+  if written > 0 then count g ticket written;
+  ticket.slice <- 0
+
 let pace t ticket ~remaining =
   match t with
     | Governed g when ticket.chunk ->
         let waiter, s =
           Mutex.protect g.m (fun () ->
+              count_slice g ticket;
               let s = Budget.slice g.budget ~remaining in
+              ticket.slice <- s;
               (enter g Slice s, s))
         in
         Option.iter (await_turn g Slice) waiter;
@@ -741,11 +786,7 @@ let left t ticket ~answered =
     | Governed g ->
         Mutex.protect g.m (fun () ->
             Budget.release g.budget ticket.taken;
-            if answered then (
-              let now = Rt.now () in
-              let bytes = float_of_int ticket.taken in
-              g.completed_since <- g.completed_since +. bytes;
-              Law.completed g.law ~now bytes ~elapsed:(now -. ticket.at));
+            if answered then count g ticket ticket.uncounted;
             pump g;
             arm g)
 

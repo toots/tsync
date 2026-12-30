@@ -7,9 +7,41 @@
  (libraries test_support tsync_core unix))
 
 (executables
- (names uplink_test uplink_law_test uplink_modes_test uplink_one_way_test)
- (modules uplink_test uplink_law_test uplink_modes_test uplink_one_way_test)
+ (names
+  uplink_test
+  uplink_law_test
+  uplink_modes_test
+  uplink_one_way_test
+  uplink_large_chunk_test
+  uplink_nap_test)
+ (modules
+  uplink_test
+  uplink_law_test
+  uplink_modes_test
+  uplink_one_way_test
+  uplink_large_chunk_test
+  uplink_nap_test)
  (libraries tsync_core tsync_store yojson unix))
+
+(rule
+ (with-stdout-to
+  uplink_large_chunk_test.output
+  (run ./uplink_large_chunk_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff uplink_large_chunk_test.expected uplink_large_chunk_test.output)))
+
+(rule
+ (with-stdout-to
+  uplink_nap_test.output
+  (run ./uplink_nap_test.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff uplink_nap_test.expected uplink_nap_test.output)))
 
 (rule
  (with-stdout-to
