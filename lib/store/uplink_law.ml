@@ -107,11 +107,13 @@ let enter t p ~now =
   t.since <- now;
   t.settled <- false
 
+(* The window behind [a] may be mostly a stall, so one reading lowers the
+   capacity by a bounded step. *)
+let lowered a c = Float.max (Float.min c a) (capacity_floor *. c)
+
 let timed_out t ~now =
   let a = achieved t ~now in
-  if a > 0. then
-    t.capacity <-
-      Some (match t.capacity with Some c -> Float.min c a | None -> a);
+  if a > 0. then t.capacity <- Option.map (lowered a) t.capacity;
   t.never_saturated <- false;
   enter t Backing_off ~now;
   t.rate <- clamp t.s (t.rate *. decrease_floor)
@@ -202,7 +204,7 @@ let filter t ~now ~busy =
         if current < infinity then
           t.queueing <- (0.5 *. t.queueing) +. (0.5 *. current)
 
-let tick t ~now ~limited ~busy =
+let tick t ~now ~limited ~blocked ~busy =
   filter t ~now ~busy;
   t.samples <- [];
   let target = t.s.target_delay and h = t.s.headroom in
@@ -211,10 +213,11 @@ let tick t ~now ~limited ~busy =
   t.over_target <- (if q > target then t.over_target + 1 else 0);
   let off = Float.max (-1.) (Float.min 1. ((target -. q) /. target)) in
   let limited = limited && a > 0. in
+  let saturating = limited || (blocked && a > 0.) in
   let next =
     match t.phase with
       | Ramping ->
-          if q > target && t.over_target >= 2 && limited then (
+          if q > target && t.over_target >= 2 && saturating then (
             let step = if t.never_saturated then 2. else 1. +. gain in
             t.never_saturated <- false;
             let est = Float.min (r /. Float.sqrt step) (2. *. a) in
@@ -234,12 +237,9 @@ let tick t ~now ~limited ~busy =
           (* A stall lowers [a] along with the queue, so C is lowered once per
              episode over the target, and by at most [capacity_floor]. *)
           if q <= target then t.settled <- true
-          else if t.settled && t.over_target = 2 && limited then
+          else if t.settled && t.over_target = 2 && saturating then
             t.capacity <-
-              Some
-                (match t.capacity with
-                  | Some c -> Float.max (Float.min c a) (capacity_floor *. c)
-                  | None -> a);
+              Some (match t.capacity with Some c -> lowered a c | None -> a);
           if now -. t.since >= probe_up_every then enter t Ramping ~now;
           if off > 0. && not limited then r else r *. (1. +. (gain *. off))
       | Backing_off ->

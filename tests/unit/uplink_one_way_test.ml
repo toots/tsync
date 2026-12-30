@@ -62,7 +62,7 @@ let tick s =
     L.observe_delay s.law
       (`One_way ("nas", s.epoch))
       (s.offset +. (base /. 2.) +. request));
-  L.tick s.law ~now:s.now ~limited:true ~busy:true
+  L.tick s.law ~now:s.now ~limited:true ~blocked:false ~busy:true
 
 let run s secs =
   for _ = 1 to int_of_float (secs /. 2.) do

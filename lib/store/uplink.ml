@@ -7,6 +7,7 @@ let stall_timeout = 60.
 let window_safety = 0.5
 let request_overhead = 1024
 let slice_time = 0.01
+let blocked_fraction = 0.5
 let min_slice = 4096
 let missed_before_local = 3
 let renewal_timeout = 1.
@@ -92,6 +93,15 @@ type lessee = {
   mutable grant : float;
 }
 
+(* The time tickets spent in the transport since [since], summed over them, as
+   of [at]; [open_] of them are there still. *)
+type writes = {
+  mutable open_ : int;
+  mutable seconds : float;
+  mutable at : float;
+  mutable since : float;
+}
+
 type gate = {
   name : string;
   settings : Law.settings;
@@ -104,6 +114,7 @@ type gate = {
   mutable law : Law.t;
   mutable used : bool;
   mutable held_back : bool;
+  writes : writes;
   mutable drops : int;
   mutable completed_since : float;
   mutable probes : probe list;
@@ -117,17 +128,28 @@ type gate = {
 type t = Open | Governed of gate
 
 (* [uncounted] of the [taken] bytes are not yet in the law's throughput, which
-   is up to date as of [counted_at]; [slice] is the one being written. *)
+   is up to date as of [counted_at]; [slice] is the one being written.
+
+   [writing] while the transport has a slice that more will follow: after the
+   last one, the wait is for the answer. *)
 type ticket = {
   taken : int;
   chunk : bool;
   mutable uncounted : int;
   mutable counted_at : float;
   mutable slice : int;
+  mutable writing : bool;
 }
 
 let ticket ~chunk taken =
-  { taken; chunk; uncounted = taken; counted_at = Rt.now (); slice = 0 }
+  {
+    taken;
+    chunk;
+    uncounted = taken;
+    counted_at = Rt.now ();
+    slice = 0;
+    writing = false;
+  }
 
 type mode = Owner | Leased | Local
 
@@ -192,6 +214,7 @@ let create_gate name settings =
     law;
     used = false;
     held_back = false;
+    writes = { open_ = 0; seconds = 0.; at = now; since = now };
     drops = 0;
     completed_since = 0.;
     probes = [];
@@ -307,6 +330,29 @@ let line_of ~chunk = if chunk then Chunk else First
 let room g line b =
   Queue.is_empty (queue g line) && unblocked g line && ready g line b
 
+let advance w ~now =
+  w.seconds <- w.seconds +. (float_of_int w.open_ *. (now -. w.at));
+  w.at <- now
+
+(* Called under [g.m]. *)
+let set_writing g ticket writing =
+  if ticket.writing <> writing then (
+    advance g.writes ~now:(Rt.now ());
+    ticket.writing <- writing;
+    g.writes.open_ <- (g.writes.open_ + if writing then 1 else -1))
+
+(* A slice is SLICE_TIME of the rate, so writes fill a tick only when the
+   transport is slower than the governor. *)
+let read_blocked w =
+  let now = Rt.now () in
+  advance w ~now;
+  let blocked =
+    w.seconds > 0. && w.seconds >= blocked_fraction *. (now -. w.since)
+  in
+  w.seconds <- 0.;
+  w.since <- now;
+  blocked
+
 let own_report g ~timeouts ~probes:(probes, one_way) =
   let r =
     {
@@ -315,6 +361,7 @@ let own_report g ~timeouts ~probes:(probes, one_way) =
       timeouts;
       waiting = waiting_in g;
       held_back = g.held_back;
+      blocked = read_blocked g.writes;
       probes;
       one_way;
     }
@@ -355,16 +402,19 @@ let timeouts_since g =
   max 0 fresh
 
 (* A Wi-Fi radio naps between probes and holds the first answer for up to a
-   beacon interval. The second finds it awake; a queue delays both. *)
+   beacon interval. The second finds it awake; a queue delays both.
+
+   Both share PROBE_TIMEOUT, and only the first can fail the round. *)
 let probe_awake run =
   let once () =
     let t0 = Rt.now () in
     let stamp = run () in
     (Rt.now () -. t0, stamp)
   in
-  let first = once () in
-  let second = once () in
-  if fst second < fst first then second else first
+  let first = Rt.with_timeout Law.probe_timeout once in
+  match Rt.with_timeout (Law.probe_timeout -. fst first) once with
+    | second -> if fst second < fst first then second else first
+    | exception e when not (Rt.is_cancelled e) -> first
 
 (* Round trips and one-way delays, as a report carries them.
 
@@ -378,9 +428,7 @@ let probe_round g =
     List.filter_map Fun.id
       (Rt.map_concurrently
          (fun p ->
-           match
-             Rt.with_timeout Law.probe_timeout (fun () -> probe_awake p.run)
-           with
+           match probe_awake p.run with
              | delay, stamp -> Some (p.store, delay, stamp)
              | exception Rt.Timeout -> Some (p.store, Law.probe_timeout, None)
              | exception e when not (Rt.is_cancelled e) -> None)
@@ -436,11 +484,12 @@ let step g ~owner =
   Mutex.protect g.m (fun () ->
       observe g ~probes:samples;
       let mine = own_report g ~timeouts:own_timeouts ~probes:samples in
-      let limited =
-        Lease.wants mine
-        || Hashtbl.fold (fun _ l b -> b || Lease.wants l.report) g.lessees false
+      let any p =
+        p mine || Hashtbl.fold (fun _ l b -> b || p l.report) g.lessees false
       in
-      Law.tick g.law ~now:(Rt.now ()) ~limited ~busy;
+      Law.tick g.law ~now:(Rt.now ()) ~limited:(any Lease.wants)
+        ~blocked:(any (fun r -> r.blocked))
+        ~busy;
       if owner then split g ~mine
       else Budget.set_rate g.budget ~now:(Rt.now ()) (Law.rate g.law);
       pump g;
@@ -771,12 +820,19 @@ let pace t ticket ~remaining =
     | Governed g when ticket.chunk ->
         let waiter, s =
           Mutex.protect g.m (fun () ->
+              set_writing g ticket false;
               count_slice g ticket;
               let s = Budget.slice g.budget ~remaining in
               ticket.slice <- s;
-              (enter g Slice s, s))
+              let waiter = enter g Slice s in
+              if Option.is_none waiter then set_writing g ticket (s < remaining);
+              (waiter, s))
         in
-        Option.iter (await_turn g Slice) waiter;
+        Option.iter
+          (fun w ->
+            await_turn g Slice w;
+            Mutex.protect g.m (fun () -> set_writing g ticket (s < remaining)))
+          waiter;
         s
     | Governed _ | Open -> remaining
 
@@ -786,6 +842,7 @@ let left t ticket ~answered =
     | Governed g ->
         Mutex.protect g.m (fun () ->
             Budget.release g.budget ticket.taken;
+            set_writing g ticket false;
             if answered then count g ticket ticket.uncounted;
             pump g;
             arm g)

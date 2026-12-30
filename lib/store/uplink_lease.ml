@@ -6,6 +6,7 @@ type report = {
   timeouts : int;
   waiting : int;
   held_back : bool;
+  blocked : bool;
   probes : (string * float) list;
   one_way : (string * one_way) list;
 }
@@ -17,6 +18,7 @@ let idle =
     timeouts = 0;
     waiting = 0;
     held_back = false;
+    blocked = false;
     probes = [];
     one_way = [];
   }
@@ -68,6 +70,7 @@ let report_to_json r : Yojson.Safe.t =
        ("timeouts", `Int r.timeouts);
        ("waiting", `Int r.waiting);
        ("heldBack", `Bool r.held_back);
+       ("blocked", `Bool r.blocked);
      ]
     @
     if r.probes = [] then []
@@ -141,6 +144,7 @@ let report_of_json j =
     waiting = Option.fold ~none:0 ~some:truncate (num "waiting" j);
     held_back =
       (match field "heldBack" j with Some (`Bool b) -> b | _ -> in_flight > 0);
+    blocked = field "blocked" j = Some (`Bool true);
     probes;
     one_way;
   }

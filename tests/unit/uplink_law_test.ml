@@ -64,7 +64,7 @@ let tick ?(demand = true) ?(probe = true) s =
   let before = L.rate s.law in
   L.tick s.law ~now:s.now
     ~limited:(demand && s.offer >= L.rate s.law)
-    ~busy:demand;
+    ~blocked:false ~busy:demand;
   s.worst_cut <- Float.min s.worst_cut (L.rate s.law /. before)
 
 let run ?demand ?probe s secs =
@@ -143,7 +143,7 @@ let () =
   let s = sim ~capacity:(100. *. mib) () in
   for _ = 1 to 30 do
     s.now <- s.now +. 2.;
-    L.tick s.law ~now:s.now ~limited:true ~busy:true
+    L.tick s.law ~now:s.now ~limited:true ~blocked:false ~busy:true
   done;
   p "held back, nothing completing: %s" (mbs (L.rate s.law));
 
@@ -295,7 +295,7 @@ let bodies ~paced =
       step ()
     done;
     if !open_count > 0 then L.observe_delay law (`Round_trip "store") (delay ());
-    L.tick law ~now:!now ~limited:true ~busy:(!open_count > 0);
+    L.tick law ~now:!now ~limited:true ~blocked:false ~busy:(!open_count > 0);
     B.set_rate budget ~now:!now (L.rate law);
     if tick > 90 then (
       mean_rate :=
