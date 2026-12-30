@@ -218,6 +218,7 @@ let () =
       timeouts = 1;
       waiting = 3;
       held_back = true;
+      blocked = true;
       probes = [("gcs", 0.0412); ("nas", 0.055)];
       one_way = [("nas", { epoch = "9f2c41d07a3be851"; delay = 81234.56725 })];
     }
@@ -232,9 +233,9 @@ let () =
           List.iter
             (fun (l, (x : Lease.report)) ->
               p
-                "  pid %d flat %b %s: inFlight %d heldBack %b probes [%s] \
-                 oneWay [%s]"
-                r.pid r.flat l x.in_flight x.held_back
+                "  pid %d flat %b %s: inFlight %d heldBack %b blocked %b \
+                 probes [%s] oneWay [%s]"
+                r.pid r.flat l x.in_flight x.held_back x.blocked
                 (String.concat ", "
                    (List.map
                       (fun (s, d) -> Printf.sprintf "%S %.4f" s d)

@@ -12,6 +12,7 @@ type report = {
   timeouts : int;  (** since the last report *)
   waiting : int;
   held_back : bool;
+  blocked : bool;  (** the transport was slower than the slices granted *)
   probes : (string * float) list;  (** store name, round trip in seconds *)
   one_way : (string * one_way) list;  (** store name *)
 }

@@ -37,9 +37,10 @@ val observe_delay : t -> path_name -> float -> unit
 
 val timed_out : t -> now:float -> unit
 
-(** One step: [limited] says some party was held back, [busy] that bytes are in
-    flight. *)
-val tick : t -> now:float -> limited:bool -> busy:bool -> unit
+(** One step: [limited] says the governor held some party back, [blocked] that
+    the transport did, [busy] that bytes are in flight. Only [limited] lets the
+    rate grow; either makes a queue the sender's own. *)
+val tick : t -> now:float -> limited:bool -> blocked:bool -> busy:bool -> unit
 
 val rate : t -> float
 val phase : t -> phase

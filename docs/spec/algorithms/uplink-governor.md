@@ -66,11 +66,11 @@ Non-goals:
 |---|---|---|
 | **Law** | `rate`; `phase ∈ {Ramping, Steady, BackingOff}`; `since`; `settled`; `over_target`; `never_saturated`; `capacity C` (optional); `queueing` (EWMA); pending `samples` (path, delay); per path (§4.4) a sliding minimum over BASE_CELLS × BASE_CELL and an effective baseline `eff[path]` with the time it last changed; `completed`, a sliding sum over RATE_WINDOW in 1 s cells; `drops` | Owner and Local processes |
 | **Budget** | `share_rate`; `tokens`; `filled_at`; `in_flight` | Every process |
-| **Gate** | three FIFOs of (bytes, waker): `first` for bodies that are not chunks, `slices` for the next slice of admitted chunks, and `chunks`; `armed` (one timer at most); `held_back` (read and clear) | Every process |
+| **Gate** | three FIFOs of (bytes, waker): `first` for bodies that are not chunks, `slices` for the next slice of admitted chunks, and `chunks`; `armed` (one timer at most); `held_back` (read and clear); `transport_time`, the time tickets spent handing slices to the transport, summed over them (read and clear) | Every process |
 | **Probes** | per attached store: store name, is-held, timeout counter, probe action, which answers a receipt stamp or none; `last_timeouts`; `completed_since` | Every process |
 | **Lessee table** | rows `pid → {last report, seen, grant}`; accumulated lessee `completed` and `timeouts`; `own_grant`; `last_total` | Owner |
 
-A **report**, whether a lessee's or the owner's own row, carries `in_flight`, `completed` and `timeouts` since the last report, `waiting` (line length), `held_back`, `probes` (store → round-trip delay) and `one_way` (store → stamp epoch and one-way delay). A report **wants** more when `waiting > 0 ∨ held_back`.
+A **report**, whether a lessee's or the owner's own row, carries `in_flight`, `completed` and `timeouts` since the last report, `waiting` (line length), `held_back`, `blocked` (§4.3), `probes` (store → round-trip delay) and `one_way` (store → stamp epoch and one-way delay). A report **wants** more when `waiting > 0 ∨ held_back`.
 
 **Saved state** (local, owner only): per link `{capacity, rate, saved_at}` (§4.7).
 
@@ -85,8 +85,9 @@ Every body-carrying upload attempt asks its store's admission first and reports 
 ```
 t := acquire(class, bytes + REQUEST_OVERHEAD)   -- class ∈ {first, chunk}; suspends until admitted, or fails STOPPING
 ... send the attempt; for a chunk, before writing each slice of s bytes:
-    pace(t, s)                                   -- suspends until the slice may be written, or fails STOPPING
-on answer:  completed(t, elapsed)                -- elapsed measured from admission
+    pace(t, s)                                   -- suspends until the slice may be written, or fails STOPPING;
+                                                 -- counts the slice before it as throughput
+on answer:  completed(t)                         -- counts what no slice has
 on failure: abandoned(t)
 
 t := try_acquire(class, bytes + REQUEST_OVERHEAD) -- best effort: admitted now, or refused; never waits
@@ -96,6 +97,7 @@ t := try_acquire(class, bytes + REQUEST_OVERHEAD) -- best effort: admitted now, 
 - **Billing by class.** A body that is not a chunk is billed whole at admission and written without pacing: it is small, and G7 wants it out first. A chunk is billed REQUEST_OVERHEAD at admission and each slice as it is paced, so its bytes reach the transport at the granted rate rather than at line speed.
 - **Slice size.** A slice is at most `max(MIN_SLICE, share_rate · SLICE_TIME)` bytes, taken at the time of the call. A slice sent at line speed `L` then adds at most `slice / L` of queue: below SLICE_TIME whenever the share exceeds `MIN_SLICE / SLICE_TIME`, and one MIN_SLICE of queue below it.
 - The writer MUST call `pace` for every slice of a chunk, retries included, and MUST NOT write a slice before its `pace` returns. A `pace` that fails STOPPING ends the attempt, which reports `abandoned`.
+- **Throughput counts by slice.** A slice counts when the next one is asked for, which says the transport took it, over the time since the ticket last counted; the answer counts the rest. A chunk counted only at its answer would leave `achieved` at 0 for as long as it takes to cross: at `min_rate` that is minutes, far beyond RATE_WINDOW, and a rate that needs `achieved > 0` to grow could not leave the floor. An abandoned attempt keeps what its slices counted.
 - `try_acquire` checks and takes in one atomic step. A refusal sets `held_back` and counts one drop. A chunk is admitted by it only while the bucket holds its whole body, or a full bucket, as a body that is not a chunk would be: best effort uses spare rate, never a share of it. Once admitted, it pays by slices like any chunk.
 - The caller MUST report every ticket exactly once. A leaked ticket keeps its bytes in flight and can close the window for good.
 - REQUEST_OVERHEAD bills request headers, framing and the round trip, so a flood of tiny writes is paced too.
@@ -145,6 +147,7 @@ acquire(c, b):
   enqueue (b, waker) on the line of c; arm(); suspend
 
 pace(ticket, s):
+  count(ticket, the slice before this one)
   if due(new waiter) ∧ budget.spends(s):
       budget.spend(s); return
   held_back = true
@@ -156,15 +159,19 @@ arm():   if not armed:
              w = least budget.wait_for of the heads that are not window_bound, for what each is billed
              if some: armed = true; after max(w, 1 ms): armed = false; pump(); arm()
              -- none: every head is window-bound, and only a completion can help
-left(ticket, answered, elapsed):
-  budget.release(ticket.bytes); if answered: completed_since += ticket.bytes; law.completed(ticket.bytes, elapsed)
+count(ticket, b):
+  completed_since += b; law.completed(b, now − ticket.counted_at)
+  ticket.uncounted −= b; ticket.counted_at = now
+left(ticket, answered):
+  budget.release(ticket.bytes); if answered: count(ticket, ticket.uncounted)
   pump(); arm()
 fail_waiting(kind):  wake every queued waiter of every line with kind, having taken nothing
 ```
 
 - **Ordering.** Each line is FIFO, and nothing passes the head of a line. Nothing passes a body waiting in `first` (G7): no chunk is admitted and no slice is written, unless that body is held only by the window, which only a completion can open and a completion needs the slices to go. A chunk waiting for admission comes before the slices of chunks already admitted, since admitting it takes only REQUEST_OVERHEAD; a chunk held by the window lets the slices pass too. Neither a window-bound body nor a window-bound chunk lets a chunk be admitted. Slices of several admitted chunks are served in the order they were asked, so concurrent chunks progress in turn. The class is what the body is, never its size: a commit must not wait behind the content of the next one.
 - **Timers.** One timer at most. A refill-bound head is woken by the timer, a window-bound head by the completion that frees space. Every rate change is followed by `pump` and `arm`.
-- **Demand.** `held_back` records that some body or slice had to wait, or was refused, since the flag was last read. It is the governor's only demand signal. A report's `waiting` counts the waiters of every line.
+- **Demand.** `held_back` records that some body or slice had to wait, or was refused, since the flag was last read. It is the only demand signal that lets the rate grow. A report's `waiting` counts the waiters of every line.
+- **Blocked by the transport.** Above the link's rate no slice waits for the governor: each waits for the transport, so `held_back` stays clear while the queue stands. `transport_time` sums, over tickets, the time from a slice's grant until the next one is asked for. The last slice of a chunk is left out, since what follows it is the wait for the answer. A report is `blocked` when that time is at least BLOCKED_FRACTION of the time since the last report. A sender with little to send has its slices taken at once and is not blocked. Chunks that fit whole in the transport's own buffer never read as blocked.
 
 ### 4.4 The control law
 
@@ -173,7 +180,7 @@ The law is pure and handed `now`. Inputs:
 - `completed(bytes, elapsed)` spreads `bytes` evenly over `max(1, ⌈elapsed⌉)` one-second cells ending now. A 40 s body counts as 40 s of throughput, not a 1 s burst followed by nothing.
 - `observe_delay(path, d)` appends a sample. A path is a store's round trip, or a store's one-way delay within one stamp epoch.
 - `timed_out()`.
-- `tick(now, limited, busy)`, called every TICK. `busy` says whether any party has bytes in flight.
+- `tick(now, limited, blocked, busy)`, called every TICK. `busy` says whether any party has bytes in flight.
 
 Derived: `achieved = sum(completed cells over RATE_WINDOW) / RATE_WINDOW`.
 
@@ -199,6 +206,7 @@ samples = []
 
 - **Per-path baselines.** A store twice as far away as another would otherwise read its extra distance as a queue. A one-way sample also carries the offset between the two clocks, which its baseline cancels: only `above` has meaning on a one-way path.
 - **Minimum across paths.** Queueing at the shared bottleneck in the upload direction shows on every path. Extra delay on one path only lies beyond the bottleneck, and backing off would not help it.
+- **Radio naps.** A Wi-Fi radio in power saving sleeps between two ticks and takes the first answer only at a later beacon, about 100 ms, which alone exceeds `T`. The second of two probes in a row finds it awake, while a queue delays both, so the faster one is the sample.
 - **Download queues.** A queue in the download direction delays the answers, so it shows on round-trip paths only. A stamping store's one-way path then reads no queue, and the minimum ignores it: uploading less cannot shorten that queue, and a sender that cut for it would fall to `min_rate` while it stood. On a link whose stores give no stamp, every path is a round trip, and a download queue is read as an upload queue. A stamping store's round-trip path bounds its one-way reading from above.
 - **Epochs.** A new stamp epoch is a new path with no baseline, so a far end's restart, which moves its clock origin, does not read as a queue. It replaces the store's one-way path of the earlier epoch, which is dropped.
 - **Clock steps.** `R(s)` is the longest round trip sampled for store `s` in this tick, or PROBE_TIMEOUT without one. A forward queue is part of the round trip that carried it, so a one-way reading above its baseline by more than `R(s)` is a step of the clock offset, as when the sender's machine slept, and the path starts again with no baseline.
@@ -211,10 +219,11 @@ samples = []
 over_target = (q > T) ? over_target + 1 : 0
 off         = clamp((T − q)/T, −1, 1)              -- +1 = no queue, −1 = queue ≥ 2T
 limited     = limited ∧ achieved > 0               -- demand AND bytes are moving (G4)
+saturating  = limited ∨ (blocked ∧ achieved > 0)   -- the queue is the sender's own
 
 case phase of
  Ramping:                                          -- ceiling lifted
-   if q > T ∧ over_target ≥ 2 ∧ limited:          -- the edge, confirmed on two ticks
+   if q > T ∧ over_target ≥ 2 ∧ saturating:       -- the edge, confirmed on two ticks
        step = never_saturated ? 2 : 1+g;  never_saturated = false
        est  = min(r / √step, 2·achieved)           -- geometric mean of the last two steps
        C    = max(achieved, est, CAPACITY_FLOOR·C) -- replaces the old estimate, C unknown counts 0
@@ -223,7 +232,7 @@ case phase of
    else:                   next = r
  Steady:
    if q ≤ T: settled = true
-   elif settled ∧ over_target = 2 ∧ limited:       -- once per episode over T
+   elif settled ∧ over_target = 2 ∧ saturating:    -- once per episode over T
        C = max(min(C, achieved), CAPACITY_FLOOR·C) -- someone else took a share
    if now − since ≥ PROBE_UP_EVERY: enter Ramping  -- periodic ceiling lift
    next = (off > 0 ∧ ¬limited) ? r : r·(1 + g·off)     -- ×[0.75, 1.25]
@@ -234,14 +243,15 @@ case phase of
 ceiling = (phase = Ramping ∨ C unknown) ? ∞ : h·C
 rate    = clamp(max(min(next, ceiling), r·DECREASE_FLOOR), min_rate, max_rate)
 
-timed_out():  if achieved > 0: C = min(C, achieved)
+timed_out():  if C known ∧ achieved > 0: C = max(min(C, achieved), CAPACITY_FLOOR·C)
               never_saturated = false; enter BackingOff
               rate = clamp(r·DECREASE_FLOOR, min_rate, max_rate)
 enter(p):     phase = p; since = now; settled = false
 ```
 
-- **Capacity floor.** A Wi-Fi stall raises the queue and lowers `achieved` on the same ticks, so reading `C` off `achieved` then would set the capacity to the stall's throughput and hold it there until the next probe. Instead `C` is lowered once per episode over the target, on the tick that confirms it, and by at most CAPACITY_FLOOR, at a ramp's end as in Steady. The queue a stall leaves keeps the signal over the target for several ticks, so a per-tick bound would still compound. A share someone else keeps taking is still found: the rate falls by up to ×0.75 per tick while the queue stands, and each later climb back into that queue is a new episode that lowers `C` again. Both rules act only while `limited`, since a queue that builds while the sender offers less than its rate is not the sender's edge, and bytes not offered say nothing about the link.
+- **Capacity floor.** A Wi-Fi stall raises the queue and lowers `achieved` on the same ticks, so reading `C` off `achieved` then would set the capacity to the stall's throughput and hold it there until the next probe. Instead `C` is lowered once per episode over the target, on the tick that confirms it, and by at most CAPACITY_FLOOR, at a ramp's end as in Steady. The queue a stall leaves keeps the signal over the target for several ticks, so a per-tick bound would still compound. A share someone else keeps taking is still found: the rate falls by up to ×0.75 per tick while the queue stands, and each later climb back into that queue is a new episode that lowers `C` again. Both rules act only while `saturating`, since a queue that builds while the sender offers less than its rate is not the sender's edge, and bytes not offered say nothing about the link.
 - **Decrease floor.** No tick lowers the rate by more than DECREASE_FLOOR. A ramp end, a lowered capacity, or a timeout that leaves the rate far above the new ceiling brings it down over a few ticks, halving at most each time. A single noisy tick therefore cannot collapse the rate, and a real queue still takes it down geometrically.
+- **A timeout says little about capacity.** The attempts that replace a stalled one count their first slices before the timeout is read, so `achieved` then covers a window that is mostly the stall. A timeout lowers a known `C` by at most CAPACITY_FLOOR, and never sets an unknown one.
 - **One timeout cut per step**, however many timeouts occurred (§4.6).
 
 **Base delay.** The least effective baseline over round-trip paths.
@@ -263,13 +273,13 @@ One process per machine is the **governor owner**. It runs each link's law, spli
 
 ```json
 → {"action":"uplink","pid":1234,"links":{"wan":{"inFlight":8388608,"completed":16777216,"timeouts":0,
-     "waiting":3,"heldBack":true,"probeMs":41.2,"probesMs":{"gcs":41.2,"nas":55.0},
+     "waiting":3,"heldBack":true,"blocked":false,"probeMs":41.2,"probesMs":{"gcs":41.2,"nas":55.0},
      "oneWayMs":{"nas":{"epoch":"9f2c41d07a3be851","ms":81234567.25}}}}}
 ← {"ok":true,"interval":2.0,"links":{"wan":{"rate":1250000.0,"limit":"measured"}}}
 ```
 
 - `probesMs` maps store name → round-trip delay in ms. `probeMs`, the least of them, is sent too. `oneWayMs` maps the name of each store whose probe answered a stamp → its epoch and one-way delay in ms.
-- Readers MUST accept the older shapes. A report without `links` is a single-link report for the link `"wan"`, with its fields at top level, and is answered with a top-level `"rate"` as well as `links`. A report without `heldBack` has `held_back = inFlight > 0`. A report without `probesMs` has a single probe under the empty store name, with the value of `probeMs`. A report without `oneWayMs` has no one-way samples.
+- Readers MUST accept the older shapes. A report without `links` is a single-link report for the link `"wan"`, with its fields at top level, and is answered with a top-level `"rate"` as well as `links`. A report without `heldBack` has `held_back = inFlight > 0`. A report without `blocked` is not blocked. A report without `probesMs` has a single probe under the empty store name, with the value of `probeMs`. A report without `oneWayMs` has no one-way samples.
 - An answer without `links` is a refusal.
 
 A lessee takes each answer as follows:
@@ -319,13 +329,16 @@ lessees = live rows
 busy    = own in_flight + Σ lessee in_flight > 0
 if busy:                                             -- never probe an idle link (billed)
     concurrently for each attached store not held down:
-        d = time(probe) under PROBE_TIMEOUT; a timeout reads as d = PROBE_TIMEOUT; other failures drop the sample
+        probe twice in a row, both under one PROBE_TIMEOUT, and keep the faster answer, with its stamp;
+        once the first has answered, a second that fails or times out is ignored
+        d = its round trip; a timeout reads as d = PROBE_TIMEOUT; other failures drop the sample
         if the probe answered a stamp (epoch, at): o = at − sent, sent read when the request was written
     law.observe_delay(round trip of store, d) for each
     law.observe_delay(one way of store in epoch, o) for each o
-mine    = own report (reads and clears held_back and completed_since)
+mine    = own report (reads and clears held_back, transport_time and completed_since)
 limited = wants(mine) ∨ ∃ lessee: wants(lessee)
-law.tick(now, limited, busy)
+blocked = mine.blocked ∨ ∃ lessee: lessee.blocked
+law.tick(now, limited, blocked, busy)
 Owner: split(total = law.rate, rows = mine + lessees);  Local: budget.set_rate(law.rate)
 pump(); arm()
 ```
@@ -374,7 +387,7 @@ Model the bottleneck as a fluid queue draining at the available capacity `A` (li
 - **The wire carries the rate.** Chunk bytes reach the transport in slices at `share_rate`, so the bottleneck sees the granted rate plus slice-sized bursts of at most SLICE_TIME of queue, never a whole body at line speed. A probe taken while a chunk is in flight therefore reads the standing queue at the chosen rate, which is the quantity the law controls. Bodies that are not chunks still go whole; they are small, and their queue lasts one body.
 - **Estimation bias.** The estimate `rate/√step` is clamped to `[achieved, 2·achieved]`, so it cannot be read off a rate that no data met. Detection lag biases it high by up to `√step`, which headroom absorbs. A sender with one body in flight at a time can bias it low, which the next periodic ramp corrects.
 - **Limit cycle.** Under sustained demand, Steady returns to Ramping every PROBE_UP_EVERY. The ramp climbs ×1.25 per tick from `h·C` until the queue is confirmed, re-measures `C`, and returns. The cost is a brief delay spike about once a minute, the price of discovering a faster link (G2).
-- **Timeouts.** A timeout halves the rate, lowers `C` to `achieved`, holds for BACKOFF_HOLD, then ramps at ×1.25. An unanswered probe reads as a PROBE_TIMEOUT delay, which cuts through the ordinary Steady rule.
+- **Timeouts.** A timeout halves the rate, lowers a known `C` toward `achieved` by at most ×CAPACITY_FLOOR, holds for BACKOFF_HOLD, then ramps at ×1.25. An unanswered probe reads as a PROBE_TIMEOUT delay, which cuts through the ordinary Steady rule.
 
 ### 5.3 Behaviour in specific situations
 
@@ -424,8 +437,8 @@ Each link has its own law, budget, line, baselines and lessee table. Timeouts an
 | **Renewal times out once or twice** | The lessee keeps its last grant, which is only an admission rate. |
 | **Owner of an older build** | An answer without per-link grants is a refusal; the process goes Local at once. |
 | **Lessee of an older build** | Its flat report is read as the `"wan"` link and answered with a top-level rate too. |
-| **Probe fails** (other than a timeout) | The sample is dropped. Store health is the retry ladder's concern. |
-| **Probe times out** | Read as a PROBE_TIMEOUT delay. |
+| **Probe fails** (other than a timeout) | The sample is dropped, unless the first of the two probes had answered: its answer is then the sample. Store health is the retry ladder's concern. |
+| **Probe times out** | Read as a PROBE_TIMEOUT delay, unless the first of the two probes had answered. |
 | **Saved state unreadable** | Ignored: the law starts cold. |
 | **Configuration changed** | The first configuration in a process wins; settings change on restart. |
 
@@ -449,7 +462,7 @@ Counts are idempotent where it matters: tickets report once, `held_back` is spen
 | Confirmation | 2 ticks over T | To end a ramp and to lower `C` in Steady. |
 | EWMA weight | ½ per tick | Queue-signal smoothing. |
 | DECREASE_FLOOR | 0.5 | MUST be in (0, 1). Largest cut in one tick; the timeout cut. |
-| CAPACITY_FLOOR | 0.8 | MUST be in (0, 1). Largest cut of `C` in one episode over the target, a timeout aside. |
+| CAPACITY_FLOOR | 0.8 | MUST be in (0, 1). Largest cut of `C` in one episode over the target, or by one timeout. |
 | BASE_CELL × BASE_CELLS = BASE_WINDOW | 60 s × 10 = 600 s | Memory of the per-path minimum. |
 | BASE_MAX_RISE | `T` per BASE_WINDOW | How fast an effective baseline may rise. MUST exceed the rate difference of stamp clocks (A10): about 83 ppm at the recommended values. |
 | RATE_WINDOW | 10 s (1 s cells) | `achieved` averaging. |
@@ -458,6 +471,7 @@ Counts are idempotent where it matters: tickets report once, `held_back` is spen
 | PROBE_TIMEOUT | 10 s | Limit on a probe; an unanswered probe reads as this delay. |
 | BURST_SECONDS | 2 s | Bucket depth in seconds of rate. |
 | SLICE_TIME | 10 ms | A slice is at most this much of the current share rate, so its line-speed burst adds less than SLICE_TIME of queue. |
+| BLOCKED_FRACTION | 0.5 | MUST be in (0, 1]. Share of a report's period, summed over tickets, spent handing slices to the transport for the report to be `blocked`. |
 | MIN_SLICE | 4 KiB | MUST be > 0. Least slice the writer may ask, so a slow share is not written byte by byte. |
 | STALL_TIMEOUT | 60 s | The transport's stall detector; every remote driver's stall timeout MUST be ≥ it. |
 | WINDOW_SAFETY | 0.5 | MUST be < 1. Fraction of the stall timeout the in-flight backlog may take to cross. |
@@ -499,8 +513,8 @@ Counts are idempotent where it matters: tickets report once, `held_back` is spen
 An implementation MUST exhibit:
 
 - **Budget.** Full at birth (BURST_SECONDS of rate); an oversize body that is not a chunk is admitted on a full bucket and its debt is paid before the next; a chunk's admission takes REQUEST_OVERHEAD and each slice its size; the long-run rate holds; window = `STALL_TIMEOUT · WINDOW_SAFETY · rate`; a lone oversize body passes when nothing is in flight; a rate change keeps earned tokens and clips the depth; the rate floor is 1 B/s.
-- **Gate.** FIFO order within each line; with a chunk and a log entry both waiting, the log entry is admitted first whatever their sizes and arrival order, and so is every later body that is not a chunk; a log entry asked while a chunk is mid-body is admitted before that chunk's next slice; a body that is not a chunk asked after another never passes it; a body of `first` held by a full window lets the slices of the chunks in flight go, and is admitted once they complete; two admitted chunks alternate slices; a window-bound head does not hold slices back and arms no timer; a best-effort chunk is refused while the bucket cannot hold its whole body; a slice that waited sets `held_back`; a head blocked by the window is woken by a completion; `try_acquire` takes atomically, and a refusal counts a drop; `fail_waiting` fails every waiter having taken nothing; a disabled link's tickets release nothing.
-- **Law, driven against a simulated fluid link on a fake clock.** A doubling first ramp; steady within 40 s at headroom of the measured capacity with the queue drained; lowering to a competing share and recovering within a probe interval; a timeout halves the rate, holds 10 s, then ramps; no tick lowers the rate by more than DECREASE_FLOOR; a `maxRate` ceiling is reported `configured`; the `minRate` floor holds; no growth without being held back or without completions; base delay learnt, and a standing queue held for longer than BASE_WINDOW raises the effective baseline by at most BASE_MAX_RISE per window; a held-down near store does not cut; no samples while busy holds `queueing`; a link of 8 MiB/s dropping to 0.5 MiB/s for 4 s every 50 s keeps `C` above a third of the link; a competitor filling the link while the sender offers less than its rate leaves `C` where it was; on a link with a stamping store, a queue on the answer path alone lowers neither the rate nor `C`, while one on the request path cuts as before; on a link of round-trip stores only, either queue cuts; a new stamp epoch starts a path with no baseline and drops the earlier one; a step of the clock offset after the sender sleeps restarts the path; a successor path does not vote for its first BASE_WINDOW, so a far end restarting under a standing upload queue does not hide that queue; the base delay ignores one-way paths.
+- **Gate.** FIFO order within each line; with a chunk and a log entry both waiting, the log entry is admitted first whatever their sizes and arrival order, and so is every later body that is not a chunk; a log entry asked while a chunk is mid-body is admitted before that chunk's next slice; a body that is not a chunk asked after another never passes it; a body of `first` held by a full window lets the slices of the chunks in flight go, and is admitted once they complete; two admitted chunks alternate slices; a window-bound head does not hold slices back and arms no timer; a best-effort chunk is refused while the bucket cannot hold its whole body; a slice that waited sets `held_back`; a transport slower than the granted slices ends a ramp under a queue though no slice waited, while the same queue leaves a sender whose slices are taken at once ramping with `C` unknown; a head blocked by the window is woken by a completion; `try_acquire` takes atomically, and a refusal counts a drop; `fail_waiting` fails every waiter having taken nothing; a disabled link's tickets release nothing.
+- **Law, driven against a simulated fluid link on a fake clock.** A doubling first ramp; steady within 40 s at headroom of the measured capacity with the queue drained; lowering to a competing share and recovering within a probe interval; a timeout halves the rate, holds 10 s, then ramps; one read while the throughput window holds only a retry's first slices lowers a known `C` by at most CAPACITY_FLOOR and leaves an unknown one unknown; no tick lowers the rate by more than DECREASE_FLOOR; a `maxRate` ceiling is reported `configured`; the `minRate` floor holds; no growth without being held back or without completions; base delay learnt, and a standing queue held for longer than BASE_WINDOW raises the effective baseline by at most BASE_MAX_RISE per window; a held-down near store does not cut; no samples while busy holds `queueing`; a link of 8 MiB/s dropping to 0.5 MiB/s for 4 s every 50 s keeps `C` above a third of the link; a competitor filling the link while the sender offers less than its rate leaves `C` where it was; on a link with a stamping store, a queue on the answer path alone lowers neither the rate nor `C`, while one on the request path cuts as before; on a link of round-trip stores only, either queue cuts; a new stamp epoch starts a path with no baseline and drops the earlier one; a step of the clock offset after the sender sleeps restarts the path; a successor path does not vote for its first BASE_WINDOW, so a far end restarting under a standing upload queue does not hide that queue; the base delay ignores one-way paths.
 - **Lease.** An even split among waiting parties; the floor for an idle party; 1.25× use for a mover; the leftover shared; grants summing to the total with floors included; a newcomer answered from an immediate re-split; a row dropped at once when its pid is gone and after LEASE_TTL of silence; `heldBack` spent by one split; a report's `oneWayMs` fed per store and epoch; old report and answer shapes read as specified.
 - **Modes.** Two missed renewals keep a lessee Leased, the third makes it Local; a refusal makes it Local at once; a Local process takes the governor lock when it is free; the owner probes on behalf of a busy lessee; cuts are per link; one request renews every link.
 - **Restart.** A law with fresh saved state starts at `RESTORE_FRACTION · headroom · capacity` with ×1.25 steps; stale or missing state starts cold.
