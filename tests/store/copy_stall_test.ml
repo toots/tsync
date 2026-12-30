@@ -103,4 +103,4 @@ let () =
                (Folder_id.to_string folder))
             (fun body ->
               copy.put (Option.get (Key.share token)) (Bigstring.of_string body))));
-  Fs.rm_rf root
+  Test_support.finish root
