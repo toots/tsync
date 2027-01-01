@@ -574,7 +574,7 @@
 (executable
  (name copy_stall_test)
  (modules copy_stall_test)
- (libraries tsync_core tsync_store unix))
+ (libraries test_support tsync_core tsync_store unix))
 
 (rule
  (with-stdout-to
