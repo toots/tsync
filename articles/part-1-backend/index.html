@@ -65,6 +65,10 @@ svg text.q { fill: var(--muted); }
 svg .b { font-weight: 600; }
 svg .m { font-family: var(--mono); }
 @media (max-width: 600px) { body { font-size: 15px; } h1, .site .name { font-size: 24px; } p { text-align: left; } }
+.series { border: 1px dashed var(--code-edge); padding: 10px 16px; margin: 0 0 30px; font-size: 14px; }
+.series p { margin: 0 0 4px; color: var(--muted); }
+.series ol { margin: 0; padding-left: 20px; }
+.series [aria-current] { color: var(--green); }
 </style>
 </head>
 <body>
@@ -76,6 +80,13 @@ svg .m { font-family: var(--mono); }
 
 <article>
 <h1>Part 1: the backend</h1>
+<nav class="series" aria-label="Articles in this series">
+<p>The series</p>
+<ol>
+<li aria-current="page">Part 1: the backend</li>
+<li><a href="../part-2-algebra/">Part 2: stepping back to the theory</a></li>
+</ol>
+</nav>
 
 <h2 id="how-it-started">How it started</h2>
 <p>While on vacation this past summer, I tried to access some of my files from my mother’s place in France. After decades of archiving, including terabytes of raw video footage from musical projects, my data was split across several services: Google Drive (terrible user experience) for long-term storage, Dropbox for the files I needed day to day, and more.</p>
@@ -360,7 +371,7 @@ svg .m { font-family: var(--mono); }
 <h2 id="next">What comes next</h2>
 <p>Some topics we still need to examine further are:</p>
 <ul>
-<li><strong>Sync and conflicts:</strong> the algebra of file system changes behind the merge, its four kinds of clash, and why every client converges to the same tree.</li>
+<li><strong>Sync and conflicts:</strong> the algebra of file system changes behind the merge, covered in <a href="../part-2-algebra/">part 2</a>.</li>
 <li><strong>Garbage collection under live writers</strong>, with only the store to coordinate through.</li>
 <li><strong>The client:</strong> the drop-in folder, the partial view, and eviction.</li>
 <li><strong>Optimizations</strong> and other implementation challenges.</li>

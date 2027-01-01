@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>tsync, part 2: stepping back to the theory</title>
+<style>
+/* Same look as the Liquidsoap pages (GitHub "Hacker" theme): monospace, one dark theme, green headings, base16 code colours. */
+:root {
+  color-scheme: dark;
+  --bg: #151515; --fg: #eaeaea; --muted: #999; --line: #666; --code-bg: rgba(0,0,0,.9); --code-edge: rgba(255,255,255,.15);
+  --green: #b5e853; --green-soft: rgba(181,232,83,.10); --link: #63c0f5; --tint: #1e1e1e;
+  --good: #90a959; --bad: #ac4142;
+  --syn-base: #d0d0d0; --syn-key: #6a9fb5; --syn-hash: #f4bf75; --syn-id: #aa759f; --syn-str: #90a959; --syn-num: #d28445; --syn-com: #888;
+  --mono: Monaco, "Bitstream Vera Sans Mono", "Lucida Console", Menlo, Consolas, Terminal, monospace;
+  --sans: Helvetica, Arial, sans-serif;
+}
+body { background: var(--bg); color: var(--fg); font: 16px/1.5 var(--mono); -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.site { background: rgba(0,0,0,.1); border-bottom: 1px dashed var(--green); padding-block: 20px; margin: 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))) 40px; padding-inline: max(16px, env(safe-area-inset-left, 0px)); }
+.site > div, article { max-width: 1000px; margin: 0 auto; }
+.site a { text-decoration: none; text-shadow: none; }
+.site .name { font-size: 30px; font-weight: bold; letter-spacing: -1px; color: var(--green); margin: 0;
+  text-shadow: 0 1px 1px rgba(0,0,0,.1), 0 0 5px rgba(181,232,83,.1), 0 0 10px rgba(181,232,83,.1); }
+.site .name::before { content: "./ "; font-size: 24px; }
+.site .tag { font-size: 18px; font-weight: 300; color: #666; margin: 0; }
+article { padding-block: 0 80px; }
+h1, h2, h3 { font-weight: normal; color: var(--green); letter-spacing: -.03em; margin: 0 0 20px; text-wrap: balance;
+  text-shadow: 0 1px 1px rgba(0,0,0,.1), 0 0 5px rgba(181,232,83,.1), 0 0 10px rgba(181,232,83,.1); }
+h1 { font-size: 30px; text-shadow: 0 0 10px; }
+h2 { font-size: 24px; margin-top: 40px; text-shadow: 0 0 5px; }
+h3 { font-size: 18px; margin-top: 30px; }
+.prefix { display: block; font-size: 13px; color: var(--syn-hash); text-shadow: none; letter-spacing: 0; margin-bottom: 2px; }
+p { margin: 0 0 16px; text-align: justify; hyphens: auto; }
+ul { margin: 0 0 16px; padding-left: 1.6em; }
+li { line-height: 1.4; margin-bottom: 6px; list-style-type: "– "; }
+a { color: var(--link); text-decoration: none; text-shadow: 0 0 5px rgba(104,182,255,.5); }
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 1px dashed var(--green); outline-offset: 2px; }
+strong { font-weight: bold; }
+code { font-family: var(--mono); font-size: .92em; background: var(--code-bg); border: 1px solid var(--code-edge); padding: 0 3px; border-radius: 2px; color: var(--syn-id); }
+pre { background: var(--code-bg); border: 1px solid var(--code-edge); border-radius: 2px; padding: 10px; margin: 0 0 20px; overflow-x: auto;
+  font: 14px/1.5 var(--mono); color: var(--syn-base); }
+pre code { background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
+.k { color: var(--syn-key); } .h { color: var(--syn-hash); } .i { color: var(--syn-id); }
+.s { color: var(--syn-str); } .n { color: var(--syn-num); } .c { color: var(--syn-com); }
+
+figure { margin: 24px 0 28px; }
+.fig { overflow-x: auto; background: var(--code-bg); border: 1px solid var(--code-edge); border-radius: 2px; padding: 12px 8px; }
+figure svg { display: block; width: 100%; min-width: 600px; height: auto; font-family: var(--sans); }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+figcaption::before { content: "↑ "; color: var(--green); }
+svg .e { fill: none; stroke: var(--line); stroke-width: 1.25; }
+svg .d { stroke-dasharray: 4 3; }
+svg .a { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.5; }
+svg .tint { fill: var(--tint); stroke: var(--line); stroke-width: 1.25; }
+svg .good { fill: none; stroke: var(--good); stroke-width: 1.5; }
+svg .bad { fill: none; stroke: var(--bad); stroke-width: 1.5; }
+svg .grid { stroke: var(--line); stroke-opacity: .5; stroke-width: 1; }
+svg .ah { fill: var(--line); }
+svg .hot { fill: none; stroke: var(--green); stroke-width: 2; }
+svg .dot { fill: var(--green); }
+svg text { fill: var(--fg); }
+svg text.q { fill: var(--muted); }
+svg .b { font-weight: 600; }
+svg .m { font-family: var(--mono); white-space: pre; }
+.tbl { overflow-x: auto; margin: 0 0 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.4; }
+th, td { border: 1px solid var(--code-edge); padding: 6px 10px; text-align: left; vertical-align: top; }
+th { color: var(--green); font-weight: normal; background: rgba(0,0,0,.4); }
+td code { white-space: nowrap; }
+@media (max-width: 600px) { body { font-size: 15px; } h1, .site .name { font-size: 24px; } p { text-align: left; } }
+.series { border: 1px dashed var(--code-edge); padding: 10px 16px; margin: 0 0 30px; font-size: 14px; }
+.series p { margin: 0 0 4px; color: var(--muted); }
+.series ol { margin: 0; padding-left: 20px; }
+.series [aria-current] { color: var(--green); }
+</style>
+</head>
+<body>
+<header class="site"><div>
+<a href="https://github.com/toots/tsync"><p class="name">tsync</p></a>
+<p class="tag">Building an on-demand storage app from scratch</p>
+</div></header>
+
+<article>
+<h1>Part 2: stepping back to the theory</h1>
+<nav class="series" aria-label="Articles in this series">
+<p>The series</p>
+<ol>
+<li><a href="../part-1-backend/">Part 1: the backend</a></li>
+<li aria-current="page">Part 2: stepping back to the theory</li>
+</ol>
+</nav>
+
+<h2 id="conflicts">Resolving conflicts</h2>
+<p>Now that we have seen in <a href="../part-1-backend/">part 1</a> how files and folders are stored on the backend, we can take some time to visit the first serious conceptual complication that arose once we started using it: how to resolve file conflicts.</p>
+<p>After several optimistic rounds of “let’s just resolve conflicts naively: winner takes all, conflicts get renamed”, we realized that this just could not work. Here’s the example that triggered it.</p>
+<p>Many applications save a file by deleting it and writing it again:</p>
+<pre><code><span class="k">if</span> os.path.exists(path):
+    os.remove(path)
+<span class="k">with</span> open(path, <span class="s">'wb'</span>) <span class="k">as</span> f:
+    f.write(content)</code></pre>
+<p>tsync recorded the delete and the create as two separate changes. After the delete, the client forgot that the store still held the previous version, so the create looked like a brand new file. When the upload found the store’s earlier version at that name, the client concluded that another machine had written it, and published its own save as a conflicted copy. Only one machine had ever touched the file.</p>
+<figure>
+<div class="fig"><svg viewBox="0 0 760 246" role="img" aria-label="Four steps of the incident: after the delete the client forgets that the store still holds v1, create expects nothing, the upload finds the old version, and the save becomes a conflicted copy" font-size="13">
+<defs><marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<text x="20" y="22" font-size="12" class="q">On the laptop</text><text x="400" y="22" font-size="12" class="q">What the client recorded</text>
+<rect x="20" y="34" width="330" height="40" rx="6" class="e"/><text x="36" y="59">1. The editor deletes <tspan class="m">notes.txt</tspan></text>
+<rect x="400" y="34" width="340" height="40" rx="6" class="bad"/><text x="416" y="59">The client forgets that the store still holds v1</text>
+<rect x="20" y="86" width="330" height="40" rx="6" class="e"/><text x="36" y="111">2. The editor writes <tspan class="m">notes.txt</tspan> (v2)</text>
+<rect x="400" y="86" width="340" height="40" rx="6" class="e"/><text x="416" y="111">A new file, where the store holds nothing</text>
+<rect x="20" y="138" width="330" height="40" rx="6" class="e"/><text x="36" y="163">3. The upload checks the store</text>
+<rect x="400" y="138" width="340" height="40" rx="6" class="e"/><text x="416" y="163">v1 is there: “another machine wrote it”</text>
+<rect x="20" y="190" width="330" height="40" rx="6" class="e"/><text x="36" y="215">4. The upload publishes</text>
+<rect x="400" y="190" width="340" height="40" rx="6" class="bad"/><text x="416" y="215">v2 becomes a conflicted copy</text>
+<g class="e"><path d="M350 54H396" marker-end="url(#m3)"/><path d="M350 106H396" marker-end="url(#m3)"/><path d="M350 158H396" marker-end="url(#m3)"/><path d="M350 210H396" marker-end="url(#m3)"/></g>
+</svg></div>
+<figcaption>One machine, one file, and a conflict with nobody: the delete and the create were treated as two changes.</figcaption>
+</figure>
+<p>This was an implementation gap, not a conceptual issue: the design should have forced the client to remember that the store still held the previous version of a deleted file. Still, it showed that we needed a better lens on these issues.</p>
+<p>One thing stood out right away with this example: there should never have been any conflict, because the sequence of operations was equivalent to a single, atomic, conflict-free operation!</p>
+<p>More generally, if you consider a scenario where two clients make local file changes for an extended period of time without being able to synchronize, chances are that:</p>
+<ol>
+<li>Conflicts will arise.</li>
+<li>Conflicts would be greatly reduced by considering the compiled sequence of operations, i.e. by turning file system operations into an algebra and, when synchronizing, only sending the overall result of all the pending operations.</li>
+</ol>
+<figure>
+<div class="fig"><svg viewBox="0 0 760 290" role="img" aria-label="Bob's six operations compile to two commands and Mary's four to one; compared operation by operation they clash on tmp, compiled they share no key" font-size="13">
+<defs><marker id="m6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+<rect x="10" y="10" width="360" height="196" rx="8" class="e"/><text x="26" y="36" class="b">Bob’s laptop, offline</text>
+<text x="26" y="64" class="m" font-size="12">mkdir tmp/</text><text x="26" y="84" class="m" font-size="12">write notes.txt</text><text x="26" y="104" class="m" font-size="12">delete notes.txt</text><text x="26" y="124" class="m" font-size="12">write notes.txt</text><text x="26" y="144" class="m" font-size="12">rmdir tmp/</text><text x="26" y="164" class="m" font-size="12">mv Photos/ Pictures/</text>
+<path d="M180 108H204" class="e" marker-end="url(#m6)"/>
+<text x="214" y="98" class="m" font-size="12">notes.txt v1 → v3</text><text x="214" y="122" class="m" font-size="12">Photos/ → Pictures/</text>
+<text x="26" y="192" font-size="12" class="q">6 operations</text><text x="214" y="192" font-size="12" class="q">2 commands to publish</text>
+<rect x="390" y="10" width="360" height="196" rx="8" class="e"/><text x="406" y="36" class="b">Mary’s desktop, offline</text>
+<text x="406" y="64" class="m" font-size="12">mkdir tmp/</text><text x="406" y="84" class="m" font-size="12">write todo.txt</text><text x="406" y="104" class="m" font-size="12">rmdir tmp/</text><text x="406" y="124" class="m" font-size="12">write todo.txt</text>
+<path d="M560 98H584" class="e" marker-end="url(#m6)"/>
+<text x="594" y="102" class="m" font-size="12">todo.txt v1 → v3</text>
+<text x="406" y="192" font-size="12" class="q">4 operations</text><text x="594" y="192" font-size="12" class="q">1 command to publish</text>
+<rect x="10" y="222" width="360" height="58" rx="8" class="bad"/><text x="26" y="246" class="b">Operation by operation</text><text x="26" y="268" font-size="12" class="q">both created and removed tmp/: a clash</text>
+<rect x="390" y="222" width="360" height="58" rx="8" class="good"/><text x="406" y="246" class="b">Compiled</text><text x="406" y="268" font-size="12" class="q">no key in common: nothing to resolve</text>
+</svg></div>
+<figcaption>Two machines offline for a while. Only what is left of their operations can clash, and that is much less than the operations themselves.</figcaption>
+</figure>
+<p>That’s when it started to be clear that we needed a more theoretical approach! And what’s more interesting than an automated assistant to do the field research, compile the existing literature, pare it down to the theory that we need, prove it and then implement it?</p>
+<p>This is the process that all serious, hard industry work has to go through, except that, this time, it’s a one-and-a-half-man team working with material they have to revisit after the robot has said “we’re done”. A whole new process! Let’s unroll it.</p>
+
+<h2 id="theory">The theory</h2>
+<p>tsync’s theory is built on the five papers below. Each one contributes a piece of it:</p>
+<figure>
+<div class="fig"><svg viewBox="0 0 760 190" role="img" aria-label="A timeline of five papers from 1998 to 2023" font-size="13">
+<path d="M40 100H720" class="e"/>
+<circle cx="100" cy="100" r="6" class="dot"/><circle cx="240" cy="100" r="6" class="dot"/><circle cx="380" cy="100" r="6" class="dot"/><circle cx="520" cy="100" r="6" class="dot"/><circle cx="650" cy="100" r="6" class="dot"/>
+<text x="100" y="124" text-anchor="middle" class="m" font-size="12">1998</text><text x="240" y="86" text-anchor="middle" class="m" font-size="12">2001</text><text x="380" y="124" text-anchor="middle" class="m" font-size="12">2016</text><text x="520" y="86" text-anchor="middle" class="m" font-size="12">2021</text><text x="650" y="124" text-anchor="middle" class="m" font-size="12">2023</text>
+<text x="100" y="52" text-anchor="middle" class="b">Balasubramaniam, Pierce</text><text x="100" y="70" text-anchor="middle" font-size="12" class="q">what a synchroniser is</text>
+<text x="240" y="150" text-anchor="middle" class="b">Ramsey, Csirmaz</text><text x="240" y="168" text-anchor="middle" font-size="12" class="q">changes as an algebra</text>
+<text x="380" y="52" text-anchor="middle" class="b">Csirmaz</text><text x="380" y="70" text-anchor="middle" font-size="12" class="q">the laws are complete</text>
+<text x="520" y="150" text-anchor="middle" class="b">Kleppmann et al.</text><text x="520" y="168" text-anchor="middle" font-size="12" class="q">moves in replicated trees</text>
+<text x="650" y="52" text-anchor="middle" class="b">Csirmaz, Csirmaz</text><text x="650" y="70" text-anchor="middle" font-size="12" class="q">commands with before-values</text>
+</svg></div>
+<figcaption>The five papers tsync’s design draws on. Full references are at the end.</figcaption>
+</figure>
+<ul>
+<li><strong>1998</strong> splits the job of a synchroniser in two: find what changed on each side since the last agreement, then combine the two sets of changes. It also states the promise a synchroniser owes its users: never lose an update.</li>
+<li><strong>2001</strong> describes file system operations as an algebra: a small set of operations, plus laws saying when two sequences of operations have the same effect. With such laws, a long history of changes can be simplified before it is combined with another one.</li>
+<li><strong>2016</strong> proves that those laws are complete: whenever two sequences of operations have the same effect, the laws alone can show it.</li>
+<li><strong>2021</strong> handles moving folders in a tree that several machines change at once. Two moves that are each fine on their own can put two folders inside each other. In the paper, every machine keeps a timestamped log and undoes and redoes moves until all machines agree on one order, with a machine-checked proof.</li>
+<li><strong>2023</strong> records, with each change, the value it expects to find as well as the value it leaves. As the next paragraphs show, that extra value is what lets a synchroniser notice conflicts.</li>
+</ul>
+<p>To reason about changes precisely, the papers model a file tree as a set of <strong>keys</strong>, each holding a <strong>value</strong>. A key identifies an item, for example a file’s path. Its value is what the item holds, for example the file’s content, or <code>∅</code> when nothing is there. A change acts on one key, and the 2023 paper writes it as a <strong>command</strong> <code>⟨key, before, after⟩</code>: the value the change found at the key, and the value it leaves there. Creating, editing and deleting a file are three such commands:</p>
+<pre><code>⟨<span class="k">notes.txt</span>, <span class="n">∅</span>,  <span class="h">v1</span>⟩   <span class="c"># create</span>
+⟨<span class="k">notes.txt</span>, <span class="h">v1</span>, <span class="h">v2</span>⟩   <span class="c"># edit</span>
+⟨<span class="k">notes.txt</span>, <span class="h">v2</span>, <span class="n">∅</span>⟩    <span class="c"># delete</span></code></pre>
+<p>The before-value makes each command conditional. It acts as a <strong>guard</strong>: a command applies only if the key still holds its before-value. This is how a conflict shows up. Suppose Bob and Mary both start from version <code>v1</code> of <code>notes.txt</code>. Bob’s edit is <code>⟨notes.txt, v1, v2⟩</code> and Mary’s is <code>⟨notes.txt, v1, v3⟩</code>: both expect <code>v1</code>. Bob’s command applies first, and the key now holds <code>v2</code>. Mary’s command still expects <code>v1</code>, so its guard fails: the two edits conflict, and something has to decide between them.</p>
+
+<p>The model leaves open what a key is, and that choice matters: with the right keys, some situations that look like conflicts never become one. tsync gives every folder an id when the folder is created, and the id never changes (part 1). The keys follow from that:</p>
+<ul>
+<li>a folder’s key is its id, and its value is where the folder sits: its parent folder’s id and its name;</li>
+<li>a file’s key is its folder’s id plus its name, and its value is the file’s content.</li>
+</ul>
+<p>Renaming or moving a folder changes the folder’s own value, its parent and its name, and nothing else. The keys of the files inside contain the folder’s id, which has not changed, so they are untouched. Compare this with keys made of paths, when Bob renames a folder while Mary adds a file to it:</p>
+<figure>
+<div class="fig"><svg viewBox="0 0 760 290" role="img" aria-label="Bob renames Photos while Mary adds c.jpg to it. Keyed by path, the rename rewrites every key inside and Mary's file lands in a removed folder. Keyed by folder id, the rename is one command and Mary's file follows the folder." font-size="13">
+<rect x="10" y="10" width="360" height="270" rx="8" class="e"/><text x="26" y="36" class="b">Keyed by path</text>
+<text x="26" y="62" font-size="12" class="q">Bob renames Photos/ to Pictures/</text>
+<text x="26" y="86" class="m" font-size="12">− Photos/        + Pictures/</text>
+<text x="26" y="106" class="m" font-size="12">− Photos/a.jpg   + Pictures/a.jpg</text>
+<text x="26" y="126" class="m" font-size="12">− Photos/b.jpg   + Pictures/b.jpg</text>
+<text x="26" y="162" font-size="12" class="q">Mary adds a file at the same time</text>
+<text x="26" y="186" class="m" font-size="12">+ Photos/c.jpg</text>
+<rect x="26" y="208" width="328" height="56" rx="6" class="bad"/><text x="40" y="232" font-size="12">c.jpg lands in Photos/,</text><text x="40" y="252" font-size="12">a folder Bob removed: a conflict</text>
+<rect x="390" y="10" width="360" height="270" rx="8" class="a"/><text x="406" y="36" class="b">Keyed by folder id (Photos/ is folder 7)</text>
+<text x="406" y="62" font-size="12" class="q">Bob renames Photos/ to Pictures/</text>
+<text x="406" y="86" class="m" font-size="12">⟨7, root/Photos, root/Pictures⟩</text>
+<text x="406" y="106" class="m" font-size="12">(7, a.jpg)  (7, b.jpg)  unchanged</text>
+<text x="406" y="162" font-size="12" class="q">Mary adds a file at the same time</text>
+<text x="406" y="186" class="m" font-size="12">⟨(7, c.jpg), ∅, v1⟩</text>
+<rect x="406" y="208" width="328" height="56" rx="6" class="good"/><text x="420" y="232" font-size="12">different keys: no conflict,</text><text x="420" y="252" font-size="12">c.jpg shows up in Pictures/</text>
+</svg></div>
+<figcaption>The same two changes, keyed two ways. By path, the rename rewrites every key inside the folder and collides with Mary’s new file. By folder id, the rename is one command, and Mary’s file, in folder 7, follows the folder.</figcaption>
+</figure>
+<p>Since a rename touches a single key, and no key depends on the value of another, tsync’s tree is a flat map from keys to values. The results in the next section rely on that.</p>
+
+<h2 id="results">The results we need</h2>
+<p>The full theory, with its definitions, statements and proof sketches, is written up as a <a href="change-algebra.pdf">short paper</a> (its source is in the <a href="https://github.com/toots/tsync/blob/main/docs/spec/algorithms/change-algebra.md">repository</a>). From that paper, tsync needs two results. The first says what a client has to publish after working on its own for a while. The second says how the changes of two clients are combined when both have changed the tree.</p>
+
+<h3>What a client publishes</h3>
+<p>Because the tree is a flat map, two laws hold:</p>
+<ul>
+<li>commands on different keys do not interact: they can be applied in any order, with the same result;</li>
+<li>commands on the same key chain: <code>⟨k, x, y⟩</code> followed by <code>⟨k, y, z⟩</code> has the same effect as the single command <code>⟨k, x, z⟩</code>. If the chain comes back to where it started, the fused command changes nothing and can be dropped.</li>
+</ul>
+<p>Apply these two laws to everything a client did since it last saw the store. The first law lets the commands be regrouped key by key. The second fuses the commands of each key into one, from the key’s value in the store to its value now, and drops the keys that ended where they started. What remains is the <strong>difference</strong> between two trees: the store’s tree as the client last saw it, and the client’s tree now. A client therefore does not need to remember its history: it publishes one command per key that differs, guarded by the store’s value at that key. This is what the introduction asked for:</p>
+<pre><code><span class="c"># local operations                                what is published</span>
+create; delete                                    <span class="c">nothing</span>
+write v1; write v2                                ⟨<span class="k">k</span>, <span class="h">v0</span>, <span class="h">v2</span>⟩
+delete; create                                    ⟨<span class="k">k</span>, <span class="h">v0</span>, <span class="h">v1</span>⟩
+write temp; delete target; rename temp onto it    ⟨<span class="k">target</span>, <span class="h">v0</span>, <span class="h">v1</span>⟩
+rename a folder, then back                        <span class="c">nothing</span></code></pre>
+<p>The third line is the save from the introduction. The delete and the create fuse into one edit, whose guard is the store’s version. No other machine changed the file, so the guard holds and there is no conflict.</p>
+
+<h3>How changes combine</h3>
+<p>The commands a client publishes are guarded by the store’s tree as the client last saw it. If another machine published in the meantime, some of these guards no longer hold. The client finds out when it loses the race for the next log entry (part 1), and it must then <strong>merge</strong>: combine its own changes with the ones it missed. The merge works from three trees:</p>
+<ul>
+<li>the <strong>base</strong>: the store’s tree as the client last saw it;</li>
+<li><strong>ours</strong>: the client’s tree now;</li>
+<li><strong>theirs</strong>: the store’s tree now.</li>
+</ul>
+<p>Its rule is that <strong>the store’s value wins, and what the client loses is kept under another name.</strong></p>
+<p>Whatever the situation, the merge guarantees four properties, each with a proof sketch in the paper:</p>
+<ul>
+<li>the merged tree is always a valid tree;</li>
+<li>a client never replaces a value in the store that it had not seen;</li>
+<li>no file written locally is lost;</li>
+<li>all clients end with the same tree once changes stop.</li>
+</ul>
+<p>Here are three situations Bob and Mary can create while offline. In each one, Mary publishes first, and Bob’s client merges:</p>
+<figure>
+<div class="fig"><svg viewBox="0 0 760 210" role="img" aria-label="Three concurrent situations: both edit one file, a folder deleted while a file is added inside, and two moves that form a cycle" font-size="13">
+<rect x="10" y="10" width="240" height="190" rx="8" class="e"/>
+<text x="26" y="36" class="b">Both edit one file</text>
+<text x="26" y="64" font-size="12" class="q">Bob</text><text x="26" y="84" class="m" font-size="12">report.txt → v2</text>
+<text x="26" y="110" font-size="12" class="q">Mary</text><text x="26" y="130" class="m" font-size="12">report.txt → v3</text>
+<text x="26" y="180" font-size="12" class="q">Which version keeps the name?</text>
+<rect x="260" y="10" width="240" height="190" rx="8" class="e"/>
+<text x="276" y="36" class="b">Delete while adding inside</text>
+<text x="276" y="64" font-size="12" class="q">Bob</text><text x="276" y="84" class="m" font-size="12">− Old/</text>
+<text x="276" y="110" font-size="12" class="q">Mary</text><text x="276" y="130" class="m" font-size="12">+ Old/todo.txt</text>
+<text x="276" y="180" font-size="12" class="q">Is todo.txt deleted with Old/?</text>
+<rect x="510" y="10" width="240" height="190" rx="8" class="e"/>
+<text x="526" y="36" class="b">Two crossing moves</text>
+<text x="526" y="64" font-size="12" class="q">Bob</text><text x="526" y="84" class="m" font-size="12">A/ → B/A/</text>
+<text x="526" y="110" font-size="12" class="q">Mary</text><text x="526" y="130" class="m" font-size="12">B/ → A/B/</text>
+<text x="526" y="180" font-size="12" class="q">Together, the moves make a cycle</text>
+<rect x="676" y="60" width="44" height="26" rx="4" class="bad"/><text x="698" y="79" text-anchor="middle" class="m" font-size="12">A</text>
+<rect x="676" y="116" width="44" height="26" rx="4" class="bad"/><text x="698" y="135" text-anchor="middle" class="m" font-size="12">B</text>
+<path d="M676 80C660 92 660 106 676 120" class="bad"/><path d="M720 122C736 110 736 96 720 84" class="bad"/>
+</svg></div>
+<figcaption>Three situations with two machines. Two moves that are fine alone can form a cycle together.</figcaption>
+</figure>
+<p>The merge settles them in two steps. The first step looks at each key alone, comparing its value in the base, in ours and in theirs:</p>
+<div class="tbl"><table>
+<tr><th>At one key</th><th>Result</th></tr>
+<tr><td>only they changed it, or nobody did</td><td>theirs</td></tr>
+<tr><td>only we changed it</td><td>ours</td></tr>
+<tr><td>both made the same change</td><td>that change, published once</td></tr>
+<tr><td>they deleted a file that we edited</td><td>ours: an edit outlives a delete</td></tr>
+<tr><td>both changed it otherwise</td><td>theirs, and ours under a conflicted-copy name, such as <code>report (conflicted copy from Bob’s laptop).txt</code></td></tr>
+</table></div>
+<p>Looking at keys one at a time ignores that they form a tree, so the first step can produce a tree that no disk can hold: a file in a folder that no longer exists, two items with the same name in one folder, or two folders inside each other. The second step repairs these, one rule at a time, until no rule applies:</p>
+<ul>
+<li><strong>A missing folder:</strong> when something is placed in a folder that the first step removed, the folder comes back, with its own id, where the store last had it. The choice of keys does not help here: Bob really removed <code>Old/</code>, while Mary put <code>todo.txt</code> in it. The merge brings <code>Old/</code> back with <code>todo.txt</code> inside.</li>
+<li><strong>Two items at one place</strong>, the same name in the same folder: the store’s item keeps the name, and the other moves to a fresh name beside it. Two new folders are the exception: when both sides created a folder with the same name, the two become one folder, the store’s, holding both sides’ content. A phone that creates <code>Camera Uploads/2026</code> while it cannot see the one another machine created therefore ends up with a single <code>2026</code> folder.</li>
+<li><strong>A cycle:</strong> among the folders on the cycle, one whose place came from our side goes back to the place the store gives it. This breaks the cycle and keeps the store’s moves.</li>
+</ul>
+<p>Here is the cycle from the third situation, as Bob’s client merges it:</p>
+<pre><code><span class="c"># key   base          ours (Bob)    theirs (Mary)</span>
+<span class="i">A</span>      <span class="s">root/A</span>        <span class="s">B/A</span>           <span class="s">root/A</span>
+<span class="i">B</span>      <span class="s">root/B</span>        <span class="s">root/B</span>        <span class="s">A/B</span>
+
+<span class="c"># step 1, key by key: A from ours, B from theirs</span>
+<span class="i">A</span> → <span class="s">B/A</span>     <span class="i">B</span> → <span class="s">A/B</span>          <span class="c"># a cycle</span>
+
+<span class="c"># step 2, repair: A's place came from ours, so it takes theirs</span>
+<span class="i">A</span> → <span class="s">root/A</span>  <span class="i">B</span> → <span class="s">A/B</span>          <span class="c"># Mary's tree; Bob's move is dropped</span></code></pre>
+<p>Bob’s move is dropped, but nothing inside <code>A</code> or <code>B</code> is lost: their content is keyed by their ids and follows them wherever they end up.</p>
+<p>The paper also states where the merge falls short. A file renamed on one machine and edited on another ends as two files: the old name holds the edit, and the new name holds the content from before the edit. Nothing is lost, but there are two files where the user meant one.</p>
+
+<h2 id="names">The implementation: when disks disagree on names</h2>
+<p>Besides the theory, one part of the implementation was tricky enough to deserve its own story: the disks tsync writes to do not all agree on what a name is.</p>
+<h3>What goes wrong</h3>
+<p>The store keeps each name as the exact bytes it was given. <code>Report.txt</code> and <code>report.txt</code> are two different names, and so are the two ways Unicode can spell <code>é</code>: as one code point (NFC), or as the letter <code>e</code> followed by an accent (NFD). The disks tsync writes to do not all agree:</p>
+<div class="tbl"><table>
+<tr><th>File system</th><th>Takes as one name</th><th>Refuses</th></tr>
+<tr><td>ext4 (Linux)</td><td>nothing</td><td>names over 255 bytes</td></tr>
+<tr><td>APFS (macOS, default)</td><td>upper and lower case; NFC and NFD</td><td>invalid UTF-8</td></tr>
+<tr><td>HFS+ (older macOS)</td><td>the same, and stores names as NFD</td><td>invalid UTF-8</td></tr>
+<tr><td>NTFS (Windows)</td><td>upper and lower case</td><td>invalid UTF-8, <code>&lt; &gt; : " | ? *</code>, a trailing dot or space, <code>CON</code>, <code>NUL</code>, <code>COM1</code>…</td></tr>
+</table></div>
+<p>A client that writes names byte for byte, as if every disk were ext4, can lose files. Take a Linux machine that renames <code>X of Y.md5</code> to <code>X Of Y.md5</code>, changing only the case. It does so by writing the new name, then deleting the old one. A Mac receives both changes. On the Mac’s disk the two names are the same name, so the write replaces the existing file, and the delete then removes the only file left:</p>
+<figure>
+<div class="fig"><svg viewBox="0 0 760 210" role="img" aria-label="A case-only rename as write plus delete: on APFS in arrival order both files are lost; with removals first, the rename lands" font-size="13">
+<rect x="10" y="10" width="230" height="190" rx="8" class="e"/><text x="26" y="36" class="b">Linux (ext4)</text>
+<text x="26" y="70" class="m" font-size="12">1. write X Of Y.md5</text><text x="26" y="96" class="m" font-size="12">2. delete X of Y.md5</text>
+<text x="26" y="164" font-size="12" class="q">result</text><text x="26" y="184" class="m" font-size="12">X Of Y.md5</text>
+<rect x="260" y="10" width="240" height="190" rx="8" class="bad"/><text x="276" y="36" class="b">Mac (APFS), same order</text>
+<text x="276" y="70" class="m" font-size="12">1. write X Of Y.md5</text><text x="276" y="90" font-size="12" class="q">reaches X of Y.md5, replaces it</text>
+<text x="276" y="122" class="m" font-size="12">2. delete X of Y.md5</text><text x="276" y="142" font-size="12" class="q">removes the only entry</text>
+<text x="276" y="164" font-size="12" class="q">result</text><text x="276" y="184" class="m" font-size="12">(nothing)</text>
+<rect x="520" y="10" width="230" height="190" rx="8" class="good"/><text x="536" y="36" class="b">Mac, removals first</text>
+<text x="536" y="70" class="m" font-size="12">1. delete X of Y.md5</text><text x="536" y="96" class="m" font-size="12">2. write X Of Y.md5</text>
+<text x="536" y="164" font-size="12" class="q">result</text><text x="536" y="184" class="m" font-size="12">X Of Y.md5</text>
+</svg></div>
+<figcaption>The same two changes, applied in two orders. Removing before placing turns write-new plus delete-old into a rename on any disk.</figcaption>
+</figure>
+<h3>A clash the merge already knows</h3>
+<p>Seen through the algebra, this situation is not new. On the store, <code>X of Y.md5</code> and <code>X Of Y.md5</code> are two keys. On the Mac’s disk, they are one name in one folder: two items at one place, which the merge’s second step already repairs. tsync calls this a <strong>name clash</strong> and settles it with the same rule. The merge cannot notice the clash by itself, since it does not see the disk, so tsync has to notice it.</p>
+<p>tsync handles name clashes in two parts: how to find a clash, and how to resolve it once it is found.</p>
+
+<h3>Detecting a clash</h3>
+<p>The principle here is <strong>detect, never encode</strong>. File systems have more quirks than anyone can list: case folding, Unicode normalisation, reserved names, length limits, and whatever the next file system does differently. tsync is not in the business of listing them all, and it does not assume it could. It does know the most common ones, and uses that knowledge where it makes the common cases simpler or faster. Correctness, however, rests on a fail-safe that catches clashes nobody anticipated:</p>
+<ul>
+<li>each item records its real name, in the file’s manifest or the folder’s marker;</li>
+<li>when tsync looks up a name on disk, it accepts the item it finds only if the recorded name matches byte for byte;</li>
+<li>tsync never writes over an item it has not looked up.</li>
+</ul>
+<p>On a disk that confuses two names in a way no one planned for, a lookup finds an item whose recorded name is not the name asked for. tsync treats that as a clash instead of writing over the item, so the unknown quirk is handled like the known ones. No rule such as “APFS ignores case” is needed for correctness.</p>
+<h3>Keeping lookups fast</h3>
+<p>Knowing the common file systems still pays off, for speed. Checking the recorded name costs a read at every step of every path, and lookups are among the most frequent operations. The check is only needed on disks that can confuse two names, so tsync sorts disks into three kinds. Only the file systems it knows well skip part of the check; every other disk, including any file system tsync has never heard of, is checked in full. It reads the kind from the file system type, then confirms it with a test inside the synced folder, because ext4 can make individual folders case-insensitive while still reporting itself as ext4:</p>
+<div class="tbl"><table>
+<tr><th>Kind</th><th>File systems</th><th>A name found on disk is that name when</th></tr>
+<tr><td>exact</td><td>ext2, ext3, ext4, XFS, Btrfs, F2FS, tmpfs</td><td>always, once the test in the synced folder has confirmed that the disk treats no two names as one</td></tr>
+<tr><td>preserving</td><td>APFS, NTFS</td><td>the spelling the disk stored matches; otherwise the recorded name decides</td></tr>
+<tr><td>unknown</td><td>HFS+, FAT, exFAT, ZFS, network file systems</td><td>the recorded name matches</td></tr>
+</table></div>
+
+<h3>Resolving a clash</h3>
+<p>The common quirks, listed in the table above, show the two shapes a clash takes: several names that a disk takes for one, and a name that a disk refuses. Whatever the quirk behind it, tsync resolves each shape the same way:</p>
+<ul>
+<li><strong>Removals first.</strong> When tsync applies changes to a disk, it removes files from a folder before placing anything new in it. The delete of <code>X of Y.md5</code> then runs before the write of <code>X Of Y.md5</code>, and the case change lands as a rename.</li>
+<li><strong>The least name keeps its place.</strong> When several names clash on a disk, the one that sorts first, byte by byte, keeps its place, and the others move to a <code>(name clash)</code> name, which is published as a change. The choice depends only on the merged tree and on the disk. Every client whose disk confuses the same names makes the same choice and publishes the same change, and the merge keeps it once, by its “both made the same change” rule.</li>
+<li><strong>Names a disk refuses</strong>, such as <code>CON.txt</code> on Windows, where <code>CON</code> is a reserved device name even with an extension, are stored on disk under a handle made from a hash of the name. The real name stays in the file’s manifest, and a lookup that does not find a name as itself tries its handle.</li>
+</ul>
+<pre><code><span class="c"># on the store (from Linux)      on a Mac</span>
+<span class="k">Report.txt</span>                       <span class="k">Report.txt</span>
+<span class="k">report.txt</span>                       <span class="k">report (name clash).txt</span>     <span class="c"># published once, by every Mac</span>
+
+<span class="c"># a name Windows refuses         stored on its disk as</span>
+<span class="k">CON.txt</span>                          <span class="k">.tsync-esc-</span><span class="h">bf7ad22580d89e6c</span>   <span class="c"># real name in the manifest</span></code></pre>
+
+<h3>File systems that exist nowhere</h3>
+<p>“Detect, never encode” is a claim that some code is absent, which reading the code cannot confirm. So the tests run tsync on simulated file systems: an in-memory file system mounted under a directory, configured by a profile that states which names are the same, how names are stored, what a listing returns and which names are refused. Six profiles copy real file systems. Twelve describe file systems that exist nowhere, such as one where two names are the same once their vowels are removed. Code that works on a vowel-blind disk cannot have a rule about case written into it.</p>
+<figure>
+<div class="fig"><svg viewBox="0 0 760 216" role="img" aria-label="Eighteen simulated file system profiles: six real ones and twelve synthetic ones" font-size="12">
+<text x="20" y="28" class="q">real</text><text x="280" y="28" class="q">synthetic</text>
+<rect x="20" y="40" width="110" height="32" rx="6" class="e"/><text x="75" y="61" text-anchor="middle">ext4</text>
+<rect x="138" y="40" width="110" height="32" rx="6" class="e"/><text x="193" y="61" text-anchor="middle">ext4-casefold</text>
+<rect x="20" y="80" width="110" height="32" rx="6" class="e"/><text x="75" y="101" text-anchor="middle">APFS</text>
+<rect x="138" y="80" width="110" height="32" rx="6" class="e"/><text x="193" y="101" text-anchor="middle">APFS, case-sens.</text>
+<rect x="20" y="120" width="110" height="32" rx="6" class="e"/><text x="75" y="141" text-anchor="middle">HFS+</text>
+<rect x="138" y="120" width="110" height="32" rx="6" class="e"/><text x="193" y="141" text-anchor="middle">NTFS</text>
+<rect x="280" y="40" width="150" height="32" rx="6" class="a"/><text x="355" y="61" text-anchor="middle">vowel-blind</text>
+<rect x="440" y="40" width="150" height="32" rx="6" class="e"/><text x="515" y="61" text-anchor="middle">accents stripped</text>
+<rect x="600" y="40" width="150" height="32" rx="6" class="e"/><text x="675" y="61" text-anchor="middle">one name per folder</text>
+<rect x="280" y="80" width="150" height="32" rx="6" class="e"/><text x="355" y="101" text-anchor="middle">40-byte names</text>
+<rect x="440" y="80" width="150" height="32" rx="6" class="e"/><text x="515" y="101" text-anchor="middle">40 UTF-16 units</text>
+<rect x="600" y="80" width="150" height="32" rx="6" class="e"/><text x="675" y="101" text-anchor="middle">no no-replace rename</text>
+<rect x="280" y="120" width="150" height="32" rx="6" class="e"/><text x="355" y="141" text-anchor="middle">ASCII only</text>
+<rect x="440" y="120" width="150" height="32" rx="6" class="e"/><text x="515" y="141" text-anchor="middle">UTF-8 only</text>
+<rect x="600" y="120" width="150" height="32" rx="6" class="e"/><text x="675" y="141" text-anchor="middle">lossy UTF-8</text>
+<rect x="280" y="160" width="150" height="32" rx="6" class="e"/><text x="355" y="181" text-anchor="middle">Latin-1 storage</text>
+<rect x="440" y="160" width="150" height="32" rx="6" class="e"/><text x="515" y="181" text-anchor="middle">Latin-1 listings</text>
+<rect x="600" y="160" width="150" height="32" rx="6" class="e"/><text x="675" y="181" text-anchor="middle">“:” remapped</text>
+</svg></div>
+<figcaption>Eighteen test file systems. The synthetic ones check that no rule about names is written into the code.</figcaption>
+</figure>
+<p>A few of the synthetic ones, and what they do to names:</p>
+<pre><code><span class="c"># name written                                     name on the file system</span>
+
+<span class="c"># vowel-blind</span>
+<span class="k">bat.txt</span>                                         <span class="c">→</span>  <span class="k">bt.txt</span>
+<span class="k">bet.txt</span>                                         <span class="c">→</span>  <span class="k">bt.txt</span>   <span class="c"># the same name</span>
+<span class="k">but.txt</span>                                         <span class="c">→</span>  <span class="k">bt.txt</span>   <span class="c"># the same name</span>
+
+<span class="c"># one name per folder</span>
+<span class="k">notes.txt</span>                                       <span class="c">→</span>  <span class="c">the folder’s only name</span>
+<span class="k">todo.txt</span>                                        <span class="c">→</span>  <span class="c">the folder’s only name</span>
+
+<span class="c"># accents stripped</span>
+<span class="k">café.txt</span>                                        <span class="c">→</span>  <span class="k">cafe.txt</span>
+
+<span class="c"># ":" remapped</span>
+<span class="k">10:30.txt</span>                                       <span class="c">→</span>  <span class="k">10</span><span class="h">U+F03A</span><span class="k">30.txt</span>
+
+<span class="c"># lossy UTF-8</span>
+<span class="k">r</span><span class="h">\xE9</span><span class="k">sum</span><span class="h">\xE9</span><span class="k">.txt</span>                                <span class="c">→</span>  <span class="k">r&#xFFFD;sum&#xFFFD;.txt</span>
+
+<span class="c"># 40-byte names</span>
+<span class="k">a-perfectly-reasonable-but-long-file-name.txt</span>   <span class="c">→</span>  <span class="c">refused</span></code></pre>
+<p>The tests run two kinds of scenario across these profiles: one machine writing on ext4 while machines on every other profile read, and two machines changing, at the same time, names that their disks confuse.</p>
+
+
+<h2 id="conclusion">Conclusion</h2>
+<p>With these details, we have pretty much closed the gap on how clients can concurrently store files and folders on the remote and resolve concurrent access. Of course, we left out multiple other pesky details that we believe were not as tricky to figure out. The interesting element was how it is sometimes worth going back to the theoretical drawing board, while we remain engineers, always full of the trickiest implementation details to get in the way of the abstract solution seekers!</p>
+<p>What’s next? We should talk about the following, at least:</p>
+<ul>
+<li>Garbage collection under live writers, with only the store to coordinate through.</li>
+<li>The client: the drop-in folder, the partial view, and eviction.</li>
+<li>Optimizations and other implementation challenges.</li>
+<li>Third-party apps: Android, iOS and macOS.</li>
+</ul>
+
+<h2 id="references">References</h2>
+<ul>
+<li>S. Balasubramaniam, B. C. Pierce. <a href="https://doi.org/10.1145/288235.288261"><em>What is a File Synchronizer?</em></a> MobiCom 1998.</li>
+<li>N. Ramsey, E. Csirmaz. <a href="https://www.cis.upenn.edu/~bcpierce/courses/dd/papers/ramsey-sync.pdf"><em>An Algebraic Approach to File Synchronization</em></a>. FSE 2001.</li>
+<li>E. P. Csirmaz. <a href="https://arxiv.org/abs/1601.01736"><em>Algebraic File Synchronization: Adequacy and Completeness</em></a>. arXiv:1601.01736, 2016.</li>
+<li>M. Kleppmann, D. P. Mulligan, V. B. F. Gomes, A. R. Beresford. <a href="https://martin.kleppmann.com/papers/move-op.pdf"><em>A highly-available move operation for replicated trees</em></a>. IEEE TPDS, 2021.</li>
+<li>E. P. Csirmaz, L. Csirmaz. <a href="https://arxiv.org/abs/2302.09666"><em>Synchronizing Many Filesystems in Near Linear Time</em></a>. Future Internet 15(6), 2023.</li>
+<li>The tsync theory: <a href="change-algebra.pdf">a change algebra for asynchronous file synchronisation</a> (PDF, <a href="https://github.com/toots/tsync/blob/main/docs/spec/algorithms/change-algebra.md">source</a>).</li>
+<li>The tsync spec: <a href="https://github.com/toots/tsync/blob/main/docs/spec/algorithms/conflict-resolution.md">conflict resolution</a>.</li>
+</ul>
+</article>
+</body>
+</html>
