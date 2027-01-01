@@ -63,6 +63,7 @@ svg .dot { fill: var(--green); }
 svg text { fill: var(--fg); }
 svg text.q { fill: var(--muted); }
 svg .b { font-weight: 600; }
+svg a text.b { fill: var(--link); }
 svg .m { font-family: var(--mono); white-space: pre; }
 .tbl { overflow-x: auto; margin: 0 0 20px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.4; }
@@ -152,27 +153,29 @@ td code { white-space: nowrap; }
 <path d="M40 100H720" class="e"/>
 <circle cx="100" cy="100" r="6" class="dot"/><circle cx="240" cy="100" r="6" class="dot"/><circle cx="380" cy="100" r="6" class="dot"/><circle cx="520" cy="100" r="6" class="dot"/><circle cx="650" cy="100" r="6" class="dot"/>
 <text x="100" y="124" text-anchor="middle" class="m" font-size="12">1998</text><text x="240" y="86" text-anchor="middle" class="m" font-size="12">2001</text><text x="380" y="124" text-anchor="middle" class="m" font-size="12">2016</text><text x="520" y="86" text-anchor="middle" class="m" font-size="12">2021</text><text x="650" y="124" text-anchor="middle" class="m" font-size="12">2023</text>
-<text x="100" y="52" text-anchor="middle" class="b">Balasubramaniam, Pierce</text><text x="100" y="70" text-anchor="middle" font-size="12" class="q">what a synchroniser is</text>
-<text x="240" y="150" text-anchor="middle" class="b">Ramsey, Csirmaz</text><text x="240" y="168" text-anchor="middle" font-size="12" class="q">changes as an algebra</text>
-<text x="380" y="52" text-anchor="middle" class="b">Csirmaz</text><text x="380" y="70" text-anchor="middle" font-size="12" class="q">the laws are complete</text>
-<text x="520" y="150" text-anchor="middle" class="b">Kleppmann et al.</text><text x="520" y="168" text-anchor="middle" font-size="12" class="q">moves in replicated trees</text>
-<text x="650" y="52" text-anchor="middle" class="b">Csirmaz, Csirmaz</text><text x="650" y="70" text-anchor="middle" font-size="12" class="q">commands with before-values</text>
+<a href="#ref-1998"><text x="100" y="52" text-anchor="middle" class="b">Balasubramaniam, Pierce</text><text x="100" y="70" text-anchor="middle" font-size="12" class="q">what a synchroniser is</text></a>
+<a href="#ref-2001"><text x="240" y="150" text-anchor="middle" class="b">Ramsey, Csirmaz</text><text x="240" y="168" text-anchor="middle" font-size="12" class="q">changes as an algebra</text></a>
+<a href="#ref-2016"><text x="380" y="52" text-anchor="middle" class="b">Csirmaz</text><text x="380" y="70" text-anchor="middle" font-size="12" class="q">the laws are complete</text></a>
+<a href="#ref-2021"><text x="520" y="150" text-anchor="middle" class="b">Kleppmann et al.</text><text x="520" y="168" text-anchor="middle" font-size="12" class="q">a tree of folder ids</text></a>
+<a href="#ref-2023"><text x="650" y="52" text-anchor="middle" class="b">Csirmaz, Csirmaz</text><text x="650" y="70" text-anchor="middle" font-size="12" class="q">commands with before-values</text></a>
 </svg></div>
-<figcaption>The five papers tsync’s design draws on. Full references are at the end.</figcaption>
+<figcaption>The five papers tsync’s design draws on. Each name links to its full reference.</figcaption>
 </figure>
 <ul>
-<li><strong>1998</strong> splits the job of a synchroniser in two: find what changed on each side since the last agreement, then combine the two sets of changes. It also states the promise a synchroniser owes its users: never lose an update.</li>
-<li><strong>2001</strong> describes file system operations as an algebra: a small set of operations, plus laws saying when two sequences of operations have the same effect. With such laws, a long history of changes can be simplified before it is combined with another one.</li>
-<li><strong>2016</strong> proves that those laws are complete: whenever two sequences of operations have the same effect, the laws alone can show it.</li>
-<li><strong>2021</strong> handles moving folders in a tree that several machines change at once. Two moves that are each fine on their own can put two folders inside each other. In the paper, every machine keeps a timestamped log and undoes and redoes moves until all machines agree on one order, with a machine-checked proof.</li>
-<li><strong>2023</strong> records, with each change, the value it expects to find as well as the value it leaves. As the next paragraphs show, that extra value is what lets a synchroniser notice conflicts.</li>
+<li><strong><a href="#ref-1998">1998</a></strong> splits the job of a synchroniser in two: find what changed on each side since the last agreement, then combine the two sets of changes. It also states the promise a synchroniser owes its users: never lose an update.</li>
+<li><strong><a href="#ref-2001">2001</a></strong> describes file system operations as an algebra: a small set of operations, plus laws saying when two sequences of operations have the same effect. With such laws, a long history of changes can be simplified before it is combined with another one.</li>
+<li><strong><a href="#ref-2016">2016</a></strong> proves that those laws are complete: whenever two sequences of operations have the same effect, the laws alone can show it.</li>
+<li><strong><a href="#ref-2021">2021</a></strong> represents a shared tree as folders with permanent ids, each pointing to its parent, and shows that two moves that are each fine on their own can put two folders inside each other. tsync keeps both: the tree of folder ids, and the check for such cycles.</li>
+<li><strong><a href="#ref-2023">2023</a></strong> records, with each change, the value it expects to find as well as the value it leaves. As the next paragraphs show, that extra value is what lets a synchroniser notice conflicts.</li>
 </ul>
+<h3>Keys, values and commands</h3>
 <p>To reason about changes precisely, the papers model a file tree as a set of <strong>keys</strong>, each holding a <strong>value</strong>. A key identifies an item, for example a file’s path. Its value is what the item holds, for example the file’s content, or <code>∅</code> when nothing is there. A change acts on one key, and the 2023 paper writes it as a <strong>command</strong> <code>⟨key, before, after⟩</code>: the value the change found at the key, and the value it leaves there. Creating, editing and deleting a file are three such commands:</p>
 <pre><code>⟨<span class="k">notes.txt</span>, <span class="n">∅</span>,  <span class="h">v1</span>⟩   <span class="c"># create</span>
 ⟨<span class="k">notes.txt</span>, <span class="h">v1</span>, <span class="h">v2</span>⟩   <span class="c"># edit</span>
 ⟨<span class="k">notes.txt</span>, <span class="h">v2</span>, <span class="n">∅</span>⟩    <span class="c"># delete</span></code></pre>
 <p>The before-value makes each command conditional. It acts as a <strong>guard</strong>: a command applies only if the key still holds its before-value. This is how a conflict shows up. Suppose Bob and Mary both start from version <code>v1</code> of <code>notes.txt</code>. Bob’s edit is <code>⟨notes.txt, v1, v2⟩</code> and Mary’s is <code>⟨notes.txt, v1, v3⟩</code>: both expect <code>v1</code>. Bob’s command applies first, and the key now holds <code>v2</code>. Mary’s command still expects <code>v1</code>, so its guard fails: the two edits conflict, and something has to decide between them.</p>
 
+<h3>Choosing the keys</h3>
 <p>The model leaves open what a key is, and that choice matters: with the right keys, some situations that look like conflicts never become one. tsync gives every folder an id when the folder is created, and the id never changes (part 1). The keys follow from that:</p>
 <ul>
 <li>a folder’s key is its id, and its value is where the folder sits: its parent folder’s id and its name;</li>
@@ -412,11 +415,11 @@ rename a folder, then back                        <span class="c">nothing</span>
 
 <h2 id="references">References</h2>
 <ul>
-<li>S. Balasubramaniam, B. C. Pierce. <a href="https://doi.org/10.1145/288235.288261"><em>What is a File Synchronizer?</em></a> MobiCom 1998.</li>
-<li>N. Ramsey, E. Csirmaz. <a href="https://www.cis.upenn.edu/~bcpierce/courses/dd/papers/ramsey-sync.pdf"><em>An Algebraic Approach to File Synchronization</em></a>. FSE 2001.</li>
-<li>E. P. Csirmaz. <a href="https://arxiv.org/abs/1601.01736"><em>Algebraic File Synchronization: Adequacy and Completeness</em></a>. arXiv:1601.01736, 2016.</li>
-<li>M. Kleppmann, D. P. Mulligan, V. B. F. Gomes, A. R. Beresford. <a href="https://martin.kleppmann.com/papers/move-op.pdf"><em>A highly-available move operation for replicated trees</em></a>. IEEE TPDS, 2021.</li>
-<li>E. P. Csirmaz, L. Csirmaz. <a href="https://arxiv.org/abs/2302.09666"><em>Synchronizing Many Filesystems in Near Linear Time</em></a>. Future Internet 15(6), 2023.</li>
+<li id="ref-1998">S. Balasubramaniam, B. C. Pierce. <a href="https://doi.org/10.1145/288235.288261"><em>What is a File Synchronizer?</em></a> MobiCom 1998.</li>
+<li id="ref-2001">N. Ramsey, E. Csirmaz. <a href="https://www.cis.upenn.edu/~bcpierce/courses/dd/papers/ramsey-sync.pdf"><em>An Algebraic Approach to File Synchronization</em></a>. FSE 2001.</li>
+<li id="ref-2016">E. P. Csirmaz. <a href="https://arxiv.org/abs/1601.01736"><em>Algebraic File Synchronization: Adequacy and Completeness</em></a>. arXiv:1601.01736, 2016.</li>
+<li id="ref-2021">M. Kleppmann, D. P. Mulligan, V. B. F. Gomes, A. R. Beresford. <a href="https://martin.kleppmann.com/papers/move-op.pdf"><em>A highly-available move operation for replicated trees</em></a>. IEEE TPDS, 2021.</li>
+<li id="ref-2023">E. P. Csirmaz, L. Csirmaz. <a href="https://arxiv.org/abs/2302.09666"><em>Synchronizing Many Filesystems in Near Linear Time</em></a>. Future Internet 15(6), 2023.</li>
 <li>The tsync theory: <a href="change-algebra.pdf">a change algebra for asynchronous file synchronisation</a> (PDF, <a href="https://github.com/toots/tsync/blob/main/docs/spec/algorithms/change-algebra.md">source</a>).</li>
 <li>The tsync spec: <a href="https://github.com/toots/tsync/blob/main/docs/spec/algorithms/conflict-resolution.md">conflict resolution</a>.</li>
 </ul>
